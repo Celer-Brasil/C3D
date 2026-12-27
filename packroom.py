@@ -1,0 +1,66 @@
+"""Comprime um comodo assado para o formato C3R1 e devolve os dados do jogo.
+
+Cor em 256 tons por camera, com difusao de erro. Profundidade como 1/z de 16
+bits, guardada pela segunda diferenca de cada linha. Os dois passam por LZ4.
+"""
+import ctypes, json, struct
+import numpy as np
+from PIL import Image
+
+W, H, NEAR = 800, 600, 0.4
+_lz4 = ctypes.CDLL("liblz4.so.1")
+
+
+def lz4(data):
+    room = _lz4.LZ4_compressBound(len(data))
+    out = ctypes.create_string_buffer(room)
+    n = _lz4.LZ4_compress_HC(bytes(data), out, len(data), room, 12)
+    assert n > 0
+    return out.raw[:n]
+
+
+def pack_room(folder, path, resolution=(W, H)):
+    W, H = resolution
+    if not (0 < W <= 800 and 0 < H <= 600):
+        raise ValueError("Resolucao fora do limite C3D")
+    room = json.loads((folder / "room.json").read_text())
+    head, body, views = [], bytearray(), []
+    base = 16 + len(room["views"]) * 580
+    raw = 0
+    for i, v in enumerate(room["views"]):
+        if "right" not in v:
+            v = json.loads((folder / ("%d.json" % i)).read_text())
+        # Mesmo eixo do renderizador, inclusive nas vistas assadas em processos separados.
+        right = np.array(v["right"][:2], float)
+        right /= np.linalg.norm(right)
+        views.append({"name": v["name"], "zone": v["zone"], "right": right.round(7).tolist()})
+        image = Image.open(folder / ("%d.png" % i)).convert("RGB")
+        if image.size != resolution:
+            raise ValueError("Refaca o bake em %dx%d" % resolution)
+        tones = image.quantize(256, Image.Quantize.MEDIANCUT, kmeans=3)
+        pal = np.array(tones.getpalette("RGB"), int).reshape(-1, 3)
+        pal = np.vstack([pal, np.zeros((256 - len(pal), 3), int)])
+        r, g, b = np.rint(pal[:, 0] * 31 / 255).astype(int), np.rint(pal[:, 1] * 63 / 255).astype(int), np.rint(pal[:, 2] * 31 / 255).astype(int)
+        # O pontilhado precisa mirar as cores que o painel mostra de fato.
+        real = np.stack([r * 255 / 31, g * 255 / 63, b * 255 / 31], 1).round().astype(np.uint8)
+        table = Image.new("P", (1, 1))
+        table.putpalette(real.tobytes())
+        index = np.array(image.quantize(palette=table, dither=Image.Dither.FLOYDSTEINBERG), np.uint8)
+        z = np.load(folder / ("%d.npy" % i))
+        if z.shape != (H, W):
+            raise ValueError("Profundidade nao corresponde a imagem")
+        near = np.where(z > 0, np.clip(np.rint(65535 * NEAR / np.maximum(z, 1e-3)), 0, 65535), 0).astype(np.int64)
+        step = np.diff(near, axis=1, prepend=0)
+        second = np.diff(step, axis=1, prepend=0)
+        color, depth = lz4(index.tobytes()), lz4((second & 0xFFFF).astype("<u2").tobytes())
+        at = base + len(body)
+        body += color + bytes(-len(color) % 4)
+        at2 = base + len(body)
+        body += depth + bytes(-len(depth) % 4)
+        head.append(struct.pack("<13f4I", *v["eye"], *v["right"], *v["up"], *v["fwd"], v["focal"], at, len(color), at2, len(depth))
+                    + (r << 11 | g << 5 | b).astype("<u2").tobytes())
+        raw += W * H * 4
+    path.write_bytes(struct.pack("<4I", 0x31523343, len(head), W, H) + b"".join(head) + bytes(body))
+    data = {k: v for k, v in room.items() if k != "views"}
+    data["views"] = views
+    return data, path.stat().st_size, raw

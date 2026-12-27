@@ -1,0 +1,111 @@
+// ---- Geometria
+static inline int32_t fixed(float v, float one) { return toInt(v * one); }
+
+/** c = cor de cada vertice, de 0.4 a 247. Coordenadas dentro da faixa de guarda. */
+static void addTri(const State& s, Batch& o, const Projected* const v[3], const float (*c)[3], uint32_t kind) {
+    int k0 = 0, k1 = 1, k2 = 2;
+    if (v[k1]->y < v[k0]->y) { const int t = k0; k0 = k1; k1 = t; }
+    if (v[k2]->y < v[k1]->y) { const int t = k1; k1 = k2; k2 = t; }
+    if (v[k1]->y < v[k0]->y) { const int t = k0; k0 = k1; k1 = t; }
+    const Projected &a = *v[k0], &b = *v[k1], &d = *v[k2];
+    const int y0 = ceilInt(a.y - 0.5f), y2 = ceilInt(d.y - 0.5f);
+    const int top = max(y0, 0), bottom = min(y2, s.h);
+    if (top >= bottom) return;
+    const int x0 = max(ceilInt(lower(a.x, lower(b.x, d.x)) - 0.5f), 0), x1 = min(ceilInt(upper(a.x, upper(b.x, d.x)) - 0.5f), s.w);
+    if (x0 >= x1) return;
+    const float ux = b.x - a.x, uy = b.y - a.y, vx = d.x - a.x, vy = d.y - a.y;
+    const float area = ux * vy - uy * vx;
+    if (size(area) < 1e-3f) return;
+    if (o.count >= kTris / 2) { ++o.dropped; return; }
+    const int i0 = top / kStrip, i1 = (bottom - 1) / kStrip;
+    if (o.refs + uint32_t(i1 - i0 + 1) > kRefs / 2) { ++o.dropped; return; }
+    o.refs += uint32_t(i1 - i0 + 1);
+    o.rows[o.count] = uint32_t(top << 16 | bottom);
+    Tri& t = o.tri[o.count++];
+    const int y1 = ceilInt(b.y - 0.5f);
+    t.y0 = int16_t(y0); t.y1 = int16_t(y1); t.y2 = int16_t(y2);
+    t.kind = kind;
+    // Cada borda parte dos proprios extremos: vizinhos chegam ao mesmo x.
+    const float first = float(y0) + 0.5f, second = float(y1) + 0.5f;
+    const float s0 = vx / vy, s1 = uy > 0 ? ux / uy : 0, s2 = d.y > b.y ? (d.x - b.x) / (d.y - b.y) : 0;
+    t.edge[0] = fixed(a.x + (first - a.y) * s0 - 0.5f, 65536.0f);
+    t.edge[1] = fixed(a.x + (first - a.y) * s1 - 0.5f, 65536.0f);
+    t.edge[2] = fixed(b.x + (second - b.y) * s2 - 0.5f, 65536.0f);
+    t.slope[0] = fixed(s0, 65536.0f); t.slope[1] = fixed(s1, 65536.0f); t.slope[2] = fixed(s2, 65536.0f);
+    const int ref = floorInt(a.x);
+    t.x = int16_t(ref);
+    const float inv = 1.0f / area, ox = float(ref) + 0.5f - a.x, oy = first - a.y;
+    const float value[4][3] = {{a.z, b.z, d.z}, {c[k0][0], c[k1][0], c[k2][0]}, {c[k0][1], c[k1][1], c[k2][1]}, {c[k0][2], c[k1][2], c[k2][2]}};
+    for (int i = 0; i < (kind == Shade ? 1 : 4); ++i) {
+        const float p = value[i][1] - value[i][0], q = value[i][2] - value[i][0], one = i ? 65536.0f : 16384.0f;
+        float gx = (p * vy - q * uy) * inv, gy = (q * ux - p * vx) * inv, at = value[i][0] + ox * gx + oy * gy;
+        // Lasca de perfil: o gradiente explode em menos de um pixel.
+        const float most = i ? 500.0f : 8000.0f;
+        if (upper(size(gx), size(gy)) > most) { gx = gy = 0; at = (value[i][0] + value[i][1] + value[i][2]) * (1.0f/3.0f); }
+        t.at[i] = fixed(at, one); t.dx[i] = fixed(gx, one); t.dy[i] = fixed(gy, one);
+    }
+    const uint64_t mask = (~0ull >> (63 - ((x1 - 1) / kTile))) & (~0ull << (x0 / kTile));
+    for (int i = i0; i <= i1; ++i) { o.dirty[i] |= mask; ++o.first[i]; }
+}
+
+/** Linha do horizonte da projecao: com fundo, segue o recorte vertical. */
+static inline float middleY(const State& s) { return s.view ? float(s.room->h) * 0.5f - float(s.cropY) : float(s.h) * 0.5f; }
+static void project(const State& s, Projected& p, Vec v) {
+    p.deep = v.z;
+    if (v.z < kNear) { p.x = v.x; p.y = v.y; return; }
+    const float k = 1.0f / v.z;
+    p.x = float(s.w) * 0.5f + v.x * k * s.zoom;
+    p.y = middleY(s) - v.y * k * s.zoom;
+    p.z = min(kDepth * k * (s.bias ? 1.004f : 1.0f), 65000.0f);
+}
+static Vec unproject(const State& s, const Projected& p) {
+    if (p.deep < kNear) return {p.x, p.y, p.deep};
+    const float k = p.deep / s.zoom;
+    return {(p.x - float(s.w) * 0.5f) * k, (middleY(s) - p.y) * k, p.deep};
+}
+static Vec toView(const State& s, Vec w) { w = w - s.eye; return {dot(w,s.right), dot(w,s.up), dot(w,s.fwd)}; }
+
+constexpr float kGuard = 8000.0f; // pixels a partir do centro
+/** Entrega o triangulo, recortando no plano proximo e na faixa de guarda. */
+static void clipTri(const State& s, Batch& o, const Projected* const v[3], const float (*c)[3], uint32_t kind) {
+    bool inside = true;
+    const float cx = float(s.w) * 0.5f, cy = middleY(s);
+    for (int i = 0; i < 3 && inside; ++i) {
+        const Projected& p = *v[i];
+        inside = p.deep >= kNear && upper(size(p.x - cx), size(p.y - cy)) < kGuard;
+    }
+    if (inside) { addTri(s, o, v, c, kind); return; }
+    struct Corner { Vec p; float c[3]; } ring[2][10];
+    int n = 3, now = 0;
+    for (int i = 0; i < 3; ++i) { ring[0][i].p = unproject(s, *v[i]); for (int j = 0; j < 3; ++j) ring[0][i].c[j] = c[i][j]; }
+    const float wide = kGuard * 0.99f / s.zoom;
+    for (int plane = 0; plane < 5 && n >= 3; ++plane) {
+        const auto side = [&](const Vec& p) {
+            return plane == 0 ? p.z - kNear : plane == 1 ? wide * p.z - p.x : plane == 2 ? wide * p.z + p.x : plane == 3 ? wide * p.z - p.y : wide * p.z + p.y;
+        };
+        int m = 0;
+        for (int i = 0; i < n; ++i) {
+            const Corner &a = ring[now][i], &b = ring[now][(i + 1) % n];
+            const float da = side(a.p), db = side(b.p);
+            if (da >= 0) ring[now ^ 1][m++] = a;
+            if ((da >= 0) != (db >= 0)) {
+                const float k = da / (da - db);
+                Corner& q = ring[now ^ 1][m++];
+                q.p = a.p + (b.p - a.p) * k;
+                for (int j = 0; j < 3; ++j) q.c[j] = a.c[j] + (b.c[j] - a.c[j]) * k;
+            }
+        }
+        now ^= 1;
+        n = m;
+    }
+    if (n < 3) return;
+    Projected out[10];
+    for (int i = 0; i < n; ++i) { Vec q = ring[now][i].p; q.z = max(q.z, kNear); project(s, out[i], q); }
+    for (int i = 2; i < n; ++i) {
+        const Projected* q[3] = {&out[0], &out[i-1], &out[i]};
+        float tone[3][3];
+        const int from[3] = {0, i - 1, i};
+        for (int a = 0; a < 3; ++a) for (int j = 0; j < 3; ++j) tone[a][j] = clamp(ring[now][from[a]].c[j], 0.4f, 247.0f);
+        addTri(s, o, q, tone, kind);
+    }
+}

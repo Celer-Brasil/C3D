@@ -1,0 +1,48 @@
+# C3D · Celer 3D Engine
+
+[English](README.md) · **Português (Brasil)** · [Guia da engine](docs/guide.pt-BR.md) · [Próximos passos](ROADMAP.md)
+
+A C3D é uma engine 3D escrita em C++17 para sistemas embarcados. Ela desenha pela CPU do **ESP32-S31** com o [CelerOS](https://github.com/Celer-Brasil/CelerOS) e também gera quadros em memória no Linux. A API JavaScript ES5 controla câmeras, luzes, malhas animadas e colisões.
+
+| Salmoura · câmera fixa | Visor 3D · modelo GLB |
+| --- | --- |
+| ![Dalva atrás do gerador na sala de máquinas](docs/images/s31-salmoura.png) | ![Águia com os contadores de quadros e triângulos](docs/images/s31-aguia.png) |
+
+As duas capturas são da Guition S31. Salmoura desenha os personagens sobre uma imagem pré-renderizada com mapa de profundidade. O Visor 3D usa câmera livre e um importador GLB próprio. [Veja a caravela em tela cheia](docs/images/s31-caravela.png).
+
+## Renderize a primeira cena
+
+No Linux, instale um compilador C++17, CMake 3.20+, Python 3.10+ com venv, Node.js 18+ e a biblioteca LZ4 (`liblz4-1` no Ubuntu). Na raiz do repositório, execute os comandos abaixo.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cmake -S . -B build/desktop -DPython3_EXECUTABLE="$(command -v python)" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/desktop --parallel
+ctest --test-dir build/desktop --output-on-failure
+```
+
+Abra **`build/desktop/livre.ppm`** para ver o primeiro quadro. O teste Orbit gera duas malhas articuladas no computador e compara o redesenho parcial com o completo durante 400 quadros. Para repetir, execute `build/desktop/c3d_orbit build/desktop/orbit`. O exemplo funciona sem placa e sem os arquivos dos jogos.
+
+<img src="docs/images/orbit.png" width="480" alt="Orbit com quatro faróis âmbar e turquesa renderizados no Linux">
+
+## Recursos disponíveis
+
+- **Rasterização** com buffer de profundidade, recorte no plano próximo, cor RGB565, atualização em blocos de 16 × 8 e uso opcional dos dois núcleos.
+- **Iluminação** com luz ambiente, até seis luzes pontuais por cena, névoa e sombras no chão.
+- **Animação** com hierarquia de ossos rígidos, interpolação de clipes, transições e objetos presos aos ossos.
+- **Ferramentas** para importar um subconjunto de glTF 2.0, gerar malhas, preparar ambientes no Blender e compactar cor e profundidade com LZ4.
+
+Em um teste inicial na S31, a câmera livre com cerca de 1.900 triângulos visíveis atingiu **43,7 FPS em 640 × 480** e **23,1 FPS em 800 × 600**. Houve uma passagem por resolução, com CPU a 320 MHz e painel configurado para 46,4 Hz. [Medições e limites](docs/guide.pt-BR.md#medição).
+
+## Compilar para o CelerOS
+
+Com o compilador RISC-V do ESP-IDF instalado e uma cópia do CelerOS, execute
+`bash platforms/celeros/build.sh /caminho/do/CelerOS`. O script gera e verifica **`build/Orbit/`**. A placa precisa do [perfil experimental CLRN](https://github.com/Celer-Brasil/CelerOS/blob/main/boards/guition-s31/README.md#experimental-clrn-loader-from-microsd-or-littlefs). Use apenas código, pacotes e cartões confiáveis em bancada. O código nativo roda com privilégios. O firmware padrão desativa o carregador.
+
+Veja o [app Orbit](examples/orbit/main.js), a [entrada C++](engine.cpp), a [API JavaScript](c3d.js) e o [guia de contribuição](CONTRIBUTING.md).
+
+## Licença
+
+A C3D nasceu no CelerOS. A engine e os cabeçalhos da ABI do CelerOS incluídos aqui são distribuídos sob a [GNU GPL v3](LICENSE).
