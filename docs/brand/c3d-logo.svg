@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" width="1120" height="300" role="img" aria-label="Celer 3D Engine">
+  <defs>
+    <linearGradient id="blade" x1="0" y1=".65" x2="1" y2=".35">
+      <stop stop-color="#4029ff"/>
+      <stop offset=".53" stop-color="#087cff"/>
+      <stop offset="1" stop-color="#00eae9"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1=".6" x2="1" y2=".3">
+      <stop stop-color="#4125f9"/>
+      <stop offset=".55" stop-color="#2647fa"/>
+      <stop offset="1" stop-color="#009bff"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2="1">
+      <stop stop-color="#0063f6"/>
+      <stop offset="1" stop-color="#0021bf"/>
+    </linearGradient>
+  </defs>
+  <g id="symbol" transform="translate(9 10) scale(1.09)">
+    <path fill="#0715b7" d="M54 54 246 5v16l-38 46H59Z"/>
+    <path fill="url(#edge)" d="m203 54 43-49v16l-38 46Z"/>
+    <path fill="url(#blade)" d="M54 54 96 13Q104 5 117 5H246l-43 49Z"/>
+    <path fill="#1015b9" d="m14 86 115-10v13l-43 47 41 40-5 10H9l-3-10 40-7-32-34-1-12 29-27H17Z"/>
+    <path fill="url(#edge)" d="m83 126 46-50v13l-40 44Z"/>
+    <path fill="url(#wing)" d="m14 86 8-10h107l-46 50 44 50H6l8-10h33l-34-43 37-37Z"/>
+    <path fill="#0715b7" d="M41 196h161l49 44-7 11H88l-47-43Z"/>
+    <path fill="#1023cc" d="m41 196 50 44-3 11-47-43Z"/>
+    <path fill="url(#blade)" d="M41 196h159q8 0 13 6l38 38H91Z"/>
+    <path fill="#0737e9" d="m147 112 30-17 30 17v34l-30 17-30-17Z"/>
+    <path fill="#00dcd0" d="m177 129 30-17v34l-30 17Z"/>
+    <path fill="#57f5f9" d="m147 112 30-17 30 17-30 17Z"/>
+  </g>
+  <defs>
+    <linearGradient id="dimension" gradientUnits="userSpaceOnUse" x1="776" x2="1076" y1="172" y2="95">
+      <stop stop-color="#1335ed"/>
+      <stop offset=".52" stop-color="#0077f7"/>
+      <stop offset="1" stop-color="#00cdd8"/>
+    </linearGradient>
+    <path id="e" d="M-22 0 H64 C64-29 44-50 16-50 A50 50 0 1 0 51 36"/>
+    <path id="cap-e" d="M27 0H0V30H27M0 15H22"/>
+    <path id="cap-n" d="M0 30V0L28 30V0"/>
+  </defs>
+  <style>
+    #name { stroke:#171bcb }
+    #engine { stroke:#123be7 }
+    @media (prefers-color-scheme:dark) {
+      #name { stroke:#e5edff }
+      #engine { stroke:#76cdfc }
+      #dimension stop:first-child { stop-color:#5789ff }
+      #dimension stop:nth-child(2) { stop-color:#24baff }
+      #dimension stop:last-child { stop-color:#07eadf }
+    }
+  </style>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g id="name" stroke-width="33">
+      <path d="M388 123a50 50 0 1 0 0 65"/>
+      <use href="#e" x="457" y="155"/>
+      <path d="M566 64V205"/>
+      <use href="#e" x="636" y="155"/>
+      <path d="M744 205V151Q744 105 781 105"/>
+    </g>
+    <g stroke="url(#dimension)" stroke-width="39">
+      <path d="M836 77H896C944 77 944 139 896 139H855M896 139C945 139 945 201 896 201H826"/>
+      <path d="M975 77H1016A62 62 0 0 1 1016 201H975Z"/>
+    </g>
+    <g id="engine" transform="translate(823 241)" stroke-width="9">
+      <use href="#cap-e"/>
+      <use href="#cap-n" x="50"/>
+      <path d="M130 3C119-4 99-1 99 15S130 37 130 18H117"/>
+      <path d="M154 0V30"/>
+      <use href="#cap-n" x="179"/>
+      <use href="#cap-e" x="228"/>
+    </g>
+  </g>
+</svg>

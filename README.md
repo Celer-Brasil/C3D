@@ -1,4 +1,6 @@
-# C3D · Celer 3D Engine
+<h1 align="center">
+  <a href="docs/brand/"><img src="docs/brand/c3d-logo.svg" alt="C3D · Celer 3D Engine" width="500"></a>
+</h1>
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Engine guide](docs/guide.md) · [Roadmap](ROADMAP.md)
 
