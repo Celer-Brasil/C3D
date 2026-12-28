@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(C3D VERSION 0.1.0 LANGUAGES CXX)
+project(C3D VERSION 0.9.0 LANGUAGES CXX)
 
 # Configure C3D_BG_WIDTH/HEIGHT, C3D_VERTEX_RGB etc. on the consuming target.
 # Each program includes engine.cpp (or host.h) in exactly one translation unit.
@@ -30,9 +30,40 @@ if(BUILD_TESTING)
         message(FATAL_ERROR "Node.js is required for the binding tests (or set BUILD_TESTING=OFF)")
     endif()
     add_test(NAME orbit COMMAND c3d_orbit "${assets}")
+    add_executable(c3d_controls tests/controls.cpp)
+    target_link_libraries(c3d_controls PRIVATE C3D::c3d)
+    add_dependencies(c3d_controls orbit_assets)
+    add_test(NAME controls COMMAND c3d_controls "${assets}/models.bin")
+    add_executable(c3d_shaders tests/shaders.cpp)
+    target_link_libraries(c3d_shaders PRIVATE C3D::c3d)
+    add_dependencies(c3d_shaders orbit_assets)
+    add_test(NAME shaders COMMAND c3d_shaders "${assets}/models.bin")
+    add_executable(c3d_water tests/water.cpp)
+    target_link_libraries(c3d_water PRIVATE C3D::c3d)
+    add_dependencies(c3d_water orbit_assets)
+    add_test(NAME water COMMAND c3d_water "${assets}/models.bin")
     add_test(NAME assets COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/assets.py")
+    add_executable(c3d_textures tests/textures.cpp)
+    target_link_libraries(c3d_textures PRIVATE C3D::c3d)
+    add_test(NAME textures COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/textures.py"
+             "$<TARGET_FILE:c3d_textures>")
+    set(compact "${CMAKE_CURRENT_BINARY_DIR}/orbit-s31")
+    add_custom_command(OUTPUT "${compact}/models.bin" "${compact}/models.js"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/orbit/models.py" "${compact}" --compact
+        DEPENDS examples/orbit/models.py modelkit.py VERBATIM)
+    add_custom_target(compact_assets DEPENDS "${compact}/models.bin" "${compact}/models.js")
+    add_executable(c3d_fullscreen tests/fullscreen.cpp)
+    target_link_libraries(c3d_fullscreen PRIVATE C3D::c3d)
+    add_dependencies(c3d_fullscreen compact_assets)
+    add_test(NAME fullscreen COMMAND c3d_fullscreen "${compact}/models.bin")
     add_test(NAME bindings COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/bindings.js"
-             "${assets}" "${PROJECT_VERSION}")
+             "${compact}" "${PROJECT_VERSION}")
+    add_executable(c3d_ordered tests/ordered.cpp)
+    target_link_libraries(c3d_ordered PRIVATE C3D::c3d)
+    add_test(NAME ordered COMMAND c3d_ordered)
+    add_executable(c3d_accelerated tests/accelerated.cpp)
+    target_link_libraries(c3d_accelerated PRIVATE C3D::c3d)
+    add_test(NAME accelerated COMMAND c3d_accelerated)
     add_executable(c3d_room tests/room.cpp)
     target_link_libraries(c3d_room PRIVATE C3D::c3d)
     add_test(NAME room COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/room.py"

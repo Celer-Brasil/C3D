@@ -6,7 +6,7 @@ int main(int argc, char** argv) {
     Host h(160, 120);
     const auto room = c3d::kArena + 65536;
     if (argc != 3 || !h.file(argv[1], c3d::kArena) || !h.file(argv[2], room)) return 1;
-    if (h.set(SetPack, c3d::kArena) != 2 || h.set(SetRoom, room) != 1 ||
+    if (h.set(SetPack, c3d::kArena) != 3 || h.set(SetRoom, room) != 1 ||
         h.set(SetView, 1) || !h.set(SetView, 0)) return 2;
     h.set(SetAmbient, 0xffffff);
     h.set(SetMesh, 0);

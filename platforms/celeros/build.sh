@@ -9,7 +9,7 @@ opts=(--target esp32s31 --io --video)
 if python3 "$builder" --help | grep -q -- '--swap'; then
     opts+=(--swap)
 fi
-python3 examples/orbit/models.py "$out"
-cp c3d.js examples/orbit/{app.json,main.js} "$out/"
-python3 "$builder" "${opts[@]}" --src engine.cpp --out "$out/c3d.bin"
+python3 examples/orbit/models.py "$out" --compact
+cp c3d.js orbit.js examples/orbit/{app.json,main.js} "$out/"
+python3 "$builder" "${opts[@]}" --src examples/orbit/core.cpp --out "$out/c3d.bin"
 node "$sdk/tools/app_lint/lint.js" "$out"

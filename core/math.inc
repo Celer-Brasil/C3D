@@ -33,12 +33,12 @@ static inline uint32_t cycles() {
 }
 
 /** Seno de um angulo de 16 bits (65536 = uma volta). */
-static float sine(int angle) {
+static inline float sine(int angle) {
     float x = float(int16_t(angle)) * (1.0f / 32768.0f); // -1..1 = -pi..pi
     float y = 4.0f * x * (1.0f - (x < 0 ? -x : x));
     return y * (0.775f + 0.225f * (y < 0 ? -y : y));
 }
-static float cosine(int angle) { return sine(angle + 16384); }
+static inline float cosine(int angle) { return sine(angle + 16384); }
 
 struct Vec { float x, y, z; };
 static inline Vec operator+(Vec a, Vec b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
@@ -52,9 +52,9 @@ static inline Vec unit(Vec a) { float n = dot(a,a); return n > 1e-12f ? a * (1.0
 struct Mat { Vec x, y, z, o; };
 static inline Vec turn(const Mat& m, Vec v) { return m.x*v.x + m.y*v.y + m.z*v.z; }
 static inline Vec place(const Mat& m, Vec v) { return turn(m,v) + m.o; }
-static Mat operator*(const Mat& a, const Mat& b) { return {turn(a,b.x), turn(a,b.y), turn(a,b.z), place(a,b.o)}; }
+static inline Mat operator*(const Mat& a, const Mat& b) { return {turn(a,b.x), turn(a,b.y), turn(a,b.z), place(a,b.o)}; }
 /** Rz * Ry * Rx. */
-static Mat euler(int rx, int ry, int rz, Vec o) {
+static inline Mat euler(int rx, int ry, int rz, Vec o) {
     float a = sine(rx), b = cosine(rx), c = sine(ry), d = cosine(ry), e = sine(rz), f = cosine(rz);
     return {{f*d, e*d, -c}, {f*c*a - e*b, e*c*a + f*b, d*a}, {f*c*b + e*a, e*c*b - f*a, d*b}, o};
 }

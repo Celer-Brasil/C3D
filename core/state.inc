@@ -10,6 +10,17 @@ struct Pack { uint32_t magic, meshes; Mesh mesh[1]; };
 struct View { float eye[3], right[3], up[3], fwd[3], focal; uint32_t color, colorSize, depth, depthSize; uint16_t palette[256]; };
 struct Room { uint32_t magic, views, w, h; View view[1]; };
 constexpr uint32_t kPackMagic = 0x314d3343u, kRoomMagic = 0x31523343u; // C3M1, C3R1
+constexpr uint32_t kTextureMagic = 0x324d3343u; // C3M2: tabela de offsets depois das malhas
+struct TexCoords;
+#ifdef C3D_TEXTURE_TRIS
+static_assert(C3D_TEXTURE_TRIS > 0 && C3D_TEXTURE_TRIS <= kTris && !(C3D_TEXTURE_TRIS & 1));
+struct UV { int16_t u, v; }; // Q5.11
+// Bits 0 e 1 de clamp: bordas U/V. Os demais contam niveis menores apos RGB565.
+struct Texture { uint16_t width, height; uint32_t clamp; };
+struct TexCoords { const Texture* image; float uv[3][2]; };
+// (u/z, v/z, 1/z) no centro do pixel de referencia e gradientes na tela.
+struct Mapping { const Texture* image; Vec at, dx, dy; };
+#endif
 
 /** Pronto para somar inteiros: bordas em 16.16, z em 16.14, cores em 8.16. As
  *  contas podem dar a volta em 32 bits, so o valor final precisa caber. */
@@ -19,27 +30,86 @@ struct Tri {
     int32_t at[4], dx[4], dy[4];  // em (x, y0)
     uint32_t kind;
 };
-enum { Solid = 0, Shade = 1 };
+enum { Solid = 0, Shade = 1, Mapped = 2 }; // Mapped + indice no lote
+#ifdef C3D_SHADERS
+constexpr uint32_t ShaderKind = 65536; // + indice do objeto, fora da faixa de Mapping
+struct Shader {
+    int id;
+    uint32_t color, accent;
+    float time, speed, u[4];
+};
+struct Impact { int slot; float x, y, height, age; };
+#ifdef C3D_REFLECTIONS
+struct Reflection {
+    uint16_t image[(kMaxH+3)/4][kMaxW/4];
+    uint32_t coverage[(kMaxH+31)/32];
+    int slot, strength, tris, dropped;
+    uint32_t ticks;
+    bool capturing;
+    float plane;
+};
+#endif
+#endif
 
+struct Lit { float rgb[3]; };
 struct Object {
-    int mesh, clip, oldClip, parent, bone, flags;
+#ifdef C3D_LOD
+    int lodMesh;
+    uint16_t lodBelow;
+    uint8_t lodMargin;
+    bool reduced;
+#endif
+#ifdef C3D_REFLECTIONS
+    int reflectionMesh;
+#endif
+#ifdef C3D_SHADERS
+    Shader shader;
+#endif
+    const Lit* baked;
+    int mesh, clip, oldClip, parent, bone;
+    uint8_t mode, oldMode;
     Vec pos;
     int yaw, pitch, roll;
-    float scale, time, speed, oldTime, blend, blendLength, shadow;
+    float scale, worldScale, time, speed, oldTime, blend, blendLength, shadow;
     int tint;
 };
-struct Light { Vec pos; float r, g, b; };
+enum { PointLight, DirectionalLight, SpotLight };
+struct Light {
+    Vec pos;
+    float r, g, b;
+    Vec direction; // sentido dos raios no mundo
+    float outer, inner, invWidth;
+    int kind;
+};
 /** Pixel = profundidade << 16 | cor, numa linha de cache so. O passo foge de
  *  potencias de dois para as linhas nao disputarem os mesmos conjuntos. */
-struct Work { uint32_t px[kStrip][kMaxW + 16]; };
-/** Meia linha de cache. deep = distancia da camera. Atras do plano proximo,
- *  x e y guardam a posicao na camera em vez da tela. r < 0: ainda sem luz. */
-struct alignas(32) Projected { float x, y, z, deep, r, g, b, fog; };
+struct Work {
+    uint32_t px[kStrip][kMaxW + 16];
+#ifdef C3D_WATER_PERSPECTIVE
+    struct Scan { int owner; uint32_t u, v, du, dv; } scan[kStrip];
+#endif
+};
+/** deep = distancia da camera. Atras do plano proximo,
+ *  x e y guardam a posicao na camera em vez da tela. */
+struct alignas(16) Projected { float x, y, z, deep; };
+static_assert(sizeof(Projected) == 16);
+struct Shading { float r, g, b, fog; }; // r < 0: ainda sem luz
 
 /** Saida de um nucleo na fase de geometria. Cada um enche a sua. */
 struct Batch {
+#ifdef C3D_SHADERS
+    int shaded;
+#endif
     Projected point[kVerts];
+    Shading shade[kVerts];
     Tri tri[kTris / 2];
+#ifdef C3D_TEXTURE_TRIS
+    Mapping mapping[C3D_TEXTURE_TRIS / 2];
+    int mapped, fallback;
+#ifdef C3D_MIPMAPS
+    int minified;
+#endif
+#endif
     uint32_t rows[kTris / 2];     // primeira linha << 16 | fim, para distribuir
     uint64_t dirty[kStrips];
     uint32_t first[kStrips], refs;
@@ -47,6 +117,21 @@ struct Batch {
 };
 
 struct State {
+    uint32_t culled;
+#ifdef C3D_LOD
+    uint32_t lodCount, savedFaces;
+#endif
+#ifdef C3D_SHADERS
+    int8_t ripple[64*64];
+    uint16_t water[kObjects][256];
+    Impact hits[4];
+#ifdef C3D_WATER_RANGE
+    int waterTop[kObjects];
+#endif
+#ifdef C3D_REFLECTIONS
+    Reflection mirror;
+#endif
+#endif
     Work work[2];
     Batch batch[2];
     uint32_t first[kStrips+1];
@@ -54,6 +139,9 @@ struct State {
     uint64_t dirty[kStrips], shown[2][kStrips];
     Mat joint[kObjects][kBones];
     Object object[kObjects];
+#ifdef C3D_LIGHT_CACHE_VERTS
+    Lit lighting[C3D_LIGHT_CACHE_VERTS];
+#endif
     Light light[kLights];
     uint16_t lut[256];
 #ifdef C3D_DITHER_SKY
@@ -62,6 +150,14 @@ struct State {
     uint16_t sky[kMaxH];
 #endif
     float gamma[256];             // raiz de 0..1
+#ifdef C3D_TEXTURE_TRIS
+    bool textures;
+#ifdef C3D_MIPMAPS
+    bool mipmaps;
+#endif
+    float fogScale;
+    int haze[3];
+#endif
     const Pack* pack;
     const Room* room;
     const View* view;
@@ -69,11 +165,19 @@ struct State {
     float focal, zoom, fogFar;
     uint32_t skyTop, skyBottom, skyDone[4];
     int fade, fadeDone, slot, valid, visible, dropped, tiles, bias;
+#ifdef C3D_SCALE_OFFSET
+    bool scaled;
+#endif
+#ifdef C3D_PIXEL_SCALE
+    int pixelScale, trimX;
+#endif
     CelerScreen* screen;
     uint32_t ticks[4];
     float solid[kSolids][4];      // x0, y0, x1, y1
     int solids;
-    int w, h, cropY, only, shownCount;
+    int w, h, cropY, shownCount;
+    uint32_t visibleMask;
+    bool slotVisible(int slot) const { return (visibleMask & (1u << slot)) != 0; }
     uint8_t order[kObjects];
     uint8_t index[kBgW * kBgH];
     uint16_t depth[kBgW * kBgH];

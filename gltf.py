@@ -1,20 +1,30 @@
 """Importador offline glTF 2.0 para modelkit. Uma malha em repouso por arquivo,
-transformacoes aplicadas, skin rigida opcional. Os clipes continuam em Mesh.clip.
+transformacoes aplicadas, skin rigida e clipes opcionais.
 """
 import base64
+import io
 import json
 import struct
 from pathlib import Path
 
 import numpy as np
-from modelkit import DOUBLE, GLOW, Mesh
+from modelkit import DOUBLE, GLOW, Mesh, texture565
 
 # glTF Y para cima -> C3D Z para cima (frente do modelo continua em +X).
 AXES = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
 TYPES = {5121: 'u1', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
 
 
-def document(path):
+def _resource(path, uri):
+    if uri.startswith('data:'):
+        return base64.b64decode(uri.split(';base64,', 1)[-1], validate=True)
+    target = (path.parent / uri).resolve()
+    if not target.is_relative_to(path.parent.resolve()):
+        raise ValueError('Recurso externo fora da pasta do modelo')
+    return target.read_bytes()
+
+
+def document(path, *, with_images=False):
     raw = path.read_bytes()
     binary = None
     if raw.startswith(b'glTF'):
@@ -33,14 +43,7 @@ def document(path):
     buffers = []
     for buf in doc['buffers']:
         uri = buf.get('uri')
-        data = binary
-        if uri and uri.startswith('data:'):
-            data = base64.b64decode(uri.split(';base64,', 1)[-1], validate=True)
-        elif uri:
-            target = (path.parent / uri).resolve()
-            if not target.is_relative_to(path.parent.resolve()):
-                raise ValueError('Buffer externo fora da pasta do modelo')
-            data = target.read_bytes()
+        data = _resource(path, uri) if uri else binary
         if data is None or len(data) < buf['byteLength']:
             raise ValueError('Buffer truncado')
         buffers.append(data[:buf['byteLength']])
@@ -50,7 +53,7 @@ def document(path):
         if acc['type'] != kind or 'sparse' in acc or acc['componentType'] not in TYPES:
             raise ValueError('Accessor incompativel')
         n = acc['count']
-        width = {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}[kind]
+        width = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}[kind]
         dtype = np.dtype(TYPES[acc['componentType']])
         view = doc['bufferViews'][acc['bufferView']]
         data = buffers[view['buffer']]
@@ -64,7 +67,27 @@ def document(path):
             raise ValueError('Coordenada nao finita')
         return a / np.iinfo(dtype).max if acc.get('normalized') else a
 
-    return doc, read
+    def image(index, max_size, mipmaps=0):
+        from PIL import Image
+        tex = doc['textures'][index]
+        src = doc['images'][tex['source']]
+        sampler = doc['samplers'][tex['sampler']] if 'sampler' in tex else {}
+        wrap = [sampler.get(axis, 10497) for axis in ('wrapS', 'wrapT')]
+        if any(mode not in (10497, 33071) for mode in wrap):
+            raise ValueError('Use REPEAT ou CLAMP_TO_EDGE')
+        if 'uri' in src:
+            raw = _resource(path, src['uri'])
+        else:
+            view = doc['bufferViews'][src['bufferView']]
+            buf = buffers[view['buffer']]
+            start, size = view.get('byteOffset', 0), view['byteLength']
+            if start < 0 or size <= 0 or start + size > len(buf):
+                raise ValueError('Imagem fora do buffer')
+            raw = buf[start:start+size]
+        with Image.open(io.BytesIO(raw), formats=('PNG', 'JPEG')) as im:
+            return texture565(im, max_size, [mode == 10497 for mode in wrap], mipmaps=mipmaps)
+
+    return (doc, read, image) if with_images else (doc, read)
 
 
 def skeleton(doc, read, node):
@@ -97,9 +120,14 @@ def skeleton(doc, read, node):
     return bones, names, origins
 
 
-def load_mesh(path, max_tris=2048):
-    doc, read = document(Path(path))
-    node, = [n for n in doc['nodes'] if 'mesh' in n]
+def load_mesh(path, max_tris=2048, *, animation_fps=None, texture_size=None, mipmaps=0):
+    """Amostra clipes rigidos e importa baseColorTexture com niveis opcionais."""
+    if mipmaps and texture_size is None:
+        raise ValueError("mipmaps requer texture_size")
+    doc, read, image = document(Path(path), with_images=True)
+    textures = {}
+    node_id, = [i for i, n in enumerate(doc['nodes']) if 'mesh' in n]
+    node = doc['nodes'][node_id]
     if any(k in node for k in ('matrix', 'translation', 'rotation', 'scale')):
         raise ValueError('Aplique as transformacoes da malha antes de exportar')
     bones, names, origins = skeleton(doc, read, node)
@@ -126,12 +154,32 @@ def load_mesh(path, max_tris=2048):
         if not np.all(joint[tris] == joint[tris[:, :1]]):
             raise ValueError('Triangulo entre ossos diferentes')
         mat = doc['materials'][part['material']] if 'material' in part else {}
-        rgb = mat.get('pbrMetallicRoughness', {}).get('baseColorFactor', [1]*4)
+        material = mat.get('pbrMetallicRoughness', {})
+        rgb = material.get('baseColorFactor', [1]*4)
+        texture = coords = None
+        if texture_size is not None and 'baseColorTexture' in material:
+            info = material['baseColorTexture']
+            if mat.get('alphaMode', 'OPAQUE') != 'OPAQUE' or info.get('extensions'):
+                raise ValueError('Use textura opaca sem extensoes')
+            attr = 'TEXCOORD_' + str(info.get('texCoord', 0))
+            if attr not in attrs:
+                raise ValueError('Coordenadas ausentes: ' + attr)
+            coords = read(attrs[attr], 'VEC2')
+            if len(coords) != len(xyz) or coords.dtype.kind != 'f':
+                raise ValueError('UV requer FLOAT ou inteiro normalizado por vertice')
+            key = info['index']
+            if key not in textures:
+                textures[key] = image(key, texture_size, mipmaps)
+            texture = textures[key]
         color = sum(round(c**.5 * 255) << shift for c, shift in zip(rgb, (16,8,0)))
         flags = (DOUBLE if mat.get('doubleSided') else 0) | (GLOW if any(mat.get('emissiveFactor', [])) else 0)
         for i in np.unique(joint[tris[:, 0]]):
             ids, local = np.unique(tris[joint[tris[:, 0]] == i], return_inverse=True)
-            mesh.add(names[i], xyz[ids] - origins[i], [(t, color, flags) for t in local.reshape(-1, 3)])
+            mesh.add(names[i], xyz[ids] - origins[i], [(t, color, flags) for t in local.reshape(-1, 3)],
+                     uv=coords[ids] if coords is not None else None, texture=texture)
     if not mesh.faces or len(mesh.verts) > 2048:
         raise ValueError('Malha vazia ou acima de 2048 vertices')
+    if animation_fps is not None:
+        from gltf_clips import import_clips
+        import_clips(mesh, doc, read, node_id, animation_fps, AXES)
     return mesh

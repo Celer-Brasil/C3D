@@ -17,74 +17,51 @@ static void shadow(const State& s, Batch& b, const Object& o, Vec center) {
     }
 }
 
-static void mesh(const State& s, Batch& b, int index, int half) {
+template<bool Cached>
+static void mesh(const State& s, Batch& b, int index, int half, int model) {
     const Object& o = s.object[index];
-    const Mesh& m = s.pack->mesh[o.mesh];
+    const Mesh& m = s.pack->mesh[model];
     const Mat* joint = s.joint[index];
-    const float reach = m.radius * o.scale;
-    const Vec middle = toView(s, joint[0].o);
-    if (middle.z < kNear - reach) return;
-    const float wide = max(middle.z, kNear) / s.zoom;
-    if ((middle.x < 0 ? -middle.x : middle.x) - reach * 1.5f > float(s.w) * 0.5f * wide ||
-        (middle.y < 0 ? -middle.y : middle.y) - reach * 1.5f > float(s.h) * 0.5f * wide) return;
     const auto* base = reinterpret_cast<const uint8_t*>(s.pack);
     const auto* v = reinterpret_cast<const Vertex*>(base + m.vertAt);
     const auto* f = reinterpret_cast<const Face*>(base + m.faceAt);
-    const float fade = float(s.fade) * (255.0f/256.0f);
     const uint32_t count = min(m.verts, uint32_t(kVerts));
     const uint32_t v0 = half ? min(m.splitVert, count) : 0, v1 = half ? count : min(m.splitVert, count);
     const uint32_t f0 = half ? m.splitFace : 0, f1 = half ? m.faces : m.splitFace;
-    // Tudo no espaco do osso: uma matriz por vertice leva direto a camera, e
-    // as luzes vem ate ele. A unidade local e 1/2048 m.
-    const float unitSize = o.scale * (1.0f/2048.0f), area = unitSize * unitSize;
-    struct Local { Vec up, lamp[kLights]; } local[kBones];
-    const Light* lamp[kLights];
-    int lamps = 0;
-    for (const Light& l : s.light) if (l.r + l.g + l.b > 0) lamp[lamps++] = &l;
+    Lighting light;
+    // As faces de uma peca compartilham o osso. Guardar so o ultimo
+    // preparo deixa espaco para o recorte na pilha de 4 KiB do clrn-video.
+    Lighting::Local local;
+    if constexpr (!Cached) {
+        light.init(s,o);
+        local.joint = nullptr;
+    }
     Mat to{};
     for (uint32_t i = v0, last = ~0u; i < v1; ++i) {
+#ifdef C3D_SHADERS
+        if (!Cached && o.shader.id) {
+            shaderVertex(s,b,index,i,v[i]);
+            continue;
+        }
+#endif
         if (v[i].bone != last) {
             last = v[i].bone;
             const Mat& j = joint[last];
             const auto axis = [&](Vec a) { return Vec{dot(a, s.right), dot(a, s.up), dot(a, s.fwd)} * (1.0f/2048.0f); };
             to = {axis(j.x), axis(j.y), axis(j.z), toView(s, j.o)};
-            const float k = 1.0f / (o.scale * o.scale) * 2048.0f;
-            for (int l = 0; l < lamps; ++l) {
-                const Vec d = lamp[l]->pos - j.o;
-                local[last].lamp[l] = Vec{dot(d, j.x), dot(d, j.y), dot(d, j.z)} * k;
-            }
-            local[last].up = Vec{j.x.z, j.y.z, j.z.z} * (0.25f / (127.0f * o.scale));
         }
         Projected& p = b.point[i];
-        p.r = -1;
+        if constexpr (!Cached) b.shade[i].r = -1;
         project(s, p, place(to, {float(v[i].x), float(v[i].y), float(v[i].z)}));
     }
-    const auto shine = [&](Projected& p, const Vertex& q) {
-        const Local& at = local[q.bone];
-        const Vec w = {float(q.x), float(q.y), float(q.z)}, n = {float(q.nx), float(q.ny), float(q.nz)};
-        const float sky = 0.75f + dot(n, at.up);
-        float red = s.ambient.x * sky, green = s.ambient.y * sky, blue = s.ambient.z * sky;
-        for (int k = 0; k < lamps; ++k) {
-            const Vec d = at.lamp[k] - w;
-            const float dist = dot(d, d) * area + 0.05f;
-            // Meio Lambert: o lado oposto ainda recebe um pouco do ambiente.
-            const float facing = dot(d, n) * (unitSize * 0.8f / 127.0f) * (1.0f / root(dist)) + 0.2f;
-            if (facing <= 0) continue;
-            const float power = facing / dist;
-            const Light& l = *lamp[k];
-            red += l.r * power; green += l.g * power; blue += l.b * power;
-        }
-        // Raiz como gama 2, uma vez por vertice: raiz(cor*luz) = raiz(cor)*raiz(luz).
-        p.r = root(red) * fade; p.g = root(green) * fade; p.b = root(blue) * fade;
-        p.fog = s.fogFar > 0 ? clamp(p.deep / s.fogFar, 0.0f, 1.0f) : 0;
-    };
     const int before = b.count;
-    const auto channel = [&](int shift) { return s.gamma[o.tint >> shift & 255] * fade; };
-    const float tint[3] = {channel(16), channel(8), channel(0)};
-    const float haze[3] = {root(s.fog.x) * fade, root(s.fog.y) * fade, root(s.fog.z) * fade};
     for (uint32_t i = f0; i < f1; ++i) {
         if (min(f[i].a, min(f[i].b, f[i].c)) < v0 || max(f[i].a, max(f[i].b, f[i].c)) >= v1) continue;
-        const uint16_t corner[3] = {f[i].a, f[i].b, f[i].c};
+        uint16_t corner[3] = {f[i].a, f[i].b, f[i].c};
+#ifdef C3D_REFLECTIONS
+        // A camera espelhada inverte a orientacao das faces.
+        if (s.mirror.capturing) { corner[1] = f[i].c; corner[2] = f[i].b; }
+#endif
         const Projected* p[3] = {&b.point[corner[0]], &b.point[corner[1]], &b.point[corner[2]]};
         const int front = (p[0]->deep >= kNear) + (p[1]->deep >= kNear) + (p[2]->deep >= kNear);
         if (!front) continue;
@@ -97,26 +74,60 @@ static void mesh(const State& s, Batch& b, int index, int half) {
                 if (dot(cross(unproject(s, *p[1]) - q, unproject(s, *p[2]) - q), q) <= 0) continue;
             }
         }
-        // So chega aqui quem aparece: iluminar os vertices que ainda faltam.
-        for (const uint16_t k : corner) if (b.point[k].r < 0) shine(b.point[k], v[k]);
-        const float base[3] = {s.gamma[f[i].r], s.gamma[f[i].g], s.gamma[f[i].b8]};
-        const bool glow = f[i].flags & FaceGlow;
         float lit[3][3];
-        for (int j = 0; j < 3; ++j) for (int k = 0; k < 3; ++k) {
-            float albedo = base[k];
-#ifdef C3D_VERTEX_RGB
-            // RGB linear logo depois do vetor de vertices da malha.
-            if (f[i].flags & FaceVertexRGB)
-                albedo = s.gamma[reinterpret_cast<const uint8_t*>(v + m.verts)[3 * corner[j] + k]];
-#endif
-            float t = albedo * (glow ? fade : (&p[j]->r)[k]) + tint[k];
-            if (p[j]->fog > 0) t += (haze[k] - t) * p[j]->fog;
-            // O teto deixa folga para o pontilhado; o piso, para o arredondamento.
-            lit[j][k] = lower(upper(t, 0.4f), 247.0f);
+#ifdef C3D_SHADERS
+        if (!Cached && o.shader.id) {
+            for (int j = 0; j < 3; ++j) {
+                const Shading& q = b.shade[corner[j]];
+                lit[j][0] = q.r; lit[j][1] = q.g; lit[j][2] = q.b;
+            }
+            clipTri(s,b,p,lit,ShaderKind+index);
+            continue;
         }
-        clipTri(s, b, p, lit, Solid);
+#endif
+        const TexCoords* surface = nullptr;
+#ifdef C3D_TEXTURE_TRIS
+        TexCoords uv;
+        const unsigned id = f[i].flags >> 3;
+        if (id && s.textures && s.pack->magic == kTextureMagic) {
+            const auto* offsets = reinterpret_cast<const uint32_t*>(base + 8 + s.pack->meshes*sizeof(Mesh));
+            uv.image = reinterpret_cast<const Texture*>(base + offsets[id-1]);
+            const auto* coords = reinterpret_cast<const UV*>(v + m.verts);
+            for (int j = 0; j < 3; ++j) {
+                const UV a = coords[corner[j]];
+                uv.uv[j][0] = float(a.u) * (1.0f/2048);
+                uv.uv[j][1] = float(a.v) * (1.0f/2048);
+            }
+            surface = &uv;
+        }
+#endif
+        for (int j = 0; j < 3; ++j) {
+            const unsigned k = corner[j];
+            if constexpr (Cached) {
+                for (int c = 0; c < 3; ++c) lit[j][c] = o.baked[k].rgb[c];
+            } else {
+                auto& q = b.shade[k];
+                if (q.r < 0) {
+                    // Emissivos usam somente a nevoa. Manter r negativo ate
+                    // uma face difusa pedir iluminacao deste mesmo vertice.
+                    if (f[i].flags & FaceGlow) {
+                        q.fog = s.fogFar > 0 ? clamp(p[j]->deep/s.fogFar,0.0f,1.0f) : 0;
+                    } else {
+                        const Mat& bone = joint[v[k].bone];
+                        if (local.joint != &bone) light.prepare(local,bone,o);
+                        light.shine(s,local,v[k],p[j]->deep,q);
+                    }
+                }
+                const auto* rgb = reinterpret_cast<const uint8_t*>(v + m.verts);
+                light.color(s,f[i],(f[i].flags & FaceVertexRGB) ? rgb+3*k : rgb,q,lit[j],surface != nullptr);
+            }
+        }
+        clipTri(s, b, p, lit, Solid, surface);
     }
     b.visible += b.count - before;
+#ifdef C3D_SHADERS
+    if (o.shader.id) b.shaded += b.count - before;
+#endif
 }
 
 static void bin(State& s) {
@@ -132,7 +143,7 @@ static void bin(State& s) {
     }
 }
 
-struct Share { State* s; int batch; };
+struct Share { State* s; int batch; const int* models; };
 static void geometry(void* arg) {
     const auto& job = *static_cast<Share*>(arg);
     State& s = *job.s;
@@ -140,11 +151,100 @@ static void geometry(void* arg) {
     for (auto& v : b.dirty) v = 0;
     for (auto& v : b.first) v = 0;
     b.refs = 0;
+#ifdef C3D_SHADERS
+    b.shaded = 0;
+#endif
+#ifdef C3D_TEXTURE_TRIS
+    b.mapped = b.fallback = 0;
+#ifdef C3D_MIPMAPS
+    b.minified = 0;
+#endif
+#endif
     b.count = b.visible = b.dropped = 0;
-    if (!job.batch) for (int i = 0; i < kObjects; ++i) {
+    bool shadows = !job.batch;
+#ifdef C3D_REFLECTIONS
+    shadows = shadows && !s.mirror.capturing;
+#endif
+#ifdef C3D_NO_FLOOR_SHADOWS
+    shadows = false;
+#endif
+    if (shadows) for (int i = 0; i < kObjects; ++i) {
         const Object& o = s.object[i];
-        if (o.mesh < 0 || o.shadow <= 0 || (s.only >= 0 && s.only != i)) continue;
+        if (o.mesh < 0 || o.shadow <= 0 || !s.slotVisible(i)) continue;
         shadow(s, b, o, {s.joint[i][0].o.x, s.joint[i][0].o.y, o.pos.z + 0.01f});
     }
-    for (int i = 0; i < s.shownCount; ++i) mesh(s, b, s.order[i], job.batch);
+    for (int i = 0; i < s.shownCount; ++i) {
+        const int index = s.order[i];
+        const Object& o = s.object[index];
+        const int model = job.models[i];
+        if (model < 0) continue;
+        // As cores em cache seguem os indices da malha original.
+        if (o.baked && model == o.mesh) mesh<true>(s,b,index,job.batch,model);
+        else mesh<false>(s,b,index,job.batch,model);
+    }
+}
+
+// Distancia aos planos sem normalizar. O recorte vertical pode deslocar
+// o centro da projecao ate para fora do alvo.
+struct Frustum {
+    float x, top, bottom, nx, nt, nb;
+    explicit Frustum(const State& s) {
+        const float inv = 1.0f/max(s.zoom,0.001f);
+        x = 0.5f*s.w*inv;
+        top = middleY(s)*inv;
+        bottom = (s.h-middleY(s))*inv;
+        nx = root(1+x*x); nt = root(1+top*top); nb = root(1+bottom*bottom);
+    }
+    bool outside(Vec v, float r) const {
+        return v.z+r < kNear || size(v.x) > x*v.z + nx*r ||
+               v.y > top*v.z + nt*r || -v.y > bottom*v.z + nb*r;
+    }
+};
+
+static void buildGeometry(State& s, CelerIO* io) {
+    // A vista principal roda depois do espelho e deixa seus contadores.
+    s.culled = 0;
+#ifdef C3D_LOD
+    s.lodCount = s.savedFaces = 0;
+#endif
+    const Frustum frustum(s);
+    int models[kObjects];
+    for (int i = 0; i < s.shownCount; ++i) {
+        const int index = s.order[i];
+        const Object& o = s.object[index];
+        int& model = models[i];
+        model = o.mesh;
+#ifdef C3D_LOD
+        if (o.reduced) model = o.lodMesh;
+#endif
+#ifdef C3D_REFLECTIONS
+        if (s.mirror.capturing) {
+            if (o.shader.id) { model = -1; continue; }
+            if (o.reflectionMesh >= 0) model = o.reflectionMesh;
+        }
+#endif
+#ifdef C3D_SHADERS
+        // Um shader pode deslocar vertices para fora da esfera original.
+        const bool movable = o.shader.id != 0;
+#else
+        constexpr bool movable = false;
+#endif
+        if (!movable && frustum.outside(toView(s,s.joint[index][0].o),
+                                         s.pack->mesh[model].radius*o.worldScale)) {
+            ++s.culled;
+            model = -1;
+            continue;
+        }
+#ifdef C3D_LOD
+        if (o.reduced) {
+            ++s.lodCount;
+            s.savedFaces += s.pack->mesh[o.mesh].faces - s.pack->mesh[o.lodMesh].faces;
+        }
+#endif
+    }
+    Share share[2] = {{&s, 0, models}, {&s, 1, models}};
+    const bool pair = io && io->forkFrame(io->ctx,geometry,&share[1]);
+    geometry(&share[0]);
+    if (pair) io->joinFrame(io->ctx);
+    else geometry(&share[1]);
 }

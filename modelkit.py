@@ -8,6 +8,47 @@ import numpy as np
 GLOW, DOUBLE = 1, 2
 
 
+def texture565(image, max_size=128, repeat=(True, True), *, mipmaps=0):
+    """Imagem Pillow -> textura opaca C3M2, origem no canto superior esquerdo."""
+    from PIL import Image
+    if type(max_size) is not int or not 1 <= max_size <= 512:
+        raise ValueError("Limite de textura deve ser inteiro entre 1 e 512")
+    if type(mipmaps) is not int or not 0 <= mipmaps <= 9:
+        raise ValueError("Use de 0 a 9 niveis extras de textura")
+    image = image.convert("RGB")
+    image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    clamp = int(not repeat[0]) | int(not repeat[1]) << 1
+    # Cada nivel tem cabecalho C3M2. O leitor antigo usa apenas os bits 0 e 1.
+    levels = min(mipmaps, max(image.size).bit_length()-1)
+    blob = bytearray()
+    for remaining in range(levels, -1, -1):
+        blob += bytes(-len(blob) % 4)
+        blob += struct.pack("<HHI", *image.size, clamp | remaining << 2)
+        r, g, b = np.asarray(image, dtype=np.uint16).transpose(2, 0, 1)
+        pixels = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+        blob += pixels.astype("<u2").tobytes()
+        if remaining:
+            image = image.resize(tuple(max(1, n//2) for n in image.size), Image.Resampling.BOX)
+    return bytes(blob)
+
+
+def _check_texture(texture):
+    if not isinstance(texture, bytes) or len(texture) < 8:
+        raise ValueError("Use texture565 para criar a textura")
+    w, h, mode = struct.unpack_from("<HHI", texture)
+    if not (1 <= w <= 512 and 1 <= h <= 512 and mode >> 2 < max(w, h).bit_length()):
+        raise ValueError("Textura RGB565 invalida")
+    end = 0
+    for remaining in range(mode >> 2, -1, -1):
+        at = (end+3) & ~3
+        end = at+8+2*w*h
+        if end > len(texture) or struct.unpack_from("<HHI", texture, at) != (w,h,(mode & 3) | remaining << 2):
+            raise ValueError("Nivel de textura RGB565 invalido")
+        w, h = max(1, w//2), max(1, h//2)
+    if end != len(texture):
+        raise ValueError("Tamanho de textura RGB565 invalido")
+
+
 def linear(c):
     """0xRRGGBB como aparece na tela para a cor linear do pacote (gama 2)."""
     return tuple(round(((c >> s & 255) / 255) ** 2 * 255) for s in (16, 8, 0))
@@ -18,11 +59,27 @@ class Mesh:
         self.names = [b[0] for b in bones]
         self.bones = [(self.names.index(b[1]) if b[1] else -1, *b[2]) for b in bones]
         self.verts, self.faces, self.clips = [], [], []
+        self.uv, self.textures = {}, {}
         self.cuts = [(0, 0)]
 
-    def add(self, bone, points, faces, flat=False):
+    def add(self, bone, points, faces, flat=False, *, uv=None, texture=None):
         """faces = [(a, b, c[, d]), cor, flags]. Anti-horario visto de fora."""
+        if (uv is None) != (texture is None):
+            raise ValueError("Forneca uv e texture juntos")
+        if texture is not None:
+            _check_texture(texture)
+            coords = np.rint(np.asarray(uv, dtype=float)*2048)
+            if (coords.shape != (len(points), 2) or not np.isfinite(coords).all()
+                    or coords.min() < -32768 or coords.max() > 32767):
+                raise ValueError("Use um par UV por vertice no intervalo [-16,16)")
+            if flat:
+                faces = list(faces)
+                coords = coords[[i for f in faces for i in f[0]]]
+            first, face = len(self.verts), len(self.faces)
         self._add(bone, points, faces, flat)
+        if texture is not None:
+            self.uv.update(enumerate(coords.astype(int), first))
+            self.textures.update(dict.fromkeys(range(face, len(self.faces)), texture))
         self.cuts.append((len(self.verts), len(self.faces)))
 
     def _add(self, bone, points, faces, flat):
@@ -102,11 +159,16 @@ class Mesh:
 
     def clip(self, name, seconds, make, loop=True, fps=15):
         """make(t de 0 a 1) -> ({osso: (rx, ry, rz)}, (x, y, z))."""
-        n = max(2, round(seconds * fps))
+        if len(self.clips) >= 256 or any(c[0] == name for c in self.clips):
+            raise ValueError("Limite de 256 clipes ou nome duplicado")
+        # Sem repeticao o instante final tambem precisa de uma amostra.
+        n = max(2, round(seconds * fps) + int(not loop))
         rows = []
         for f in range(n):
             pose, root = make(f / n if loop else f / (n - 1))
             row = [round(v * 2048) for v in root]
+            if any(v < -32768 or v > 32767 for v in row):
+                raise ValueError("Deslocamento da raiz fora de C3M1")
             for b in self.names:
                 row += [round(v / 360 * 65536) for v in pose.get(b, (0, 0, 0))]
             rows.append([(v + 32768) % 65536 - 32768 for v in row])
@@ -115,8 +177,18 @@ class Mesh:
 
 def write_pack(path, meshes):
     """meshes = {nome: Mesh}. Devolve o indice que vai no JSON do jogo."""
-    head = 8 + 44 * len(meshes)
+    # Tabela unica por pacote, inclusive quando varias malhas usam a mesma imagem.
+    images = dict.fromkeys(t for m in meshes.values() for t in m.textures.values())
+    if len(images) > 31:
+        raise ValueError("Limite de 31 texturas por pacote")
+    head = 8 + 44 * len(meshes) + 4 * len(images)
     blob, table, index = bytearray(), [], {}
+    offsets = bytearray()
+    for i, image in enumerate(images, 1):
+        images[image] = i
+        offsets += struct.pack("<I", head + len(blob))
+        blob += image
+        blob += bytes(-len(blob) % 4)
     for name, m in meshes.items():
         assert len(m.bones) <= 24 and len(m.verts) <= 2048, name
         at = []
@@ -126,9 +198,16 @@ def write_pack(path, meshes):
         at.append(head + len(blob))
         for p, n, b in m.verts:
             blob += struct.pack("<3h3bB2x", *(round(v * 2048) for v in p), *(round(v * 127) for v in n), b)
+        if m.textures:
+            for i in range(len(m.verts)):
+                blob += struct.pack("<2h", *m.uv.get(i, (0, 0)))
         blob += bytes(-len(blob) % 4)
         at.append(head + len(blob))
-        for a, b, c, col, fl in m.faces:
+        for i, (a, b, c, col, fl) in enumerate(m.faces):
+            if fl & ~(GLOW | DOUBLE):
+                raise ValueError("Flags de face invalidas")
+            if i in m.textures:
+                fl |= images[m.textures[i]] << 3
             blob += struct.pack("<3H4B", a, b, c, *col, fl)
         blob += bytes(-len(blob) % 4)
         at.append(head + len(blob))
@@ -140,12 +219,22 @@ def write_pack(path, meshes):
                 body += struct.pack("<%dh" % len(r), *r)
             body += bytes(-len(body) % 4)
         blob += body
-        radius = max((float(np.linalg.norm(p)) for p, _, _ in m.verts), default=0)
-        radius += max((float(np.linalg.norm(b[1:])) * 3 for b in m.bones[1:]), default=0)
+        # A esfera acompanha a raiz. Somar os comprimentos de toda a cadeia
+        # cobre tambem bracos esticados com mais de tres articulacoes.
+        reach = []
+        for i, (parent, *offset) in enumerate(m.bones):
+            if parent >= i:
+                raise ValueError("O osso pai deve vir antes do filho")
+            reach.append(reach[parent] + math.hypot(*offset) if parent >= 0 else
+                         math.dist(offset, m.bones[0][1:]))
+        radius = max((reach[b] + math.hypot(*p) for p, _, b in m.verts), default=0)
+        radius += 1/2048  # arredondamento das coordenadas do vertice
         # Corte entre pecas inteiras, perto da metade: cada nucleo faz um lado.
         cut = min(m.cuts, key=lambda c: abs(2 * c[1] - len(m.faces)))
         table.append(struct.pack("<10If", len(m.bones), len(m.verts), len(m.faces), len(m.clips), *at, *cut, radius))
         index[name] = {"id": len(index), "tris": len(m.faces), "bones": {b: i for i, b in enumerate(m.names)},
-                       "clips": {c[0]: {"id": i, "ms": round(1000 * len(c[3]) / c[1]), "loop": c[2]} for i, c in enumerate(m.clips)}}
-    path.write_bytes(struct.pack("<2I", 0x314D3343, len(meshes)) + b"".join(table) + bytes(blob))
+                       "clips": {clip: {"id": i, "ms": round(1000 * (len(rows) - int(not loop)) / fps), "loop": loop}
+                                 for i, (clip, fps, loop, rows) in enumerate(m.clips)}}
+    magic = b"C3M2" if images else b"C3M1"
+    path.write_bytes(struct.pack("<4sI", magic, len(meshes)) + b"".join(table) + offsets + blob)
     return index

@@ -1,7 +1,14 @@
+#include "rgb565.inc"
+
 // ---- Pintura
 static const uint8_t kDither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
 
-static void draw(const State& s, Work& work, const Tri& t, int top, int bottom) {
+#ifdef C3D_TEXTURE_TRIS
+#include "texture.inc"
+#endif
+
+static void draw(const State& s, Work& work, const Batch& batch, unsigned index, int top, int bottom) {
+    const Tri& t = batch.tri[index];
     const int from = max(int(t.y0), top), to = min(int(t.y2), bottom);
     const uint32_t down = uint32_t(from - t.y0);
     uint32_t at[4], long0 = uint32_t(t.edge[0]) + uint32_t(t.slope[0]) * down;
@@ -22,6 +29,14 @@ static void draw(const State& s, Work& work, const Tri& t, int top, int bottom) 
             uint32_t z = at[0] + dz * step;
             if (fields == 1) {
                 for (; x < end; ++x, z += dz) if (z >> 14 >= px[x] >> 16) px[x] -= px[x] >> 2 & 0x39e7;
+#ifdef C3D_SHADERS
+            } else if (t.kind >= ShaderKind) {
+                shaderRow(s,t,px,at,y,x,end,work);
+#endif
+#ifdef C3D_TEXTURE_TRIS
+            } else if (t.kind >= Mapped) {
+                textureRow(s,batch.mapping[t.kind-Mapped],t,px,at,y,x,end);
+#endif
             } else {
                 const uint32_t dr = uint32_t(t.dx[1]), dg = uint32_t(t.dx[2]), db = uint32_t(t.dx[3]);
                 uint32_t r = at[1] + dr * step, g = at[2] + dg * step, bl = at[3] + db * step;
@@ -40,8 +55,52 @@ static void draw(const State& s, Work& work, const Tri& t, int top, int bottom) 
     }
 }
 
-static void paint(State& s, Work& work, int strip) {
+#ifdef C3D_PIXEL_SCALE
+// Escrever diretamente no alvo, sem uma segunda leitura da PSRAM.
+template<int N>
+static void expandRow(const uint32_t* src, uint16_t* dst, int stride, int count) {
+    if ((reinterpret_cast<uintptr_t>(dst) & 3) || (stride & 1)) {
+        for (int y = 0; y < N; ++y)
+            for (int x = 0; x < count*N; ++x) dst[y*stride+x] = swap(uint16_t(src[x/N]));
+        return;
+    }
+    using Pair = uint32_t __attribute__((may_alias));
+    for (int x = 0; x < count; x += 8) {
+        uint32_t p[8];
+        for (int i = 0; i < 8; ++i) p[i] = uint32_t(swap(uint16_t(src[x+i]))) * 65537u;
+        for (int y = 0; y < N; ++y) {
+            auto* row = reinterpret_cast<Pair*>(dst + y*stride + x*N);
+            for (int i = 0; i < 8; ++i)
+                for (int k = 0; k < N/2; ++k) row[i*(N/2)+k] = p[i];
+        }
+    }
+}
+
+// Os blocos extremos podem comecar ou terminar no meio de um pixel.
+static void expandSix(const uint32_t* src, uint16_t* dst, int stride, int begin, int end,
+                      int width, int trim) {
+    const auto edge = [&](int x) {
+        const int left = max(0,x*6-trim), right = min(width,(x+8)*6-trim);
+        for (int y = 0; y < 6; ++y) {
+            uint16_t* row = dst+y*stride;
+            for (int i = left; i < right; i += 2) {
+                const uint16_t color = swap(uint16_t(src[(i+trim)/6]));
+                row[i] = row[i+1] = color;
+            }
+        }
+    };
+    if (begin == 0 && trim) { edge(begin); begin += 8; }
+    if (begin < end && end*6-trim > width) { end -= 8; edge(end); }
+    if (begin < end) expandRow<6>(src+begin,dst+(begin*6-trim),stride,end-begin);
+}
+#endif
+
+static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector) {
+#ifdef C3D_WATER_PERSPECTIVE
+    for (auto& line : work.scan) line.owner = -1;
+#endif
     uint64_t mask = s.dirty[strip];
+    const int tile = tileWidth(s);
     const int top = strip * kStrip, bottom = min(top + kStrip, s.h);
     const int pitch = s.view ? int(s.room->w) : s.w;
     const int offX = (pitch - s.w) / 2, offY = s.cropY;
@@ -49,7 +108,7 @@ static void paint(State& s, Work& work, int strip) {
         const int a = __builtin_ctzll(left);
         const uint64_t rest = ~(left >> a);
         const int n = rest ? __builtin_ctzll(rest) : 64;
-        const int x0 = a * kTile, x1 = min((a + n) * kTile, s.w);
+        const int x0 = a * tile, x1 = min((a + n) * tile, s.w);
         for (int y = top; y < bottom; ++y) {
             uint32_t* px = work.px[y - top];
             if (s.view) {
@@ -70,15 +129,38 @@ static void paint(State& s, Work& work, int strip) {
         }
         left = a + n >= 64 ? 0 : left >> (a + n) << (a + n);
     }
-    for (uint32_t i = s.first[strip]; i < s.first[strip+1]; ++i) draw(s, work, s.batch[s.ref[i] >> 15].tri[s.ref[i] & 0x7fff], top, bottom);
+    for (uint32_t i = s.first[strip]; i < s.first[strip+1]; ++i)
+        draw(s, work, s.batch[s.ref[i] >> 15], s.ref[i] & 0x7fff, top, bottom);
     for (uint64_t left = mask; left;) {
         const int a = __builtin_ctzll(left);
         const uint64_t rest = ~(left >> a);
         const int n = rest ? __builtin_ctzll(rest) : 64;
-        const int x0 = a * kTile, x1 = min((a + n) * kTile, s.w);
+        const int x0 = a * tile, x1 = min((a + n) * tile, s.w);
         for (int y = top; y < bottom; ++y) {
             const uint32_t* from = work.px[y - top];
+#ifdef C3D_PIXEL_SCALE
+            if (s.pixelScale > 1) {
+                const int stride = s.screen->stride;
+                auto* out = s.screen->px + stride*y*s.pixelScale;
+                if (s.pixelScale == 6) {
+                    expandSix(from,out,stride,x0,x1,s.screen->w,s.trimX);
+                    continue;
+                }
+                out += x0*s.pixelScale;
+                if (s.pixelScale == 4) expandRow<4>(from+x0,out,stride,x1-x0);
+                else if (s.pixelScale == 8) expandRow<8>(from+x0,out,stride,x1-x0);
+                else expandRow<2>(from+x0,out,stride,x1-x0);
+                continue;
+            }
+#endif
             uint16_t* to = s.screen->px + s.screen->stride * y;
+#if defined(__riscv_xespv) && !defined(C3D_NO_SIMD)
+            if (vector) {
+                // Tanto os blocos sujos como a largura sao multiplos de 16.
+                pack16(from+x0, to+x0, (x1-x0)/16);
+                continue;
+            }
+#endif
             int x = x0;
             if ((reinterpret_cast<uintptr_t>(to + x) & 3) == 0)
                 for (; x + 1 < x1; x += 2) {
@@ -91,11 +173,17 @@ static void paint(State& s, Work& work, int strip) {
     }
 }
 
-struct Half { State* s; int first; };
+struct Half { State* s; int first; Work* work; bool vector = false; };
 static void paintHalf(void* arg) {
     auto& h = *static_cast<Half*>(arg);
+#if defined(__riscv_xespv) && !defined(C3D_NO_SIMD)
+    h.vector = vectorReady(*h.s->screen,*h.work);
+#ifdef C3D_PIXEL_SCALE
+    if (h.s->pixelScale > 1) h.vector = false;
+#endif
+#endif
     // Faixas alternadas dividem bem o trabalho sem medir nada.
-    for (int i = h.first; i * kStrip < h.s->h; i += 2) if (h.s->dirty[i]) paint(*h.s, h.s->work[h.first], i);
+    for (int i = h.first; i * kStrip < h.s->h; i += 2) if (h.s->dirty[i]) paint(*h.s, *h.work, i, h.vector);
 }
 
 static void tones(State& s) {
@@ -108,8 +196,14 @@ static void tones(State& s) {
         s.fadeDone = s.fade;
         s.valid = 0;
     }
-    // O ceu tambem e um fundo parado: so mudar de cor refaz a tela.
-    const uint32_t key[4] = {s.skyTop, s.skyBottom, uint32_t(s.fade), uint32_t(s.h)};
+    // O ceu so invalida o fundo quando a cor ou o horizonte mudam.
+    int horizon = s.h, span = s.h;
+#ifdef C3D_SKY_HORIZON
+    // Deslizar o degrade para fora da tela em vez de comprimi-lo numa unica linha.
+    if (!s.view) horizon = clamp(toInt(middleY(s)+s.zoom*s.fwd.z/max(s.up.z,0.001f)),0,s.h);
+    span = max(horizon,(s.h+11)/12);
+#endif
+    const uint32_t key[4] = {s.skyTop, s.skyBottom, uint32_t(s.fade), uint32_t(horizon)};
     bool same = true;
     for (int i = 0; i < 4; ++i) { same &= key[i] == s.skyDone[i]; s.skyDone[i] = key[i]; }
     if (!same && !s.view) s.valid = 0;
@@ -117,7 +211,7 @@ static void tones(State& s) {
         int c[3];
         for (int i = 0; i < 3; ++i) {
             const int a = int(s.skyTop >> (16 - 8*i) & 255), b = int(s.skyBottom >> (16 - 8*i) & 255);
-            c[i] = (a + (b - a) * y / s.h) * s.fade >> 8;
+            c[i] = (a + (b - a) * (span-horizon+min(y,horizon)) / span) * s.fade >> 8;
         }
 #ifdef C3D_DITHER_SKY
         for (int x = 0; x < 4; ++x) {

@@ -34,10 +34,11 @@ typedef struct CelerScreen {
 #define CELER_SCREEN_RETAINED 16
 #define CELER_VIDEO_FILL  1u
 #define CELER_VIDEO_COPY  2u
+#define CELER_VIDEO_SCALE2 4u
 
 /** Coordenadas relativas ao alvo e dimensoes em pixels. Origem RGB565
  *  swap na scratch do modulo. srcOffset em bytes, srcStride em pixels.
- *  COPY exige tamanhos iguais.
+ *  COPY exige tamanhos iguais. SCALE2 amplia exatamente 2x nos dois eixos.
  *  FILL ignora a origem e usa a palavra RGB565 ja na ordem do vidro. */
 typedef struct CelerVideoOp {
     uint32_t op;
@@ -55,10 +56,23 @@ typedef struct CelerVideo {
     uint32_t firstRow, rowCount; /**< Faixa escrita pela CPU. Padrao: tudo. */
 } CelerVideo;
 
+/** Sufixo opcional de VID1. A area interna permanece ate nativeFree.
+ *  Pedir uma vez na tarefa dona antes do fork. Zero pede fallback. */
+typedef struct CelerVideoExt {
+    CelerVideo base;
+    uint32_t scratchSize;
+    void* (*work)(void* ctx, uint32_t bytes);
+} CelerVideoExt;
+
 static inline CelerVideo* celer_video(const CelerScreen* screen) {
     if (!screen || !(screen->flags & CELER_SCREEN_VIDEO) || screen->put) return 0;
     CelerVideo* v = (CelerVideo*)screen->putCtx;
     return v && v->size >= sizeof(CelerVideo) ? v : 0;
+}
+
+static inline CelerVideoExt* celer_video_ext(const CelerScreen* screen) {
+    CelerVideo* v = celer_video(screen);
+    return v && v->size >= sizeof(CelerVideoExt) ? (CelerVideoExt*)v : 0;
 }
 
 /** Declarar uma vez ao terminar. count=0 se nao houve escritas por CPU. */

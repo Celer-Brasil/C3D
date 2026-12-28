@@ -1,10 +1,10 @@
 {
   "name": "C3D Orbit",
   "packageName": "local.c3dorbit",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "api": 62,
   "author": "Celer Brasil",
-  "description": "Quatro faróis animados na Guition S31. Toque para sair.",
+  "description": "Segure para criar ondas, arraste para girar, use pinça para zoom e toque breve para sair.",
   "category": "Utility",
   "type": "App",
   "boards": ["guition-s31"],
