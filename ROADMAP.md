@@ -4,11 +4,11 @@ These are proposals for future work. See the [current feature set](README.md#wha
 
 | Area | First experiment | What to verify |
 | --- | --- | --- |
-| Lighting | Directional light and a spotlight with a soft edge | Compare a static scene with and without lights, including cycles per vertex |
-| Animation | Import translation and rotation tracks from glTF | Check looping, joint order, clip transitions and the size of a baked clip |
+| Lighting | Profile directional and spot lights on the S31 | Compare a static scene with and without lights, including cycles per vertex |
+| Animation | Suggest a sample rate from measured error on imported curves | Compare exported clip size, angular error and root drift |
 | Inverse kinematics | Two-bone leg solver with a bend target, then FABRIK for longer chains | Foot placement, unreachable targets, joint limits and solver time per character |
-| Materials | Optional texture coordinates and nearest-neighbor RGB565 sampling | Track PSRAM traffic, visual seams and the cost of an untextured scene |
-| Visibility | Per-object LOD and frustum bounds | Avoid visible jumps and count triangles saved per camera |
+| Materials | Compare per-triangle mipmaps with level selection per eight-pixel span | Measure S31 render time and transitions on long surfaces |
+| Visibility | Extend per-object LOD to multiple distance bands | Check transitions during zoom and measure the extra model memory |
 | Tools | Frame profiler and interactive desktop viewer | Replay the same inputs on desktop and board |
 | Platforms | Separate plain ESP-IDF backend | Validate one scene without the CLRN loader and document the memory budget |
 

@@ -12,6 +12,8 @@ A C3D é uma engine 3D escrita em C++17 para sistemas embarcados. Ela desenha pe
 
 As duas capturas são da Guition S31. Salmoura desenha os personagens sobre uma imagem pré-renderizada com mapa de profundidade. O Visor 3D usa câmera livre e um importador GLB próprio. [Veja a caravela em tela cheia](docs/images/s31-caravela.png).
 
+No [Venturi](https://github.com/Celer-Brasil/CelerOS-OpenApps/tree/main/projects/Venturi), a rota de voo determina a ordem do cenário. O [renderizador ordenado](ordered.h) aproveita essa ordem para desenhar o vale sem um buffer de profundidade. Compare com a cena [Orbit](examples/orbit), em que você pode girar a câmera livremente e tocar na água para criar ondas nos reflexos.
+
 ## Renderize a primeira cena
 
 No Linux, instale um compilador C++17, CMake 3.20+, Python 3.10+ com venv, Node.js 18+ e a biblioteca LZ4 (`liblz4-1` no Ubuntu). Na raiz do repositório, execute os comandos abaixo.
@@ -25,18 +27,22 @@ cmake --build build/desktop --parallel
 ctest --test-dir build/desktop --output-on-failure
 ```
 
-Abra **`build/desktop/livre.ppm`** para ver o primeiro quadro. O teste Orbit gera duas malhas articuladas no computador e compara o redesenho parcial com o completo durante 400 quadros. Para repetir, execute `build/desktop/c3d_orbit build/desktop/orbit`. O exemplo funciona sem placa e sem os arquivos dos jogos.
+Abra **`build/desktop/livre.ppm`** para ver o primeiro quadro. O teste Orbit gera duas malhas articuladas e uma superfície de água no computador e compara o redesenho parcial com o completo durante 400 quadros. Para repetir, execute `build/desktop/c3d_orbit build/desktop/orbit`. O exemplo funciona sem placa e sem os arquivos dos jogos.
 
 <img src="docs/images/orbit.png" width="480" alt="Orbit com quatro faróis âmbar e turquesa renderizados no Linux">
 
 ## Recursos disponíveis
 
 - **Rasterização** com buffer de profundidade, recorte no plano próximo, cor RGB565, atualização em blocos de 16 × 8 e uso opcional dos dois núcleos.
-- **Iluminação** com luz ambiente, até seis luzes pontuais por cena, névoa e sombras no chão.
-- **Animação** com hierarquia de ossos rígidos, interpolação de clipes, transições e objetos presos aos ossos.
+- **Visibilidade** com descarte de objetos fora da câmera e [nível de detalhe por objeto](docs/guide.pt-BR.md#visibilidade-e-nível-de-detalhe).
+- **[Shaders nativos](docs/guide.pt-BR.md#shaders-nativos)** de vértice e fragmento com parâmetros por objeto, água animada, reflexos planares, ondas por toque e espuma de contato.
+- **[Texturas RGB565](docs/guide.pt-BR.md#texturas-rgb565)** com conversão de PNG e JPEG no PC, mipmaps opcionais, correção de perspectiva e limite configurável de triângulos na S31.
+- **Iluminação** com luz ambiente, até seis luzes pontuais, direcionais ou holofotes por cena, névoa e sombras no chão.
+- **Animação** com ossos rígidos, clipes glTF `LINEAR` e `CUBICSPLINE`, transições, reprodução de ida e volta e objetos presos aos ossos.
+- **Toque** com órbita por arraste e zoom por pinça no [controle ES5 opcional](orbit.js).
 - **Ferramentas** para importar um subconjunto de glTF 2.0, gerar malhas, preparar ambientes no Blender e compactar cor e profundidade com LZ4.
 
-Em um teste inicial na S31, a câmera livre com cerca de 1.900 triângulos visíveis atingiu **43,7 FPS em 640 × 480** e **23,1 FPS em 800 × 600**. Houve uma passagem por resolução, com CPU a 320 MHz e painel configurado para 46,4 Hz. [Medições e limites](docs/guide.pt-BR.md#medição).
+O Orbit 0.9.0 sustentou **46,30 FPS** na Guition S31 com mipmaps e resolução adaptativa. A vista padrão usa 256 × 150 internamente e ocupa o painel de 1024 × 600. A engine e os modelos compartilham 512 KiB de PSRAM. [Medições e limites](docs/guide.pt-BR.md#medição).
 
 ## Compilar para o CelerOS
 
