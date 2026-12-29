@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Neon"]
+shading_mode = 0
+albedo_color = Color(0.25, 1, 0.85, 1)
+
+[sub_resource type="TorusMesh" id="Anel"]
+material = SubResource("Neon")
+inner_radius = 0.64
+outer_radius = 0.73
+rings = 24
+ring_segments = 6
+
+[node name="Onda" type="MeshInstance3D"]
+mesh = SubResource("Anel")

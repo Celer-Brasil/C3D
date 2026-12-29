@@ -44,6 +44,83 @@ Abra **`build/desktop/livre.ppm`** para ver o primeiro quadro. O teste Orbit ger
 
 O Orbit 0.9.0 sustentou **46,30 FPS** na Guition S31 com mipmaps e resolução adaptativa. A vista padrão usa 256 × 150 internamente e ocupa o painel de 1024 × 600. A engine e os modelos compartilham 512 KiB de PSRAM. [Medições e limites](docs/guide.pt-BR.md#medição).
 
+## Editar uma cena no Godot
+
+No Godot 4.8, use **Projeto → Exportar → CelerOS S31** para gerar o ZIP
+completo para microSD. Os [exemplos](examples/godot/README.md) incluem
+três presets com cenas iniciais diferentes. [Docas](examples/godot/docas.tscn)
+combina GridMap, MultiMesh, um farol emissivo e dois emissores de partículas.
+A gaivota usa Skeleton3D, Skin e cores por vértice. Em cenas compatíveis de
+câmera fixa, a C3D guarda cor e profundidade do cenário por 600 KiB de PSRAM.
+[Veja a medição na S31](examples/godot/README.md#custo-na-guition-s31). O plugin de câmeras fixas aceita
+projetos que ativem c3d_fixed/s31_export e forneçam um compilador com
+--s31-zip e --store-zip. O [exportador de vistas](platforms/godot/postcard.py)
+converte um SubViewport transparente em trechos RGB565 para panoramas.
+O [recurso de sinais](platforms/godot/addons/c3d_fixed/cue_track.gd)
+permite editar sequências de pulsos e pausas por canal.
+
+Abra os [exemplos do Godot](examples/godot) no Godot 4.8. Em **Projeto → Ferramentas**, confira a prévia da C3D, compile para a Guition S31 ou instale no microSD. A cena Pátio demonstra instâncias GLB com textura, AnimationPlayer, colisões e um subconjunto de GDScript compilado para código nativo. Leve a esfera ao alvo para ver como [sinais e um Timer](examples/godot/README.md#programar-os-objetos) criam um anel temporário e controlam o rotor. Fique no marcador por três segundos para ir ao [Cais](examples/godot/cais.tscn). O pacote inclui uma câmera que segue o piloto, um segundo personagem em patrulha, HUD e efeitos sonoros.
+
+Em cenas de câmera fixa, o [plugin C3D Fixed](platforms/godot/addons/c3d_fixed)
+desenha dois anéis no piso ao selecionar um [alvo](platforms/godot/addons/c3d_fixed/target.gd)
+ou uma saída. **Reach** define o alcance e **Free Radius** indica até onde
+a direção da personagem deixa de importar. **Offset** desloca o centro no
+plano X e −Z da sala. Em sobreposições, **Priority** decide primeiro e a
+distância desempata. O [seletor](platforms/godot/addons/c3d_fixed/targeting.gd)
+roda no Godot e pode ser compilado em ES5 com [compile_resource](platforms/godot/rules.py).
+
+Para ensaiar uma cena salva na S31, indique em `c3d_fixed/device_preview` um
+JSON com `name`, `packageName` e `scenes` (uma lista de cenas ou pastas em
+`res://`). O [painel](platforms/godot/addons/c3d_fixed/device.gd) mostra a
+cena e a pasta do aplicativo de ensaio. O compilador do projeto deve aceitar
+`--scene res://caminho.tscn`, validar a cena e isolar as gravações. Em uma
+cópia do preset, escolha **C3D → Preview Scene** para exportar o ZIP de
+depuração sem placa. Deixe o campo vazio para o jogo completo.
+
+Em salas de câmera fixa, instancie modelos articulados em `Objetos`.
+Anexe [state_prop.gd](platforms/godot/addons/c3d_fixed/state_prop.gd) a
+cada instância, escolha um marco salvo e um clipe sem repetição. Chame
+`sync(flags)` ao entrar na sala e quando os marcos mudarem. A primeira
+chamada restaura a pose. `Author.room()` exporta as cenas e transformações
+em `props`. Preencha `model` com o nome do modelo empacotado e inclua
+[state_props.js](platforms/godot/state_props.js) no adaptador da S31.
+Chame `c3dStateProps(g)` uma vez por sala e passe os marcos à função
+devolvida. A presença da chave indica um marco ativo.
+
+Defina `c3d_fixed/actors` como um `PackedStringArray` com os caminhos das
+cenas salvas dos atores. Em **Projeto → Ferramentas → C3D - Ensaio de
+animações**, gire a [prévia](platforms/godot/addons/c3d_fixed/rehearsal.gd)
+e avance quadro a quadro ou clique em um marcador do AnimationPlayer.
+O [exportador](platforms/godot/addons/c3d_fixed/author.gd) inclui os tempos
+em milissegundos e calcula a posição local no piso (X, −Z) dos marcadores
+com nome de osso. Use durações de quadros inteiros na taxa de amostragem
+do clipe marcado.
+
+Para mostrar um acessório no ensaio, associe o caminho da cena do ator em
+`c3d_fixed/props` a um dicionário com `bone`, `scene` e uma lista opcional de
+`clips`. A prévia prende uma instância temporária ao osso escolhido. Durante
+a partida, o jogo controla os acessórios.
+
+O [adaptador de luzes](platforms/godot/addons/c3d_fixed/lighting.gd) converte
+luzes de cone, pontuais e direcionais e transformações locais de acessórios
+para as coordenadas da C3D. O [recurso de água](platforms/godot/addons/c3d_fixed/water.gd)
+oferece um shader de prévia no Godot e valida os parâmetros da água na C3D.
+O jogo escolhe as posições na lista de luzes dinâmicas e aplica os parâmetros
+da água. Os fundos pré-renderizados conservam a iluminação original.
+
+Edite um [efeito sonoro](platforms/godot/addons/c3d_fixed/sfx.gd) no
+Inspetor para mudar frequência e duração, inserir ou remover trechos e
+ouvir as versões do Godot e da S31. Use `describe(errors, label)` para
+validar o limite de 24 trechos e 3 segundos e exportar os pares de
+frequência e duração para `System.sfx`. A prévia da S31 usa o perfil
+do codec a 16 kHz. O jogo controla prioridade e reprodução.
+
+O [canvas compartilhado](platforms/godot/addons/c3d_fixed/canvas.gd) registra
+comandos para um Control do Godot e o [desenho na S31](platforms/godot/canvas.js).
+Use `anel` para contornos circulares e `linhas` para quebrar o texto entre
+palavras. Ajuste `altura_fonte` na prévia conforme o tamanho em pixels da
+fonte de destino.
+
 ## Compilar para o CelerOS
 
 Com o compilador RISC-V do ESP-IDF instalado e uma cópia do CelerOS, execute

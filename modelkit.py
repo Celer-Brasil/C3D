@@ -5,7 +5,7 @@ Metros, Z para cima, frente em +X e esquerda em +Y. Angulos em graus.
 import math, struct
 import numpy as np
 
-GLOW, DOUBLE = 1, 2
+GLOW, DOUBLE, VERTEX_RGB = 1, 2, 4
 
 
 def texture565(image, max_size=128, repeat=(True, True), *, mipmaps=0):
@@ -59,8 +59,9 @@ class Mesh:
         self.names = [b[0] for b in bones]
         self.bones = [(self.names.index(b[1]) if b[1] else -1, *b[2]) for b in bones]
         self.verts, self.faces, self.clips = [], [], []
-        self.uv, self.textures = {}, {}
+        self.uv, self.textures, self.colors = {}, {}, {}
         self.cuts = [(0, 0)]
+        self.motion_radius = 0.0
 
     def add(self, bone, points, faces, flat=False, *, uv=None, texture=None):
         """faces = [(a, b, c[, d]), cor, flags]. Anti-horario visto de fora."""
@@ -201,10 +202,15 @@ def write_pack(path, meshes):
         if m.textures:
             for i in range(len(m.verts)):
                 blob += struct.pack("<2h", *m.uv.get(i, (0, 0)))
+        if m.colors:
+            for i in range(len(m.verts)):
+                blob += bytes(m.colors.get(i, (255, 255, 255)))
         blob += bytes(-len(blob) % 4)
         at.append(head + len(blob))
         for i, (a, b, c, col, fl) in enumerate(m.faces):
-            if fl & ~(GLOW | DOUBLE):
+            if fl & VERTEX_RGB and not all(v in m.colors for v in (a,b,c)):
+                raise ValueError("Faltam cores de vertices")
+            if fl & ~(GLOW | DOUBLE | VERTEX_RGB):
                 raise ValueError("Flags de face invalidas")
             if i in m.textures:
                 fl |= images[m.textures[i]] << 3
@@ -228,7 +234,7 @@ def write_pack(path, meshes):
             reach.append(reach[parent] + math.hypot(*offset) if parent >= 0 else
                          math.dist(offset, m.bones[0][1:]))
         radius = max((reach[b] + math.hypot(*p) for p, _, b in m.verts), default=0)
-        radius += 1/2048  # arredondamento das coordenadas do vertice
+        radius += m.motion_radius + 1/2048  # arredondamento das coordenadas do vertice
         # Corte entre pecas inteiras, perto da metade: cada nucleo faz um lado.
         cut = min(m.cuts, key=lambda c: abs(2 * c[1] - len(m.faces)))
         table.append(struct.pack("<10If", len(m.bones), len(m.verts), len(m.faces), len(m.clips), *at, *cut, radius))

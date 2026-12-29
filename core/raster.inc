@@ -111,6 +111,13 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
         const int x0 = a * tile, x1 = min((a + n) * tile, s.w);
         for (int y = top; y < bottom; ++y) {
             uint32_t* px = work.px[y - top];
+#ifdef C3D_STATIC_LAYER
+            if (s.layerReady) {
+                const uint32_t* from = s.layer + y*s.w;
+                for (int x = x0; x < x1; ++x) px[x] = from[x];
+                continue;
+            }
+#endif
             if (s.view) {
                 const uint8_t* from = s.index + (y + offY) * pitch + offX;
                 const uint16_t* far = s.depth + (y + offY) * pitch + offX;
@@ -138,6 +145,13 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
         const int x0 = a * tile, x1 = min((a + n) * tile, s.w);
         for (int y = top; y < bottom; ++y) {
             const uint32_t* from = work.px[y - top];
+#ifdef C3D_STATIC_LAYER
+            if (s.layerWriting) {
+                uint32_t* to = s.layer + y*s.w;
+                for (int x = x0; x < x1; ++x) to[x] = from[x];
+                continue;
+            }
+#endif
 #ifdef C3D_PIXEL_SCALE
             if (s.pixelScale > 1) {
                 const int stride = s.screen->stride;

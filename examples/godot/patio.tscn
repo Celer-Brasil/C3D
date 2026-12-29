@@ -1,0 +1,362 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://carga.glb" id="1"]
+[ext_resource type="Script" path="res://piloto.gd" id="2"]
+[ext_resource type="Script" path="res://giro.gd" id="3"]
+[ext_resource type="Script" path="res://destino.gd" id="4"]
+[ext_resource type="PackedScene" path="res://onda.tscn" id="5"]
+
+[ext_resource type="Script" path="res://patrulha.gd" id="6"]
+[ext_resource type="AudioStream" path="res://pulso.wav" id="7"]
+
+[sub_resource type="StandardMaterial3D" id="Guarda"]
+albedo_color = Color(0.08, 0.95, 0.8, 1)
+
+[sub_resource type="SphereShape3D" id="Alvo"]
+radius = 0.17
+
+[sub_resource type="StandardMaterial3D" id="Sucesso"]
+shading_mode = 0
+albedo_color = Color(0.23, 1, 0.52, 1)
+
+[sub_resource type="StandardMaterial3D" id="Deck"]
+albedo_color = Color(0.29, 0.42, 0.57, 1)
+
+[sub_resource type="StandardMaterial3D" id="Line"]
+albedo_color = Color(0.95, 0.86, 0.66, 1)
+
+[sub_resource type="StandardMaterial3D" id="Rail"]
+albedo_color = Color(0.14, 0.21, 0.35, 1)
+
+[sub_resource type="StandardMaterial3D" id="Pilot"]
+albedo_color = Color(1, 0.33, 0.14, 1)
+
+[sub_resource type="StandardMaterial3D" id="Beacon"]
+albedo_color = Color(1, 0.8, 0.23, 1)
+
+[sub_resource type="BoxMesh" id="Box"]
+
+[sub_resource type="SphereMesh" id="Ball"]
+material = SubResource("Pilot")
+radius = 0.35
+height = 0.7
+radial_segments = 16
+rings = 8
+
+[sub_resource type="CylinderMesh" id="Pin"]
+material = SubResource("Beacon")
+top_radius = 0.36
+bottom_radius = 0
+height = 0.65
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Pad"]
+material = SubResource("Rail")
+top_radius = 0.54
+bottom_radius = 0.6
+height = 0.12
+radial_segments = 16
+rings = 0
+
+[sub_resource type="BoxShape3D" id="Cargo"]
+
+[sub_resource type="BoxShape3D" id="Side"]
+size = Vector3(0.2, 0.5, 6.4)
+
+[sub_resource type="BoxShape3D" id="End"]
+size = Vector3(10, 0.5, 0.2)
+
+[sub_resource type="SphereShape3D" id="Sphere"]
+radius = 0.35
+
+[sub_resource type="Animation" id="Float"]
+resource_name = "flutuar"
+length = 2.0
+loop_mode = 1
+tracks/0/type = "position_3d"
+tracks/0/path = NodePath("Marcador")
+tracks/0/interp = 2
+tracks/0/keys = PackedFloat32Array(0, 1, 3.4, 0.6, -1.8, 1, 1, 3.4, 1.4, -1.8, 2, 1, 3.4, 0.6, -1.8)
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {&"flutuar": SubResource("Float")}
+
+[node name="Patio" type="Node3D"]
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 8.5, 8.5)
+rotation_degrees = Vector3(-45, 0, 0)
+near = 0.4
+fov = 35.5
+current = true
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, -32, 0)
+light_energy = 1.15
+
+[node name="Piso" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.22, 0)
+scale = Vector3(10.4, 0.44, 6.4)
+mesh = SubResource("Box")
+material_override = SubResource("Deck")
+
+[node name="Limites" type="StaticBody3D" parent="."]
+
+[node name="Esquerda" type="CollisionShape3D" parent="Limites"]
+position = Vector3(-5.1, 0.15, 0)
+shape = SubResource("Side")
+
+[node name="BordaEsquerda" type="MeshInstance3D" parent="Limites"]
+position = Vector3(-5.1, 0.15, 0)
+scale = Vector3(0.2, 0.5, 6.4)
+mesh = SubResource("Box")
+material_override = SubResource("Rail")
+
+[node name="Direita" type="CollisionShape3D" parent="Limites"]
+position = Vector3(5.1, 0.15, 0)
+shape = SubResource("Side")
+
+[node name="BordaDireita" type="MeshInstance3D" parent="Limites"]
+position = Vector3(5.1, 0.15, 0)
+scale = Vector3(0.2, 0.5, 6.4)
+mesh = SubResource("Box")
+material_override = SubResource("Rail")
+
+[node name="Fundo" type="CollisionShape3D" parent="Limites"]
+position = Vector3(0, 0.15, -3.1)
+shape = SubResource("End")
+
+[node name="BordaFundo" type="MeshInstance3D" parent="Limites"]
+position = Vector3(0, 0.15, -3.1)
+scale = Vector3(10, 0.5, 0.2)
+mesh = SubResource("Box")
+material_override = SubResource("Rail")
+
+[node name="Frente" type="CollisionShape3D" parent="Limites"]
+position = Vector3(0, 0.15, 3.1)
+shape = SubResource("End")
+
+[node name="BordaFrente" type="MeshInstance3D" parent="Limites"]
+position = Vector3(0, 0.15, 3.1)
+scale = Vector3(10, 0.5, 0.2)
+mesh = SubResource("Box")
+material_override = SubResource("Rail")
+
+[node name="Carga0" type="StaticBody3D" parent="."]
+position = Vector3(0, 0.5, 1.25)
+
+[node name="Modelo" parent="Carga0" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga0"]
+shape = SubResource("Cargo")
+
+[node name="Carga1" type="StaticBody3D" parent="."]
+position = Vector3(0, 0.5, 0.25)
+
+[node name="Modelo" parent="Carga1" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga1"]
+shape = SubResource("Cargo")
+
+[node name="Carga2" type="StaticBody3D" parent="."]
+position = Vector3(-2.4, 0.5, -1.65)
+
+[node name="Modelo" parent="Carga2" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga2"]
+shape = SubResource("Cargo")
+
+[node name="Carga3" type="StaticBody3D" parent="."]
+position = Vector3(-3.4, 0.5, -1.65)
+
+[node name="Modelo" parent="Carga3" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga3"]
+shape = SubResource("Cargo")
+
+[node name="Carga4" type="StaticBody3D" parent="."]
+position = Vector3(2.4, 0.5, 0)
+
+[node name="Modelo" parent="Carga4" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga4"]
+shape = SubResource("Cargo")
+
+[node name="Carga5" type="StaticBody3D" parent="."]
+position = Vector3(3.4, 0.5, 0)
+
+[node name="Modelo" parent="Carga5" instance=ExtResource("1")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga5"]
+shape = SubResource("Cargo")
+
+[node name="Faixa0" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.005, -2.65)
+scale = Vector3(9.25, 0.02, 0.065)
+mesh = SubResource("Box")
+material_override = SubResource("Line")
+
+[node name="Faixa1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.005, 2.65)
+scale = Vector3(9.25, 0.02, 0.065)
+mesh = SubResource("Box")
+material_override = SubResource("Line")
+
+[node name="Piloto" type="CharacterBody3D" parent="."]
+position = Vector3(-3.4, 0.35, 1.25)
+collision_layer = 2
+collision_mask = 5
+script = ExtResource("2")
+velocidade = 3.0
+
+[node name="Esfera" type="MeshInstance3D" parent="Piloto"]
+mesh = SubResource("Ball")
+
+[node name="Forma" type="CollisionShape3D" parent="Piloto"]
+shape = SubResource("Sphere")
+
+[node name="Destino" type="MeshInstance3D" parent="."]
+position = Vector3(3.4, 0.06, -1.8)
+mesh = SubResource("Pad")
+script = ExtResource("4")
+efeito = ExtResource("5")
+
+[node name="Som" type="AudioStreamPlayer" parent="Destino"]
+stream = ExtResource("7")
+
+[node name="Avancar" type="Timer" parent="Destino"]
+one_shot = true
+wait_time = 3.0
+
+[node name="Tempo" type="Timer" parent="Destino"]
+wait_time = 1.5
+one_shot = true
+
+[node name="Sensor" type="Area3D" parent="Destino"]
+position = Vector3(0, 0.29, 0)
+collision_layer = 0
+collision_mask = 2
+
+[node name="Forma" type="CollisionShape3D" parent="Destino/Sensor"]
+shape = SubResource("Alvo")
+
+[node name="Marcador" type="MeshInstance3D" parent="."]
+position = Vector3(3.4, 0.6, -1.8)
+mesh = SubResource("Pin")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("Library")}
+autoplay = "flutuar"
+
+[node name="Rotor" type="MeshInstance3D" parent="."]
+position = Vector3(-2.4, 1.25, -1.65)
+scale = Vector3(1.4, 0.15, 0.24)
+mesh = SubResource("Box")
+material_override = SubResource("Beacon")
+script = ExtResource("3")
+voltas = 0.2
+
+[node name="TracoCurto" type="MeshInstance3D" parent="."]
+position = Vector3(3.10, 1.156, -1.906)
+rotation_degrees = Vector3(-45, 0, -45)
+scale = Vector3(0.57, 0.16, 0.13)
+mesh = SubResource("Box")
+material_override = SubResource("Sucesso")
+
+[node name="TracoLongo" type="MeshInstance3D" parent="."]
+position = Vector3(3.57, 1.276, -2.026)
+rotation_degrees = Vector3(-45, 0, 45)
+scale = Vector3(1.05, 0.16, 0.13)
+mesh = SubResource("Box")
+material_override = SubResource("Sucesso")
+
+[node name="Patrulha" type="CharacterBody3D" parent="."]
+position = Vector3(1.2, 0.35, 1.85)
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("6")
+
+[node name="Esfera" type="MeshInstance3D" parent="Patrulha"]
+mesh = SubResource("Ball")
+material_override = SubResource("Guarda")
+
+[node name="Forma" type="CollisionShape3D" parent="Patrulha"]
+shape = SubResource("Sphere")
+
+[node name="HUD" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Faixa" type="ColorRect" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 215.0
+offset_bottom = 70.0
+color = Color(0.047, 0.102, 0.188, 1)
+
+[node name="Chip" type="ColorRect" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 111.0
+offset_bottom = 70.0
+color = Color(1, 0.79, 0.27, 1)
+
+[node name="Etapa" type="Label" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 111.0
+offset_bottom = 70.0
+theme_override_colors/font_color = Color(0.047, 0.102, 0.188, 1)
+theme_override_font_sizes/font_size = 18
+text = "01 / 02"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Nome" type="Label" parent="HUD"]
+offset_left = 111.0
+offset_top = 22.0
+offset_right = 215.0
+offset_bottom = 70.0
+theme_override_font_sizes/font_size = 21
+text = "PÁTIO"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Fundo" type="ColorRect" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 22.0
+offset_right = -24.0
+offset_bottom = 70.0
+color = Color(0.047, 0.102, 0.188, 1)
+
+[node name="Destaque" type="ColorRect" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 22.0
+offset_right = -350.0
+offset_bottom = 70.0
+color = Color(1, 0.79, 0.27, 1)
+
+[node name="Objetivo" type="Label" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -350.0
+offset_top = 22.0
+offset_right = -24.0
+offset_bottom = 70.0
+theme_override_font_sizes/font_size = 19
+text = "Alcance o sinal amarelo"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[connection signal="timeout" from="Destino/Avancar" to="Destino" method="proxima_fase"]
+[connection signal="chegada" from="Destino" to="Rotor" method="acelerar"]
+[connection signal="timeout" from="Destino/Tempo" to="Destino" method="terminar"]
+[connection signal="timeout" from="Destino/Tempo" to="Rotor" method="normalizar"]
+[connection signal="body_entered" from="Destino/Sensor" to="Destino" method="entrar"]
+[connection signal="body_exited" from="Destino/Sensor" to="Destino" method="sair"]

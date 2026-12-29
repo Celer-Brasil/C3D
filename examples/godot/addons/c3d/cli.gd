@@ -1,0 +1,43 @@
+extends SceneTree
+
+const Exporter = preload("exporter.gd")
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var preview := args.has("--preview")
+	if preview:
+		args.remove_at(args.find("--preview"))
+	var port := ""
+	var ms := 0
+	var option := "--ms" if preview else "--deploy"
+	var idx := args.find(option)
+	if idx >= 0 and idx + 1 < args.size():
+		var value := args[idx + 1]
+		if preview:
+			ms = value.to_int() if value.is_valid_int() else -1
+		else:
+			port = value.strip_edges()
+		args.remove_at(idx)
+		args.remove_at(idx)
+	if args.size() > 1 or (idx >= 0 and not preview and port.is_empty()) or ms < 0:
+		push_error("Uso: -- [res://cena.tscn] [--preview [--ms N] | --deploy PORTA]")
+		quit(2)
+		return
+	var path: String = ProjectSettings.get_setting("application/run/main_scene", "") if args.is_empty() else args[0]
+	# Uma cena parcial sem GLB pode manter colisoes invisiveis.
+	var monitor := Exporter.ErrorMonitor.new()
+	OS.add_logger(monitor)
+	var scene := load(path) as PackedScene
+	# Nao inserir na arvore: nao executar _ready nem iniciar o jogo.
+	var root := scene.instantiate() if scene else null
+	OS.remove_logger(monitor)
+	if not root or monitor.failed:
+		if root:
+			root.free()
+		push_error("C3D: cena ou dependencias indisponiveis. Execute godot --headless --import no projeto.")
+		quit(1)
+		return
+	var ok := Exporter.new().build(root, preview, port, ms)
+	root.free()
+	quit(0 if ok else 1)

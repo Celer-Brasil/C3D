@@ -6,6 +6,15 @@ enum { FaceGlow = 1, FaceDouble = 2, FaceVertexRGB = 4 };
 struct Clip { uint32_t frames, fps, loop, data; };   // data: por quadro, raiz xyz e rx ry rz por osso
 /** Ate splitVert e splitFace as faces so usam vertices da primeira metade. */
 struct Mesh { uint32_t bones, verts, faces, clips, boneAt, vertAt, faceAt, clipAt, splitVert, splitFace; float radius; };
+// Quando a malha tem UV e RGB, a tabela de cores vem depois dos UVs,
+// alinhada a quatro bytes e imediatamente antes das faces.
+static inline const uint8_t* vertexColors(const uint8_t* base, const Mesh& m) {
+    const auto* table = base + m.vertAt + m.verts*sizeof(Vertex);
+#if defined(C3D_TEXTURE_TRIS) && defined(C3D_VERTEX_RGB)
+    if (m.faceAt >= m.vertAt + (sizeof(Vertex)+4+3)*m.verts) table += 4*m.verts;
+#endif
+    return table;
+}
 struct Pack { uint32_t magic, meshes; Mesh mesh[1]; };
 struct View { float eye[3], right[3], up[3], fwd[3], focal; uint32_t color, colorSize, depth, depthSize; uint16_t palette[256]; };
 struct Room { uint32_t magic, views, w, h; View view[1]; };
@@ -117,6 +126,9 @@ struct Batch {
 };
 
 struct State {
+#ifdef C3D_SCRIPT_STATE
+    C3D_SCRIPT_STATE scripts;
+#endif
     uint32_t culled;
 #ifdef C3D_LOD
     uint32_t lodCount, savedFaces;
@@ -131,6 +143,11 @@ struct State {
 #ifdef C3D_REFLECTIONS
     Reflection mirror;
 #endif
+#endif
+#ifdef C3D_STATIC_LAYER
+    // Cor RGB565 e profundidade em uma so leitura por pixel.
+    uint32_t layer[512*300], layerMask;
+    bool layerReady, layerWriting;
 #endif
     Work work[2];
     Batch batch[2];
@@ -175,6 +192,11 @@ struct State {
     uint32_t ticks[4];
     float solid[kSolids][4];      // x0, y0, x1, y1
     int solids;
+#ifdef C3D_NAVIGATION
+    // Coordenadas em mm. Cada bit da consulta representa uma esquina.
+    int navWalls, navCorners;
+    int16_t navWall[kSolids][4], navCorner[32][2];
+#endif
     int w, h, cropY, shownCount;
     uint32_t visibleMask;
     bool slotVisible(int slot) const { return (visibleMask & (1u << slot)) != 0; }

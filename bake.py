@@ -7,7 +7,7 @@ colisao, luzes, cameras e portas, entao o jogo usa os mesmos numeros da imagem.
 """
 import bpy, importlib.util, json, math, pathlib, sys, zlib
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 W, H = 800, 600
 
@@ -24,8 +24,10 @@ class Kit:
         self.ambient = 0x202428
 
     # -- materiais procedurais
-    def material(self, color, kind="liso", rough=.6, metal=0, dark=None, scale=1, glow=0):
+    def material(self, color, kind="liso", rough=.6, metal=0, dark=None, scale=1, glow=0, *, emission=None):
         key = (color, kind, rough, metal, dark, scale, glow)
+        if glow and emission is not None and emission != color:
+            key += (emission,)
         if key in self.materials:
             return self.materials[key]
         m = bpy.data.materials.new("m%d" % len(self.materials))
@@ -38,10 +40,23 @@ class Kit:
         two = (*(srgb(dark) if dark is not None else tuple(v * .45 for v in one[:3])), 1)
         b.inputs["Base Color"].default_value = one
         if glow:
-            b.inputs["Emission Color"].default_value = one
+            b.inputs["Emission Color"].default_value = one if emission is None else (*srgb(emission), 1)
             b.inputs["Emission Strength"].default_value = glow
         new, link = t.nodes.new, t.links.new
-        if kind != "liso":
+        if kind == "agua":
+            b.inputs["IOR"].default_value = 1.333
+            b.inputs["Transmission Weight"].default_value = .28
+            place = new("ShaderNodeTexCoord")
+            grit = new("ShaderNodeTexNoise")
+            grit.inputs["Scale"].default_value = 3.8 * scale
+            grit.inputs["Detail"].default_value = 2.2
+            bump = new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = .38
+            bump.inputs["Distance"].default_value = .036
+            link(place.outputs["Object"], grit.inputs["Vector"])
+            link(grit.outputs["Fac"], bump.inputs["Height"])
+            link(bump.outputs["Normal"], b.inputs["Normal"])
+        elif kind != "liso":
             place = new("ShaderNodeTexCoord")
             grit = new("ShaderNodeTexNoise")
             grit.inputs["Scale"].default_value = 3.2 * scale
@@ -141,16 +156,16 @@ class Kit:
             self.solid(a.x - r, a.y - r, a.x + r, a.y + r)
         return self._own(o, mat, 0)
 
-    def ball(self, at, r, mat, squash=1):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=14, radius=r, location=at)
+    def ball(self, at, r, mat, squash=1, *, segments=24, rings=14):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=r, location=at)
         o = bpy.context.object
         o.scale.z = squash
         for p in o.data.polygons:
             p.use_smooth = True
         return self._own(o, mat, 0)
 
-    def ring(self, at, r, thick, mat, turn=(0, 0, 0)):
-        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, major_segments=32, minor_segments=10, location=at, rotation=[math.radians(v) for v in turn])
+    def ring(self, at, r, thick, mat, turn=(0, 0, 0), *, segments=32, rings=10):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, major_segments=segments, minor_segments=rings, location=at, rotation=[math.radians(v) for v in turn])
         o = bpy.context.object
         for p in o.data.polygons:
             p.use_smooth = True
@@ -188,6 +203,7 @@ class Kit:
         o.location = at
         o.rotation_euler = (Vector(look) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(o)
+        return o
 
     def view(self, name, eye, at, zone, focal=.95):
         """zone = retangulos do piso em que esta camera vale."""
@@ -227,7 +243,11 @@ def shoot(kit, out, samples, only=None, resolution=(W, H)):
         cam.sensor_width, cam.lens, cam.clip_start = 36, 36 * v["focal"], .05
         o = bpy.data.objects.new("cam", cam)
         o.location = v["eye"]
-        o.rotation_euler = (Vector(v["at"]) - Vector(v["eye"])).to_track_quat("-Z", "Y").to_euler()
+        if "camera_axes" in v:
+            o.rotation_mode = "QUATERNION"
+            o.rotation_quaternion = Matrix(v["camera_axes"]).transposed().to_quaternion()
+        else:
+            o.rotation_euler = (Vector(v["at"]) - Vector(v["eye"])).to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(o)
         scene.camera = o
         r.filepath = str(out / ("%d.png" % i))
@@ -266,4 +286,5 @@ def main():
     (out / "room.json").write_text(json.dumps({"solids": kit.solids, "lights": kit.lights, "views": kit.views, "ambient": kit.ambient, **kit.meta}))
 
 
-main()
+if __name__ == "__main__":
+    main()

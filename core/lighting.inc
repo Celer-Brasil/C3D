@@ -81,6 +81,7 @@ struct Lighting {
 
 /** Reserva 12 bytes por vertice no bloco do chamador. O bloco deve ficar
  *  vivo ate a invalidacao. Zero = usar a iluminacao dinamica. */
+template<bool Mixed = false>
 static inline size_t cacheLighting(State& s, unsigned index, void* dst, size_t bytes) {
     if (index >= kObjects) return 0;
     Object& o = s.object[index];
@@ -95,22 +96,43 @@ static inline size_t cacheLighting(State& s, unsigned index, void* dst, size_t b
     const auto* base = reinterpret_cast<const uint8_t*>(s.pack);
     const auto* v = reinterpret_cast<const Vertex*>(base + m.vertAt);
     const auto* f = reinterpret_cast<const Face*>(base + m.faceAt);
-    // Uma cor final por vertice exige um unico material em todas as faces.
-    for (unsigned i = 1; i < m.faces; ++i)
-        if (((f[i].flags ^ f->flags) & (FaceVertexRGB|FaceGlow)) ||
-            f[i].r != f->r || f[i].g != f->g || f[i].b8 != f->b8) return 0;
+    auto* out = static_cast<Lit*>(dst);
+    const auto same = [](const Face& a, const Face& b) {
+        return !((a.flags ^ b.flags) & (FaceVertexRGB|FaceGlow)) &&
+               a.r == b.r && a.g == b.g && a.b8 == b.b8;
+    };
+    if constexpr (Mixed) {
+        // Durante o preparo, o proprio destino guarda a face de cada vertice.
+        // Se duas faces incompativeis compartilham um vertice, usar luz dinamica.
+        for (unsigned i = 0; i < m.verts; ++i) out[i].rgb[0] = -1;
+        for (unsigned i = 0; i < m.faces; ++i) {
+            const unsigned corners[] = {f[i].a, f[i].b, f[i].c};
+            for (unsigned k : corners) {
+                if (k >= m.verts) return 0;
+                const int prev = int(out[k].rgb[0]);
+                if (prev >= 0 && !same(f[i],f[prev])) return 0;
+                out[k].rgb[0] = float(i);
+            }
+        }
+    } else {
+        for (unsigned i = 1; i < m.faces; ++i) if (!same(f[i],*f)) return 0;
+    }
     pose(s,index);
     Lighting light;
     Lighting::Local local;
     light.init(s,o);
     light.prepare(local,s.joint[index][0],o);
-    auto* out = static_cast<Lit*>(dst);
-    const auto* rgb = reinterpret_cast<const uint8_t*>(v + m.verts);
+    const auto* rgb = vertexColors(base, m);
     for (unsigned i = 0; i < m.verts; ++i) {
+        const Face* material = f;
+        if constexpr (Mixed) {
+            const int face = int(out[i].rgb[0]);
+            if (face < 0) continue;
+            material += face;
+        }
         Shading p{};
-        light.shine(s,local,v[i],0,p);
-        light.color(s,*f,rgb,p,out[i].rgb);
-        if (f->flags & FaceVertexRGB) rgb += 3;
+        if (!(material->flags & FaceGlow)) light.shine(s,local,v[i],0,p);
+        light.color(s,*material,(material->flags & FaceVertexRGB) ? rgb + 3*i : rgb,p,out[i].rgb);
     }
     o.baked = out;
     return m.verts * sizeof(Lit);

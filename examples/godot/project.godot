@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="Farol"
+run/main_scene="res://farol.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1024
+window/size/viewport_height=600
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/c3d/plugin.cfg")
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.52, 0.78, 0.89, 1)

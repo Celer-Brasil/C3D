@@ -1,16 +1,47 @@
+#ifdef C3D_LIGHT_SHADOWS
+// Projecao curta no piso. A soma ponderada impede saltos na passagem entre
+// lampadas. Um claro proximo desloca a penumbra sem soltar o pe do chao.
+static Vec floorCast(const State& s, Vec center) {
+    Vec sum{0,0,0};
+    float weight = 0.2f;
+    for (const Light& light : s.light) {
+        const float power = light.r + light.g + light.b;
+        if (power <= 0 || light.kind != PointLight || light.pos.z <= center.z) continue;
+        const Vec d = center - light.pos;
+        const float r2 = dot(d,d) + 0.05f;
+        const float k = power / r2;
+        sum = sum + d * (k / root(r2));
+        weight += k;
+    }
+    return {sum.x/weight, sum.y/weight, 0};
+}
+#endif
+
 static void shadow(const State& s, Batch& b, const Object& o, Vec center) {
-    // Duas elipses no piso: penumbra e nucleo.
+#ifdef C3D_LIGHT_SHADOWS
+    const Vec cast = floorCast(s, center);
+    const float stretch = 1.1f / root(dot(cast,cast) + 0.01f);
+    center = center + cast * (0.77f * o.shadow);
+    constexpr int sides = 8;
+#else
+    constexpr int sides = 12;
+#endif
     for (int ring = 0; ring < 2; ++ring) {
-        Projected rim[12];
+        Projected rim[sides];
         const float r = o.shadow * (ring ? 0.68f : 1.0f);
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < sides; ++i) {
             Projected& p = rim[i];
-            const Vec q = toView(s, center + Vec{cosine(i * 5461) * r, sine(i * 5461) * r, 0});
+            const int angle = i * (65536/sides);
+            Vec offset{cosine(angle)*r, sine(angle)*r, 0};
+#ifdef C3D_LIGHT_SHADOWS
+            offset = offset * 0.86f + cast * (dot(cast,offset)*stretch);
+#endif
+            const Vec q = toView(s, center + offset);
             if (q.z < kNear) return;
             project(s, p, q);
         }
         const float none[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-        for (int i = 2; i < 12; ++i) {
+        for (int i = 2; i < sides; ++i) {
             const Projected* q[3] = {&rim[0], &rim[i-1], &rim[i]};
             clipTri(s, b, q, none, Shade);
         }
@@ -118,7 +149,7 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
                         light.shine(s,local,v[k],p[j]->deep,q);
                     }
                 }
-                const auto* rgb = reinterpret_cast<const uint8_t*>(v + m.verts);
+                const auto* rgb = vertexColors(base, m);
                 light.color(s,f[i],(f[i].flags & FaceVertexRGB) ? rgb+3*k : rgb,q,lit[j],surface != nullptr);
             }
         }

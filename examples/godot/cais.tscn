@@ -1,0 +1,321 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://piloto.gd" id="1"]
+[ext_resource type="Script" path="res://portal.gd" id="2"]
+[ext_resource type="AudioStream" path="res://pulso.wav" id="3"]
+[ext_resource type="PackedScene" path="res://carga.glb" id="4"]
+
+[sub_resource type="BoxMesh" id="Box"]
+
+[sub_resource type="SphereMesh" id="Ball"]
+radius = 0.35
+height = 0.7
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereShape3D" id="Sphere"]
+radius = 0.35
+
+[sub_resource type="BoxShape3D" id="Borda"]
+size = Vector3(0.2, 0.6, 9)
+
+[sub_resource type="BoxShape3D" id="Ponta"]
+size = Vector3(6, 0.6, 0.2)
+
+[sub_resource type="BoxShape3D" id="Sensor"]
+size = Vector3(2.4, 1.0, 0.5)
+
+[sub_resource type="BoxShape3D" id="Carga"]
+
+[sub_resource type="StandardMaterial3D" id="MatMar"]
+albedo_color = Color(0.035,0.40,0.53,1)
+
+[sub_resource type="StandardMaterial3D" id="MatMadeira"]
+albedo_color = Color(0.72,0.46,0.28,1)
+
+[sub_resource type="StandardMaterial3D" id="MatBorda"]
+albedo_color = Color(0.1,0.18,0.27,1)
+
+[sub_resource type="StandardMaterial3D" id="MatMenta"]
+albedo_color = Color(0.13,1,0.79,1)
+shading_mode = 0
+
+[sub_resource type="StandardMaterial3D" id="MatOuro"]
+albedo_color = Color(1,0.80,0.28,1)
+shading_mode = 0
+
+[sub_resource type="StandardMaterial3D" id="MatPiloto"]
+albedo_color = Color(1,0.33,0.14,1)
+
+[sub_resource type="StandardMaterial3D" id="MatEspuma"]
+albedo_color = Color(0.3,0.76,0.8,1)
+shading_mode = 0
+
+[node name="Cais" type="Node3D"]
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, -32, 0)
+light_energy = 1.15
+
+[node name="Piloto" type="CharacterBody3D" parent="."]
+position = Vector3(0, 0.35, 2.6)
+collision_layer = 2
+script = ExtResource("1")
+velocidade = 3.0
+
+[node name="Camera" type="Camera3D" parent="Piloto"]
+position = Vector3(0, 5.2, 4.9)
+rotation_degrees = Vector3(-39, 0, 0)
+fov = 51.0
+near = 0.4
+current = true
+
+[node name="Esfera" type="MeshInstance3D" parent="Piloto"]
+mesh = SubResource("Ball")
+material_override = SubResource("MatPiloto")
+
+[node name="Forma" type="CollisionShape3D" parent="Piloto"]
+shape = SubResource("Sphere")
+
+[node name="Limites" type="StaticBody3D" parent="."]
+
+[node name="Mar" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.84, 0)
+scale = Vector3(30, 0.3, 30)
+mesh = SubResource("Box")
+material_override = SubResource("MatMar")
+
+[node name="Ponte" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.32, 0)
+scale = Vector3(6, 0.64, 9)
+mesh = SubResource("Box")
+material_override = SubResource("MatMadeira")
+
+[node name="Guia0" type="MeshInstance3D" parent="."]
+position = Vector3(-3.05, 0.11, 0)
+scale = Vector3(0.2, 0.22, 9)
+mesh = SubResource("Box")
+material_override = SubResource("MatBorda")
+
+[node name="Borda0" type="CollisionShape3D" parent="Limites"]
+position = Vector3(-3.05, 0.2, 0)
+shape = SubResource("Borda")
+
+[node name="Ponta0" type="CollisionShape3D" parent="Limites"]
+position = Vector3(0, 0.2, -4.5)
+shape = SubResource("Ponta")
+
+[node name="Pilar0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.35, 1.0, -2.9)
+scale = Vector3(0.2, 2, 0.2)
+mesh = SubResource("Box")
+material_override = SubResource("MatBorda")
+
+[node name="Farol0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.35, 2.05, -2.9)
+scale = Vector3(0.26, 0.3, 0.26)
+mesh = SubResource("Box")
+material_override = SubResource("MatMenta")
+
+[node name="Linha0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.7, 0.013, 0)
+scale = Vector3(0.065, 0.026, 9)
+mesh = SubResource("Box")
+material_override = SubResource("MatOuro")
+
+[node name="Onda00" type="MeshInstance3D" parent="."]
+position = Vector3(-4.574999999999999, -0.66, 2)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Onda01" type="MeshInstance3D" parent="."]
+position = Vector3(-5.551, -0.66, -1)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Onda02" type="MeshInstance3D" parent="."]
+position = Vector3(-6.527, -0.66, -4)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Guia1" type="MeshInstance3D" parent="."]
+position = Vector3(3.05, 0.11, 0)
+scale = Vector3(0.2, 0.22, 9)
+mesh = SubResource("Box")
+material_override = SubResource("MatBorda")
+
+[node name="Borda1" type="CollisionShape3D" parent="Limites"]
+position = Vector3(3.05, 0.2, 0)
+shape = SubResource("Borda")
+
+[node name="Ponta1" type="CollisionShape3D" parent="Limites"]
+position = Vector3(0, 0.2, 4.5)
+shape = SubResource("Ponta")
+
+[node name="Pilar1" type="MeshInstance3D" parent="."]
+position = Vector3(1.35, 1.0, -2.9)
+scale = Vector3(0.2, 2, 0.2)
+mesh = SubResource("Box")
+material_override = SubResource("MatBorda")
+
+[node name="Farol1" type="MeshInstance3D" parent="."]
+position = Vector3(1.35, 2.05, -2.9)
+scale = Vector3(0.26, 0.3, 0.26)
+mesh = SubResource("Box")
+material_override = SubResource("MatMenta")
+
+[node name="Linha1" type="MeshInstance3D" parent="."]
+position = Vector3(2.7, 0.013, 0)
+scale = Vector3(0.065, 0.026, 9)
+mesh = SubResource("Box")
+material_override = SubResource("MatOuro")
+
+[node name="Onda10" type="MeshInstance3D" parent="."]
+position = Vector3(4.574999999999999, -0.66, 3)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Onda11" type="MeshInstance3D" parent="."]
+position = Vector3(5.551, -0.66, 0)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Onda12" type="MeshInstance3D" parent="."]
+position = Vector3(6.527, -0.66, -3)
+scale = Vector3(1.25, 0.035, 0.07)
+mesh = SubResource("Box")
+material_override = SubResource("MatEspuma")
+
+[node name="Carga0" type="StaticBody3D" parent="."]
+position = Vector3(-1.55, 0.5, 0.6)
+
+[node name="Modelo" parent="Carga0" instance=ExtResource("4")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga0"]
+shape = SubResource("Carga")
+
+[node name="Carga1" type="StaticBody3D" parent="."]
+position = Vector3(1.55, 0.5, -0.55)
+
+[node name="Modelo" parent="Carga1" instance=ExtResource("4")]
+
+[node name="Forma" type="CollisionShape3D" parent="Carga1"]
+shape = SubResource("Carga")
+
+[node name="Rota0" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.025, 1.3)
+scale = Vector3(0.12, 0.05, 0.58)
+mesh = SubResource("Box")
+material_override = SubResource("MatOuro")
+
+[node name="Rota1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.025, 0.10000000000000009)
+scale = Vector3(0.12, 0.05, 0.58)
+mesh = SubResource("Box")
+material_override = SubResource("MatOuro")
+
+[node name="Rota2" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.025, -1.0999999999999999)
+scale = Vector3(0.12, 0.05, 0.58)
+mesh = SubResource("Box")
+material_override = SubResource("MatOuro")
+
+[node name="Portal" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.03, -2.9)
+scale = Vector3(2.5, 0.06, 0.65)
+mesh = SubResource("Box")
+material_override = SubResource("MatMenta")
+script = ExtResource("2")
+
+[node name="Som" type="AudioStreamPlayer" parent="Portal"]
+stream = ExtResource("3")
+
+[node name="Volta" type="Timer" parent="Portal"]
+wait_time = 2.0
+one_shot = true
+
+[node name="Sensor" type="Area3D" parent="."]
+position = Vector3(0, 0.35, -2.9)
+collision_layer = 0
+collision_mask = 2
+
+[node name="Forma" type="CollisionShape3D" parent="Sensor"]
+shape = SubResource("Sensor")
+
+[node name="HUD" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Faixa" type="ColorRect" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 215.0
+offset_bottom = 70.0
+color = Color(0.047, 0.102, 0.188, 1)
+
+[node name="Chip" type="ColorRect" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 111.0
+offset_bottom = 70.0
+color = Color(0.13, 1, 0.79, 1)
+
+[node name="Etapa" type="Label" parent="HUD"]
+offset_left = 24.0
+offset_top = 22.0
+offset_right = 111.0
+offset_bottom = 70.0
+theme_override_colors/font_color = Color(0.047, 0.102, 0.188, 1)
+theme_override_font_sizes/font_size = 18
+text = "02 / 02"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Nome" type="Label" parent="HUD"]
+offset_left = 111.0
+offset_top = 22.0
+offset_right = 215.0
+offset_bottom = 70.0
+theme_override_font_sizes/font_size = 21
+text = "CAIS"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Fundo" type="ColorRect" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 22.0
+offset_right = -24.0
+offset_bottom = 70.0
+color = Color(0.047, 0.102, 0.188, 1)
+
+[node name="Destaque" type="ColorRect" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 22.0
+offset_right = -350.0
+offset_bottom = 70.0
+color = Color(0.13, 1, 0.79, 1)
+
+[node name="Objetivo" type="Label" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -350.0
+offset_top = 22.0
+offset_right = -24.0
+offset_bottom = 70.0
+theme_override_font_sizes/font_size = 19
+text = "Cruze a faixa verde"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[connection signal="body_entered" from="Sensor" to="Portal" method="entrar"]
+[connection signal="timeout" from="Portal/Volta" to="Portal" method="voltar"]

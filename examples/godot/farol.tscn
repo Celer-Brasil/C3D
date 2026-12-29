@@ -1,0 +1,247 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Sea"]
+albedo_color = Color(0.1, 0.63, 0.74, 1)
+
+[sub_resource type="StandardMaterial3D" id="Rock"]
+albedo_color = Color(0.28, 0.34, 0.46, 1)
+
+[sub_resource type="StandardMaterial3D" id="Grass"]
+albedo_color = Color(0.48, 0.78, 0.37, 1)
+
+[sub_resource type="StandardMaterial3D" id="Ivory"]
+albedo_color = Color(1, 0.95, 0.8, 1)
+
+[sub_resource type="StandardMaterial3D" id="Red"]
+albedo_color = Color(0.97, 0.22, 0.13, 1)
+
+[sub_resource type="StandardMaterial3D" id="Navy"]
+albedo_color = Color(0.1, 0.19, 0.31, 1)
+
+[sub_resource type="StandardMaterial3D" id="Light"]
+shading_mode = 0
+albedo_color = Color(1, 0.82, 0.25, 1)
+
+[sub_resource type="StandardMaterial3D" id="Pine"]
+albedo_color = Color(0.06, 0.47, 0.36, 1)
+
+[sub_resource type="StandardMaterial3D" id="Foam"]
+albedo_color = Color(0.59, 0.94, 0.96, 1)
+
+[sub_resource type="PrismMesh" id="Sail"]
+left_to_right = 0.9
+size = Vector3(0.88, 1.4, 0.05)
+
+[sub_resource type="BoxMesh" id="Box"]
+
+[sub_resource type="CylinderMesh" id="Island"]
+top_radius = 2.2
+bottom_radius = 2.7
+height = 0.85
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Lawn"]
+top_radius = 2.12
+bottom_radius = 2.23
+height = 0.18
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Base"]
+top_radius = 0.56
+bottom_radius = 0.7
+height = 1.1
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Stripe"]
+top_radius = 0.46
+bottom_radius = 0.56
+height = 0.8
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Top"]
+top_radius = 0.37
+bottom_radius = 0.46
+height = 0.65
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Disc"]
+top_radius = 0.58
+bottom_radius = 0.58
+height = 0.14
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Lantern"]
+top_radius = 0.35
+bottom_radius = 0.35
+height = 0.53
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Cone"]
+top_radius = 0
+bottom_radius = 0.5
+height = 1
+radial_segments = 8
+rings = 0
+
+[node name="Farol" type="Node3D"]
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(5, 5.4, 9)
+rotation_degrees = Vector3(-20.75, 29.055, 0)
+current = true
+fov = 37.0
+near = 0.4
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-48, -35, 0)
+light_color = Color(1, 0.92, 0.79, 1)
+light_energy = 1.15
+
+[node name="Mar" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+rotation_degrees = Vector3(0, 29.055, 0)
+scale = Vector3(25.4, 0.2, 19)
+mesh = SubResource("Box")
+material_override = SubResource("Sea")
+
+[node name="Ilha" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.25, 0)
+mesh = SubResource("Island")
+material_override = SubResource("Rock")
+
+[node name="Grama" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.73, 0)
+mesh = SubResource("Lawn")
+material_override = SubResource("Grass")
+
+[node name="Torre" type="Node3D" parent="."]
+position = Vector3(0.4, 0.82, -0.26)
+rotation_degrees = Vector3(0, 8, 0)
+
+[node name="Base" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 0.55, 0)
+mesh = SubResource("Base")
+material_override = SubResource("Ivory")
+
+[node name="Faixa" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 1.5, 0)
+mesh = SubResource("Stripe")
+material_override = SubResource("Red")
+
+[node name="Topo" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 2.225, 0)
+mesh = SubResource("Top")
+material_override = SubResource("Ivory")
+
+[node name="Sacada" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 2.62, 0)
+mesh = SubResource("Disc")
+material_override = SubResource("Navy")
+
+[node name="Lanterna" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 2.95, 0)
+mesh = SubResource("Lantern")
+material_override = SubResource("Light")
+
+[node name="Telhado" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 3.4, 0)
+scale = Vector3(1.18, 0.4, 1.18)
+mesh = SubResource("Cone")
+material_override = SubResource("Red")
+
+[node name="Porta" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 0.36, 0.61)
+scale = Vector3(0.36, 0.72, 0.18)
+mesh = SubResource("Box")
+material_override = SubResource("Navy")
+
+[node name="Janela" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0, 2.2, 0.4)
+scale = Vector3(0.18, 0.27, 0.1)
+mesh = SubResource("Box")
+material_override = SubResource("Navy")
+
+[node name="Pinheiro" type="MeshInstance3D" parent="."]
+position = Vector3(-1.42, 1.6, 0.31)
+scale = Vector3(1.04, 1.65, 1.04)
+mesh = SubResource("Cone")
+material_override = SubResource("Pine")
+
+[node name="Muda" type="MeshInstance3D" parent="."]
+position = Vector3(-0.45, 1.3, 0.93)
+scale = Vector3(0.74, 1.1, 0.74)
+mesh = SubResource("Cone")
+material_override = SubResource("Pine")
+
+[node name="Pedra" type="MeshInstance3D" parent="."]
+position = Vector3(2.96, -0.18, 0.35)
+rotation_degrees = Vector3(15, 25, -18)
+scale = Vector3(1.07, 1.16, 1.03)
+mesh = SubResource("Box")
+material_override = SubResource("Rock")
+
+[node name="Seixo" type="MeshInstance3D" parent="."]
+position = Vector3(3.22, -0.04, 1.14)
+rotation_degrees = Vector3(5, -18, 12)
+scale = Vector3(0.42, 0.42, 0.56)
+mesh = SubResource("Box")
+material_override = SubResource("Rock")
+
+[node name="Espuma" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.002, 0)
+scale = Vector3(1.27, 0.16, 1.27)
+mesh = SubResource("Lawn")
+material_override = SubResource("Foam")
+
+[node name="Coluna" type="MeshInstance3D" parent="Torre"]
+position = Vector3(-0.28, 2.96, 0.22)
+scale = Vector3(0.06, 0.58, 0.06)
+mesh = SubResource("Box")
+material_override = SubResource("Navy")
+
+[node name="Coluna2" type="MeshInstance3D" parent="Torre"]
+position = Vector3(0.28, 2.96, 0.22)
+scale = Vector3(0.06, 0.58, 0.06)
+mesh = SubResource("Box")
+material_override = SubResource("Navy")
+
+[node name="Veleiro" type="Node3D" parent="."]
+position = Vector3(-5.1, 0, -0.1)
+rotation_degrees = Vector3(0, 12, 0)
+
+[node name="Casco" type="MeshInstance3D" parent="Veleiro"]
+position = Vector3(0, 0.09, 0)
+scale = Vector3(1.38, 0.25, 0.46)
+mesh = SubResource("Box")
+material_override = SubResource("Red")
+
+[node name="Mastro" type="MeshInstance3D" parent="Veleiro"]
+position = Vector3(0.14, 0.98, 0)
+scale = Vector3(0.055, 1.67, 0.055)
+mesh = SubResource("Box")
+material_override = SubResource("Navy")
+
+[node name="Vela" type="MeshInstance3D" parent="Veleiro"]
+position = Vector3(-0.22, 1.03, -0.062)
+mesh = SubResource("Sail")
+material_override = SubResource("Ivory")
+
+[node name="Marola" type="MeshInstance3D" parent="Veleiro"]
+position = Vector3(0.24, 0.007, 0)
+scale = Vector3(1.98, 0.03, 0.61)
+mesh = SubResource("Box")
+material_override = SubResource("Foam")
+
+[node name="Onda" type="MeshInstance3D" parent="."]
+position = Vector3(2, 0.01, -5)
+rotation_degrees = Vector3(0, 29, 0)
+scale = Vector3(1.6, 0.035, 0.14)
+mesh = SubResource("Box")
+material_override = SubResource("Foam")

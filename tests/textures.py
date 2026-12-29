@@ -12,7 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gltf import load_mesh
-from modelkit import Mesh, texture565, write_pack
+from modelkit import Mesh, VERTEX_RGB, texture565, write_pack
 
 
 def fixture(root):
@@ -105,7 +105,10 @@ def fixture(root):
               [((0,1,2,3),0xffffff,3)], texture=texture565(checker,mipmaps=3),
               # Amostrar no centro dos texels, longe das bordas de arredondamento.
               uv=[(u+1/128,v+1/128) for u,v in [(0,0),(1,0),(1,1),(0,1)]])
-    write_pack(pack, {"wall":wall, "copy":wall, "panel":panel})
+    tinted = load_mesh(glb, texture_size=64)
+    tinted.colors = dict.fromkeys(range(len(tinted.verts)), (255,0,0))
+    tinted.faces = [(a,b,c,col,flags | VERTEX_RGB) for a,b,c,col,flags in tinted.faces]
+    write_pack(pack, {"wall":wall, "copy":wall, "panel":panel, "tinted":tinted})
     return pack
 
 

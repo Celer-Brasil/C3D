@@ -30,7 +30,11 @@ namespace c3d {
 #ifndef C3D_STRIP_HEIGHT
 #define C3D_STRIP_HEIGHT 8
 #endif
-constexpr int kMaxW = 1024, kMaxH = 600, kStrip = C3D_STRIP_HEIGHT, kTile = 16;
+#ifndef C3D_MAX_WIDTH
+#define C3D_MAX_WIDTH 1024
+#endif
+static_assert(C3D_MAX_WIDTH > 0 && C3D_MAX_WIDTH <= 1024 && C3D_MAX_WIDTH % 16 == 0);
+constexpr int kMaxW = C3D_MAX_WIDTH, kMaxH = 600, kStrip = C3D_STRIP_HEIGHT, kTile = 16;
 static_assert(kStrip == 4 || kStrip == 8);
 constexpr int kStrips = (kMaxH + kStrip - 1) / kStrip;
 #ifndef C3D_BG_WIDTH
@@ -93,7 +97,7 @@ enum {
     SetReflection = 56, SetRipple, SetReflectionMesh, SetLod,
     SetFogFar = 60, SetCropY, SetOnly,
     SetSolids = 63, SetSolid = 64, // 64 a 67: x0, y0, x1, y1 do retangulo i
-    SetMipmaps = 68, SetVisibleMask
+    SetMipmaps = 68, SetVisibleMask, SetNavCounts, SetNavMin, SetNavMax, SetNavCorner
 };
 
 /** key = operacao | indice << 8. Distancias em milimetros, angulos em 1/65536
@@ -111,6 +115,13 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
     };
     const float metres = float(value) * 0.001f;
     if (op == SetReset) {
+#ifdef C3D_STATIC_LAYER
+        s.layerMask = 0;
+        s.layerReady = s.layerWriting = false;
+#endif
+#ifdef C3D_SCRIPT_STATE
+        s.scripts.ready = false;
+#endif
         s.culled = 0;
 #ifdef C3D_LOD
         s.lodCount = s.savedFaces = 0;
@@ -137,6 +148,9 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
 #ifdef C3D_PIXEL_SCALE
         s.pixelScale = 1;
         s.trimX = 0;
+#endif
+#ifdef C3D_NAVIGATION
+        s.navWalls = s.navCorners = 0;
 #endif
         s.pack = nullptr; s.room = nullptr; s.view = nullptr;
         s.fade = 256; s.fadeDone = -1; s.cropY = 0; s.visibleMask = ~0u; s.solids = 0; s.valid = s.slot = 0;
@@ -198,6 +212,19 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         }
         return 1;
     }
+#ifdef C3D_NAVIGATION
+    if (op == SetNavCounts) {
+        if (i < 0 || i > kSolids || value < 0 || value > 32) return 0;
+        s.navWalls = i; s.navCorners = value;
+        return 1;
+    }
+    if (op >= SetNavMin && op <= SetNavCorner) {
+        if (i < 0 || i >= (op == SetNavCorner ? s.navCorners : s.navWalls)) return 0;
+        auto* dst = op == SetNavCorner ? s.navCorner[i] : s.navWall[i] + (op == SetNavMax ? 2 : 0);
+        dst[0] = int16_t(value); dst[1] = int16_t(value >> 16);
+        return 1;
+    }
+#endif
     if (op >= SetSolid && op < SetSolid + 4) {
         if (i < 0 || i >= kSolids) return 0;
         s.solid[i][op - SetSolid] = metres;
@@ -344,10 +371,35 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
  *  geometria, pintura e total, 7 coordenadas de tela, 8 objetos com luz em cache,
  *  9 tempo do clipe, 10-12 materiais, 13-15 reflexo, 16 intersecao com plano XY,
  *  17 objetos no LOD reduzido, 18 faces de entrada economizadas, 19 fora da camera,
- *  20 triangulos com textura reduzida. */
+ *  20 triangulos com textura reduzida, 21 limite de esquinas,
+ *  22 mascara de esquinas visiveis a partir de um ponto em mm. */
 extern "C" uint32_t core_get(void* scratch, int32_t key, int32_t value) {
     const State& s = state(scratch);
     const int op = key & 255, i = key >> 8;
+#ifdef C3D_NAVIGATION
+    if (op == 21) return 32;
+    if (op == 22) {
+        // Mesmos eixos de separacao de navigation.js, inclusive a folga de 1 mm.
+        const int x = int16_t(value), y = value >> 16;
+        uint32_t mask = 0;
+        for (int j = 0; j < s.navCorners; ++j) {
+            const int u = s.navCorner[j][0], v = s.navCorner[j][1];
+            const float dx = u-x, dy = v-y;
+            bool clear = true;
+            for (int k = 0; k < s.navWalls; ++k) {
+                const auto* q = s.navWall[k];
+                const int l = q[0]+1, t = q[1]+1, r = q[2]-1, b = q[3]-1;
+                if ((x<l && u<l) || (x>r && u>r) || (y<t && v<t) || (y>b && v>b)) continue;
+                if (size((l+r-2*x)*dy-(t+b-2*y)*dx) <= (r-l)*size(dy)+(b-t)*size(dx)) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (clear) mask |= 1u << j;
+        }
+        return mask;
+    }
+#endif
     if (op == 8) {
         uint32_t n = 0;
         for (const auto& o : s.object) if (o.baked) ++n;
@@ -425,6 +477,48 @@ extern "C" uint32_t core_get(void* scratch, int32_t key, int32_t value) {
     }
     return 0xffffffffu;
 }
+
+#ifdef C3D_STATIC_LAYER
+// Somente para cameras imoveis certificadas pelo exportador. A primeira
+// passagem guarda o cenario inteiro. As demais repintam os blocos dos atores.
+static void prepareLayer(State& s, CelerIO* io) {
+    if (!s.layerMask) return;
+    if (s.w != 512 || s.h != 300 || s.view) {
+        s.layerReady = false;
+        return;
+    }
+    if (!s.layerReady) {
+        const int total = s.shownCount;
+        uint8_t order[kObjects];
+        s.shownCount = 0;
+        for (int i = 0; i < total; ++i) {
+            order[i] = s.order[i];
+            if (s.layerMask & (1u << order[i])) s.order[s.shownCount++] = order[i];
+        }
+        buildGeometry(s,io);
+        s.shownCount = total;
+        for (int i = 0; i < total; ++i) s.order[i] = order[i];
+        if (s.batch[0].dropped || s.batch[1].dropped) {
+            s.layerMask = 0;
+            return;
+        }
+        bin(s);
+        for (int row = 0; row*kStrip < s.h; ++row) s.dirty[row] = ~0ull;
+        s.layerWriting = true;
+        Half even{&s,0,s.work}, odd{&s,1,s.work+1};
+        const bool pair = io && io->forkFrame(io->ctx,paintHalf,&odd);
+        paintHalf(&even);
+        if (pair) io->joinFrame(io->ctx);
+        else paintHalf(&odd);
+        s.layerWriting = false;
+        s.layerReady = true;
+    }
+    int n = 0;
+    for (int i = 0; i < s.shownCount; ++i)
+        if (!(s.layerMask & (1u << s.order[i]))) s.order[n++] = s.order[i];
+    s.shownCount = n;
+}
+#endif
 
 /** Entrada de System.nativeScreen. a0 = tempo desde o quadro anterior em ms. */
 extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
@@ -505,7 +599,10 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     s.shownCount = 0;
     for (int i = 0; i < kObjects; ++i) {
         if (s.object[i].mesh < 0) continue;
-        pose(s, i);
+#ifdef C3D_CUSTOM_POSE
+        if (!C3D_CUSTOM_POSE(s, i))
+#endif
+            pose(s, i);
 #ifdef C3D_SHADERS
         if (s.object[i].shader.id) prepareShader(s,i,dt);
 #endif
@@ -527,6 +624,9 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     const uint32_t posed = cycles();
 #ifdef C3D_REFLECTIONS
     reflectScene(s,forks ? io : nullptr);
+#endif
+#ifdef C3D_STATIC_LAYER
+    prepareLayer(s, forks ? io : nullptr);
 #endif
     buildGeometry(s,forks ? io : nullptr);
     s.visible = s.batch[0].visible + s.batch[1].visible;
@@ -571,6 +671,9 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
             for (int x = 0; x < s.w; ++x) row[2*x] = row[2*x+1] = src[x];
         }
     }
+#endif
+#ifdef C3D_OVERLAY
+    C3D_OVERLAY(s, *output);
 #endif
     s.screen = nullptr;
     const uint32_t end = cycles();

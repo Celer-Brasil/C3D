@@ -56,7 +56,7 @@ function open(cfg) {
     if (size <= 0 || size >= kb * 1024 - arena || !set(SET.pack, arena)) {
         S.nativeFree(h); throw new Error("Modelos ausentes, inválidos ou sem espaço");
     }
-    var roomAt = (arena + size + 63) & ~63;
+    var roomAt = (arena + size + 63) & ~63, roomEnd = 0;
     var frameX, frameY, frameW, frameH;
     var adaptive = null;
 
@@ -99,7 +99,10 @@ function open(cfg) {
             if (opt.mode !== undefined && !mode && opt.mode !== "default") throw new Error("Modo de clipe inválido");
             if (opt.speed !== undefined && !(opt.speed >= 0 && opt.speed <= 1000)) throw new Error("Velocidade inválida");
             if (this.clip !== name || opt.restart) {
-                var fade = opt.fade === undefined ? 140 : opt.fade;
+                var fade = opt.fade, graph = this.info.fades;
+                if (fade === undefined) {
+                    fade = graph ? (graph[this.clip] && graph[this.clip][name]) || 0 : 140;
+                }
                 if (!(fade >= 0 && fade <= 8388607) || !set(SET.clip, c.id | fade << 8, this.slot)) throw new Error("Clipe inválido");
                 this.clip = name; this.mode = 0;
             }
@@ -215,12 +218,21 @@ function open(cfg) {
             adaptive = {scales: scales, level: 0, w: g.w, h: g.h, warmup: 2, fast: 0, slow: 0,
                 budget: o.budgetMs * mhz * 1000, recover: o.recoverMs * mhz * 1000};
         },
+        // Faixa livre para um carimbo RGB565. O proximo room() a invalida.
+        // Nao usar com um blob que reserve buffers extras depois da sala.
+        roomTail: function (bytes) {
+            if (!h || !roomEnd || bytes !== (bytes | 0) || bytes <= 0 || bytes > kb * 1024) return -1;
+            var at = (kb * 1024 - bytes) & ~63;
+            return at >= roomEnd ? at : -1;
+        },
         // ---- cena
         room: function (name) {
+            roomEnd = 0;
             var n = S.nativeLoadFile(h, roomAt, cfg.dir + "/" + name + ".bin");
             // nativeLoadFile corta no fim da memoria: encostar nele e erro.
             if (n >= kb * 1024 - roomAt) throw new Error("Cenário maior que a memória pedida: " + name);
             if (n <= 0 || !set(SET.room, roomAt)) throw new Error("Cenário ausente ou inválido: " + name);
+            roomEnd = roomAt + n;
             var d = g.data = index.rooms[name];
             d.name = name;
             g.ambient(d.ambient);
@@ -280,6 +292,13 @@ function open(cfg) {
             if (l && kind !== 1) for (k = 0; k < 3; k++) set(SET.light + k, l.at[k] * 1000, i);
             set(SET.lightColor, l ? l.color : 0, i);
             if (l) set(SET.lightPower, power, i);
+        },
+        lightPower: function (i, color, power) {
+            var value = power * 1000 * g.gain;
+            if (i !== (i|0) || i < 0 || i >= LIGHTS || !(value >= 0 && value <= 2147483647))
+                throw new Error("Potência da luz inválida");
+            set(SET.lightColor, color, i);
+            set(SET.lightPower, value, i);
         },
         fade: function (k) { set(SET.fade, k * 256); },
         // Mostrar so as primeiras `h` linhas do fundo, para abrir espaco a texto.

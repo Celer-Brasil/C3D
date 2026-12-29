@@ -44,6 +44,81 @@ Open **`build/desktop/livre.ppm`** to see the first frame. The Orbit test genera
 
 Orbit 0.9.0 sustained **46.30 FPS** on the Guition S31 with mipmaps and adaptive resolution. The default view renders at 256 × 150 and fills the 1024 × 600 panel. The engine and models share 512 KiB of PSRAM. [Measurements and limits](docs/guide.md#measurements).
 
+## Edit a scene in Godot
+
+In Godot 4.8, use **Project → Export → CelerOS S31** to export a complete
+microSD ZIP. The [examples](examples/godot/README.md) include three presets
+with separate entry scenes. [Docas](examples/godot/docas.tscn) combines a
+GridMap, MultiMesh instances, an emissive lighthouse and two particle emitters.
+The gull uses Skeleton3D, Skin and vertex colors. Eligible fixed views cache
+static color and depth in 600 KiB of PSRAM. [See the S31 measurements](examples/godot/README.md#custo-na-guition-s31). The fixed camera plugin supports projects that
+enable c3d_fixed/s31_export and provide a compiler accepting --s31-zip and
+--store-zip. The [postcard exporter](platforms/godot/postcard.py) turns a
+transparent SubViewport into opaque RGB565 spans for native panoramas.
+The [cue resource](platforms/godot/addons/c3d_fixed/cue_track.gd) provides
+editable sequences of numbered pulses and pauses.
+
+Open the [Godot examples](examples/godot) in Godot 4.8. In **Project → Tools**, preview the C3D frame, compile for the Guition S31 or deploy to microSD. The Patio scene demonstrates textured GLB instances, AnimationPlayer, collisions and a small GDScript subset compiled to native code. Move the ball to the target to see how [signals and a Timer](examples/godot/README.md#programar-os-objetos) create a temporary ring and control the rotor. Stay on the marker for three seconds to enter [Cais](examples/godot/cais.tscn). Try the follow camera, a second character on patrol, a HUD and short sound effects in the same package.
+
+For fixed-camera projects, the [C3D Fixed plugin](platforms/godot/addons/c3d_fixed)
+draws two floor rings when you select a [target](platforms/godot/addons/c3d_fixed/target.gd)
+or an exit. Adjust **Reach** for the outer limit and **Free Radius** for the
+distance at which facing stops mattering. **Offset** moves the interaction
+center in room coordinates (X, −Z). Overlapping targets use **Priority**
+first and distance second. [Targeting](platforms/godot/addons/c3d_fixed/targeting.gd)
+runs in Godot and can be compiled to ES5 with [compile_resource](platforms/godot/rules.py).
+
+To test a saved scene on a device, set `c3d_fixed/device_preview` to a JSON
+file with `name`, `packageName` and `scenes` (an array of scene paths or
+directories under `res://`). The [device panel](platforms/godot/addons/c3d_fixed/device.gd)
+shows the selected scene and the separate app folder. The project compiler
+must handle `--scene res://path.tscn`, validate the scene and keep test saves
+separate. Set **C3D → Preview Scene** on a duplicate preset to export a
+debug ZIP without a connected board. Leave it empty for the full game.
+
+For fixed-camera games, instance rigged props under `Objetos` and attach
+[state_prop.gd](platforms/godot/addons/c3d_fixed/state_prop.gd) to each
+instance. Select a saved flag and a non-looping clip. Call `sync(flags)` on
+room entry and when flags change. The first call restores the pose.
+`Author.room()` exports the scene paths and transforms in `props`. Map each
+scene to its packed model name in `model` and include
+[state_props.js](platforms/godot/state_props.js) in the S31 adapter.
+Call `c3dStateProps(g)` once per room and pass the same flags to the
+returned function. Only present keys count as active.
+
+Set `c3d_fixed/actors` to a `PackedStringArray` of saved rig scene paths
+to enable **Projeto → Ferramentas → C3D - Ensaio de animações**. Use the
+[preview](platforms/godot/addons/c3d_fixed/rehearsal.gd) to orbit the actor,
+step through a clip or jump to an AnimationPlayer marker. The fixed-camera
+[exporter](platforms/godot/addons/c3d_fixed/author.gd) includes a timeline
+for marked clips. It reports times in milliseconds and samples the local
+floor position (X, −Z) of markers named after bones. Marked clips must
+span a whole number of frames at the selected sample rate.
+
+For a rehearsal prop, map the actor scene path in `c3d_fixed/props` to a
+dictionary with `bone`, `scene` and an optional list of `clips`. The preview
+attaches a temporary instance to the selected bone. Game code controls
+attachments during play.
+
+The [lighting adapter](platforms/godot/addons/c3d_fixed/lighting.gd) converts
+spot, omni and directional lights and local attachment transforms to C3D
+coordinates. The [water resource](platforms/godot/addons/c3d_fixed/water.gd)
+provides a Godot preview shader and validates parameters for C3D water.
+The game assigns dynamic lights to slots and applies the water uniforms.
+Baked backgrounds keep their original lighting.
+
+Edit a [short effect](platforms/godot/addons/c3d_fixed/sfx.gd) in the
+Inspector to change frequency and duration, insert or remove segments and
+audition the Godot and S31 versions. Call `describe(errors, label)` to
+validate the 24-segment, 3-second budget and export the frequency and
+duration pairs for `System.sfx`. The S31 preview uses the 16 kHz codec
+profile. The game handles priority and playback.
+
+The [shared canvas](platforms/godot/addons/c3d_fixed/canvas.gd) records
+drawing commands for a Godot Control and the [S31 renderer](platforms/godot/canvas.js).
+Use `anel` for circle outlines and `linhas` to wrap text by word. Set
+`altura_fonte` in the preview to match the target font size in pixels.
+
 ## Build for CelerOS
 
 With the ESP-IDF RISC-V toolchain installed and a CelerOS checkout, run
