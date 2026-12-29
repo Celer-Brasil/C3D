@@ -4,7 +4,17 @@
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Engine guide](docs/guide.md) · [Roadmap](ROADMAP.md)
 
-C3D is a small C++17 software renderer for embedded 3D games. It runs on the **ESP32-S31** through [CelerOS](https://github.com/Celer-Brasil/CelerOS) and renders to an in-memory framebuffer on Linux. An ES5 API lets games control cameras, lights, animated meshes and collisions.
+**Build 3D scenes in Godot 4 and run them on the ESP32-S31.** The [C3D plugin](examples/godot/README.md#english-quick-start) lets you preview a frame inside the editor and export a [CelerOS](https://github.com/Celer-Brasil/CelerOS) app for microSD. It compiles a subset of GDScript to native RISC-V code. On the board, C3D runs under the [experimental CLRN profile](#build-for-celeros) without the Godot runtime.
+
+![Godot 4.8 showing the C3D preview of Docas, with a lighthouse, a gull and cargo on the pier](docs/images/godot-docas.png)
+
+*C3D preview of [Docas](examples/godot/docas.tscn) on Linux. On the Guition S31, the scene averaged [46.40 FPS](examples/godot/README.md#custo-na-guition-s31) with the background cached, the player stationary and the gull and sea spray in motion.*
+
+**[Try the Godot project](examples/godot/README.md#english-quick-start)** · [Export for the S31](#edit-a-scene-in-godot) · [Build the desktop renderer](#render-your-first-scene)
+
+## More examples on the ESP32-S31
+
+C3D is a C++17 software renderer. Its ES5 API lets games control cameras, lights, animated meshes and collisions. On Linux, it renders to an in-memory framebuffer.
 
 | Salmoura · fixed camera | Visor 3D · GLB model |
 | --- | --- |

@@ -4,7 +4,17 @@
 
 [English](README.md) · **Português (Brasil)** · [Guia da engine](docs/guide.pt-BR.md) · [Próximos passos](ROADMAP.md)
 
-A C3D é uma engine 3D escrita em C++17 para sistemas embarcados. Ela desenha pela CPU do **ESP32-S31** com o [CelerOS](https://github.com/Celer-Brasil/CelerOS) e também gera quadros em memória no Linux. A API JavaScript ES5 controla câmeras, luzes, malhas animadas e colisões.
+**Crie cenas 3D no Godot 4 e execute-as no ESP32-S31.** Com o [plugin da C3D](examples/godot/README.md#experimentar-no-linux), você confere a prévia no editor e exporta um app do [CelerOS](https://github.com/Celer-Brasil/CelerOS) para o microSD. O plugin compila um subconjunto de GDScript para código nativo RISC-V. Na placa, a C3D usa o [perfil experimental CLRN](#compilar-para-o-celeros) e dispensa o Godot.
+
+![Godot 4.8 com a prévia da C3D para a cena Docas, com o farol, a gaivota e as cargas no trapiche](docs/images/godot-docas.png)
+
+*Prévia de [Docas](examples/godot/docas.tscn) renderizada pela C3D no Linux. Na Guition S31, a cena registrou média de [46,40 FPS](examples/godot/README.md#custo-na-guition-s31) com o fundo em cache, o piloto parado e a gaivota e os respingos em movimento.*
+
+**[Experimente o projeto no Godot](examples/godot/README.md#experimentar-no-linux)** · [Exporte para a S31](#editar-uma-cena-no-godot) · [Compile a C3D no Linux](#renderize-a-primeira-cena)
+
+## Mais exemplos no ESP32-S31
+
+A C3D é uma engine 3D escrita em C++17 que renderiza pela CPU. A API JavaScript ES5 controla câmeras, luzes, malhas animadas e colisões. No Linux, a engine gera quadros em memória.
 
 | Salmoura · câmera fixa | Visor 3D · modelo GLB |
 | --- | --- |
