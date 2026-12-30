@@ -1,0 +1,311 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world.gd" id="script"]
+
+[sub_resource type="BoxMesh" id="visual"]
+
+[sub_resource type="RectangleShape2D" id="Box2"]
+size = Vector2(100,100)
+
+[sub_resource type="BoxShape3D" id="Box3"]
+size = Vector3(1,1,1)
+
+[sub_resource type="RectangleShape2D" id="Track2"]
+size = Vector2(1000,100)
+
+[sub_resource type="BoxShape3D" id="Track3"]
+size = Vector3(10,1,4)
+
+[sub_resource type="PhysicsMaterial" id="Grip"]
+friction = 0.7
+bounce = 0
+
+[sub_resource type="RectangleShape2D" id="Beam2"]
+size = Vector2(300,100)
+
+[sub_resource type="BoxShape3D" id="Beam3"]
+size = Vector3(3,1,1)
+
+[node name="BranchLab" type="Node"]
+script = ExtResource("script")
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0,0,6)
+current = true
+[node name="Visual" type="MeshInstance3D" parent="."]
+mesh = SubResource("visual")
+
+[node name="West2" type="StaticBody2D" parent="."]
+position = Vector2(-100, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="West2"]
+shape = SubResource("Box2")
+
+[node name="East2" type="StaticBody2D" parent="."]
+position = Vector2(100, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="East2"]
+shape = SubResource("Box2")
+
+[node name="Beam2" type="RigidBody2D" parent="."]
+position = Vector2(0, -100)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Beam2"]
+shape = SubResource("Beam2")
+
+[node name="Upper2" type="RigidBody2D" parent="."]
+position = Vector2(6.25, -200)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Upper2"]
+shape = SubResource("Box2")
+
+[node name="High2" type="RigidBody2D" parent="."]
+position = Vector2(0, -300)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(20, 0)
+[node name="Shape" type="CollisionShape2D" parent="High2"]
+shape = SubResource("Box2")
+
+[node name="Bench2" type="StaticBody2D" parent="."]
+position = Vector2(0, 1000)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="Bench2"]
+shape = SubResource("Track2")
+
+[node name="PillarL2" type="RigidBody2D" parent="."]
+position = Vector2(-100, 900)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="PillarL2"]
+shape = SubResource("Box2")
+
+[node name="PillarR2" type="RigidBody2D" parent="."]
+position = Vector2(100, 900)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="PillarR2"]
+shape = SubResource("Box2")
+
+[node name="Span2" type="RigidBody2D" parent="."]
+position = Vector2(0, 800)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Span2"]
+shape = SubResource("Beam2")
+
+[node name="Cargo2" type="RigidBody2D" parent="."]
+position = Vector2(12.5, 700)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(-25, 0)
+[node name="Shape" type="CollisionShape2D" parent="Cargo2"]
+shape = SubResource("Box2")
+
+[node name="Bed2" type="StaticBody2D" parent="."]
+position = Vector2(0, 2000)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="Bed2"]
+shape = SubResource("Track2")
+
+[node name="Hit2" type="RigidBody2D" parent="."]
+position = Vector2(0, 1880)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(0, 3000)
+[node name="Shape" type="CollisionShape2D" parent="Hit2"]
+shape = SubResource("Box2")
+
+[node name="Pad2" type="StaticBody2D" parent="."]
+position = Vector2(0, 3000)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="Pad2"]
+shape = SubResource("Track2")
+
+[node name="Overlap2" type="RigidBody2D" parent="."]
+position = Vector2(0, 2915)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Overlap2"]
+shape = SubResource("Box2")
+
+[node name="Floor2" type="StaticBody2D" parent="."]
+position = Vector2(0, 5000)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="Floor2"]
+shape = SubResource("Track2")
+
+[node name="Drop2" type="RigidBody2D" parent="."]
+position = Vector2(0, 4895)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(0, 1000)
+[node name="Shape" type="CollisionShape2D" parent="Drop2"]
+shape = SubResource("Box2")
+
+[node name="Plate2" type="StaticBody2D" parent="."]
+position = Vector2(0, 4000)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape2D" parent="Plate2"]
+shape = SubResource("Track2")
+
+[node name="Root2" type="RigidBody2D" parent="."]
+position = Vector2(0, 3900)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Root2"]
+shape = SubResource("Box2")
+
+[node name="Layer2" type="RigidBody2D" parent="."]
+position = Vector2(6.25, 3800)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Layer2"]
+shape = SubResource("Box2")
+
+[node name="Fresh2" type="RigidBody2D" parent="."]
+position = Vector2(0, 3700)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(-25, 0)
+[node name="Shape" type="CollisionShape2D" parent="Fresh2"]
+shape = SubResource("Box2")
+
+[node name="West3" type="StaticBody3D" parent="."]
+position = Vector3(-1, 0, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="West3"]
+shape = SubResource("Box3")
+
+[node name="East3" type="StaticBody3D" parent="."]
+position = Vector3(1, 0, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="East3"]
+shape = SubResource("Box3")
+
+[node name="Beam3" type="RigidBody3D" parent="."]
+position = Vector3(0, 1, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Beam3"]
+shape = SubResource("Beam3")
+
+[node name="Upper3" type="RigidBody3D" parent="."]
+position = Vector3(0.0625, 2, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Upper3"]
+shape = SubResource("Box3")
+
+[node name="High3" type="RigidBody3D" parent="."]
+position = Vector3(0, 3, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector3(0.2, 0, 0)
+[node name="Shape" type="CollisionShape3D" parent="High3"]
+shape = SubResource("Box3")
+
+[node name="Bench3" type="StaticBody3D" parent="."]
+position = Vector3(0, -10, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="Bench3"]
+shape = SubResource("Track3")
+
+[node name="PillarL3" type="RigidBody3D" parent="."]
+position = Vector3(-1, -9, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="PillarL3"]
+shape = SubResource("Box3")
+
+[node name="PillarR3" type="RigidBody3D" parent="."]
+position = Vector3(1, -9, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="PillarR3"]
+shape = SubResource("Box3")
+
+[node name="Span3" type="RigidBody3D" parent="."]
+position = Vector3(0, -8, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Span3"]
+shape = SubResource("Beam3")
+
+[node name="Cargo3" type="RigidBody3D" parent="."]
+position = Vector3(0.125, -7, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector3(-0.25, 0, 0)
+[node name="Shape" type="CollisionShape3D" parent="Cargo3"]
+shape = SubResource("Box3")
+
+[node name="Bed3" type="StaticBody3D" parent="."]
+position = Vector3(0, -20, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="Bed3"]
+shape = SubResource("Track3")
+
+[node name="Hit3" type="RigidBody3D" parent="."]
+position = Vector3(0, -18.8, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector3(0, -30, 0)
+[node name="Shape" type="CollisionShape3D" parent="Hit3"]
+shape = SubResource("Box3")
+
+[node name="Pad3" type="StaticBody3D" parent="."]
+position = Vector3(0, -30, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="Pad3"]
+shape = SubResource("Track3")
+
+[node name="Overlap3" type="RigidBody3D" parent="."]
+position = Vector3(0, -29.15, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Overlap3"]
+shape = SubResource("Box3")
+
+[node name="Floor3" type="StaticBody3D" parent="."]
+position = Vector3(0, -50, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="Floor3"]
+shape = SubResource("Track3")
+
+[node name="Drop3" type="RigidBody3D" parent="."]
+position = Vector3(0, -48.95, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector3(0, -10, 0)
+[node name="Shape" type="CollisionShape3D" parent="Drop3"]
+shape = SubResource("Box3")
+
+[node name="Plate3" type="StaticBody3D" parent="."]
+position = Vector3(0, -40, 0)
+physics_material_override = SubResource("Grip")
+[node name="Shape" type="CollisionShape3D" parent="Plate3"]
+shape = SubResource("Track3")
+
+[node name="Root3" type="RigidBody3D" parent="."]
+position = Vector3(0, -39, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Root3"]
+shape = SubResource("Box3")
+
+[node name="Layer3" type="RigidBody3D" parent="."]
+position = Vector3(0.0625, -38, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Layer3"]
+shape = SubResource("Box3")
+
+[node name="Fresh3" type="RigidBody3D" parent="."]
+position = Vector3(0, -37, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector3(-0.25, 0, 0)
+[node name="Shape" type="CollisionShape3D" parent="Fresh3"]
+shape = SubResource("Box3")

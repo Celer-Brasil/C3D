@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[sub_resource type="RectangleShape2D" id="Box2"]
+size = Vector2(100,100)
+
+[sub_resource type="PhysicsMaterial" id="Grip"]
+friction = 0.7
+bounce = 0
+
+[node name="Fresh2" type="RigidBody2D"]
+position = Vector2(0, 3700)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+linear_velocity = Vector2(-25, 0)
+[node name="Shape" type="CollisionShape2D" parent="."]
+shape = SubResource("Box2")

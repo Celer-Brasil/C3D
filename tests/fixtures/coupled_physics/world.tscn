@@ -1,0 +1,383 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://world.gd" id="script"]
+[sub_resource type="BoxMesh" id="visual"]
+[sub_resource type="CircleShape2D" id="disc"]
+radius = 12.5
+[sub_resource type="SphereShape3D" id="ball"]
+radius = 0.125
+[sub_resource type="RectangleShape2D" id="sled"]
+size = Vector2(80,30)
+[sub_resource type="RectangleShape2D" id="track"]
+size = Vector2(900,30)
+[sub_resource type="BoxShape3D" id="floor"]
+size = Vector3(12,1,24)
+[sub_resource type="BoxShape3D" id="wall"]
+size = Vector3(1,8,24)
+[sub_resource type="BoxShape3D" id="cube"]
+size = Vector3(1,1,1)
+[sub_resource type="PhysicsMaterial" id="rubber"]
+friction = 0.4
+[sub_resource type="PhysicsMaterial" id="ice"]
+friction = 0.2
+
+[sub_resource type="BoxShape3D" id="crate"]
+size = Vector3(1.5,0.6,0.8)
+[sub_resource type="BoxShape3D" id="wide"]
+size = Vector3(1.6,1,1.2)
+
+[node name="CoupledLab" type="Node"]
+script = ExtResource("script")
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0,0,6)
+current = true
+[node name="Visual" type="MeshInstance3D" parent="."]
+mesh = SubResource("visual")
+
+[node name="Fixed2" type="StaticBody2D" parent="."]
+position = Vector2(0,0)
+collision_layer = 0
+collision_mask = 0
+[node name="Shape" type="CollisionShape2D" parent="Fixed2"]
+shape = SubResource("disc")
+
+[node name="Link2A" type="RigidBody2D" parent="."]
+position = Vector2(0,25)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+[node name="Shape" type="CollisionShape2D" parent="Link2A"]
+shape = SubResource("disc")
+[node name="Pin2A" type="PinJoint2D" parent="."]
+position = Vector2(0,0)
+node_a = NodePath("../Fixed2")
+node_b = NodePath("../Link2A")
+
+[node name="Link2B" type="RigidBody2D" parent="."]
+position = Vector2(0,75)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+mass = 1.5
+[node name="Shape" type="CollisionShape2D" parent="Link2B"]
+shape = SubResource("disc")
+[node name="Pin2B" type="PinJoint2D" parent="."]
+bias = 0.35
+softness = 0.02
+position = Vector2(0,50)
+node_a = NodePath("../Link2A")
+node_b = NodePath("../Link2B")
+
+[node name="Link2C" type="RigidBody2D" parent="."]
+position = Vector2(0,125)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+linear_velocity = Vector2(120,0)
+[node name="Shape" type="CollisionShape2D" parent="Link2C"]
+shape = SubResource("disc")
+[node name="Pin2C" type="PinJoint2D" parent="."]
+angular_limit_enabled = true
+motor_enabled = true
+motor_target_velocity = 0.45
+angular_limit_lower = -0.16
+angular_limit_upper = 0.07
+position = Vector2(0,100)
+node_a = NodePath("../Link2B")
+node_b = NodePath("../Link2C")
+
+[node name="Fixed3" type="StaticBody3D" parent="."]
+position = Vector3(0,0,0)
+collision_layer = 0
+collision_mask = 0
+[node name="Shape" type="CollisionShape3D" parent="Fixed3"]
+shape = SubResource("ball")
+
+[node name="Link3A" type="RigidBody3D" parent="."]
+position = Vector3(0,-0.25,0)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="Link3A"]
+shape = SubResource("ball")
+[node name="Pin3A" type="PinJoint3D" parent="."]
+position = Vector3(0,-0.0,0)
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Link3A")
+
+[node name="Link3B" type="RigidBody3D" parent="."]
+position = Vector3(0,-0.75,0)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+mass = 1.5
+[node name="Shape" type="CollisionShape3D" parent="Link3B"]
+shape = SubResource("ball")
+[node name="Pin3B" type="PinJoint3D" parent="."]
+position = Vector3(0,-0.5,0)
+node_a = NodePath("../Link3A")
+node_b = NodePath("../Link3B")
+
+[node name="Link3C" type="RigidBody3D" parent="."]
+position = Vector3(0,-1.25,0)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+linear_velocity = Vector3(1.2,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Link3C"]
+shape = SubResource("ball")
+[node name="Pin3C" type="PinJoint3D" parent="."]
+position = Vector3(0,-1.0,0)
+node_a = NodePath("../Link3B")
+node_b = NodePath("../Link3C")
+
+[node name="Twist" type="RigidBody3D" parent="."]
+position = Vector3(0,0,0)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+gravity_scale = 0.0
+angular_velocity = Vector3(1.8,1.4,-1.2)
+[node name="Shape" type="CollisionShape3D" parent="Twist"]
+shape = SubResource("ball")
+[node name="StopTwist" type="ConeTwistJoint3D" parent="."]
+position = Vector3(0,0,0)
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Twist")
+swing_span = 0.44
+twist_span = 0.36
+
+[node name="Axes" type="RigidBody3D" parent="."]
+position = Vector3(0,0,0)
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+gravity_scale = 0.0
+angular_velocity = Vector3(1.8,1.4,-1.2)
+[node name="Shape" type="CollisionShape3D" parent="Axes"]
+shape = SubResource("ball")
+[node name="StopAxes" type="Generic6DOFJoint3D" parent="."]
+position = Vector3(0,0,0)
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Axes")
+angular_limit_x/lower_angle = -0.35
+angular_limit_x/upper_angle = 0.4
+angular_limit_y/lower_angle = -0.35
+angular_limit_y/upper_angle = 0.4
+angular_limit_z/lower_angle = -0.35
+angular_limit_z/upper_angle = 0.4
+
+[node name="Track" type="StaticBody2D" parent="."]
+position = Vector2(200,330)
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape2D" parent="Track"]
+shape = SubResource("track")
+
+[node name="Sled" type="RigidBody2D" parent="."]
+position = Vector2(0,300)
+can_sleep = false
+physics_material_override = SubResource("rubber")
+linear_velocity = Vector2(250,0)
+[node name="Shape" type="CollisionShape2D" parent="Sled"]
+shape = SubResource("sled")
+
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0,-5.5,0)
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("floor")
+
+[node name="Wall" type="StaticBody3D" parent="."]
+position = Vector3(-5.5,-4,0)
+physics_material_override = SubResource("ice")
+[node name="Shape" type="CollisionShape3D" parent="Wall"]
+shape = SubResource("wall")
+
+[node name="Corner" type="RigidBody3D" parent="."]
+position = Vector3(-4.5,-4.5,0)
+can_sleep = false
+physics_material_override = SubResource("rubber")
+lock_rotation = true
+constant_force = Vector3(-6,0,4.5)
+[node name="Shape" type="CollisionShape3D" parent="Corner"]
+shape = SubResource("cube")
+
+[node name="Drift" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,0)
+can_sleep = false
+physics_material_override = SubResource("rubber")
+linear_velocity = Vector3(3,0,2)
+[node name="Shape" type="CollisionShape3D" parent="Drift"]
+shape = SubResource("cube")
+
+[node name="TwistLocked" type="RigidBody3D" parent="."]
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+gravity_scale = 0.0
+angular_velocity = Vector3(-1.8,-1.4,1.2)
+[node name="Shape" type="CollisionShape3D" parent="TwistLocked"]
+shape = SubResource("ball")
+[node name="StopLocked" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../TwistLocked")
+angular_limit_y/lower_angle = -0.25
+angular_limit_y/upper_angle = 0.3
+angular_limit_z/lower_angle = -0.4
+angular_limit_z/upper_angle = 0.2
+
+[node name="BendLocked" type="RigidBody3D" parent="."]
+collision_layer = 0
+collision_mask = 0
+can_sleep = false
+gravity_scale = 0.0
+angular_velocity = Vector3(1.75,1.4,-1.25)
+[node name="Shape" type="CollisionShape3D" parent="BendLocked"]
+shape = SubResource("ball")
+[node name="StopBend" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../BendLocked")
+angular_limit_x/lower_angle = -0.4
+angular_limit_x/upper_angle = 0.3
+angular_limit_z/lower_angle = -0.2
+angular_limit_z/upper_angle = 0.33
+
+[node name="SupportLeft" type="StaticBody2D" parent="."]
+position = Vector2(-2050,330)
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape2D" parent="SupportLeft"]
+shape = SubResource("track")
+
+[node name="SupportRight" type="StaticBody2D" parent="."]
+position = Vector2(-1150,330)
+physics_material_override = SubResource("ice")
+[node name="Shape" type="CollisionShape2D" parent="SupportRight"]
+shape = SubResource("track")
+
+[node name="Split" type="RigidBody2D" parent="."]
+position = Vector2(-1620,300)
+can_sleep = false
+lock_rotation = true
+physics_material_override = SubResource("rubber")
+linear_velocity = Vector2(130,0)
+[node name="Shape" type="CollisionShape2D" parent="Split"]
+shape = SubResource("sled")
+
+[node name="Reverse" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,-2)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(-3,0,-2)
+physics_material_override = SubResource("rubber")
+
+[node name="Shape" type="CollisionShape3D" parent="Reverse"]
+shape = SubResource("cube")
+
+[node name="Gentle" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,-4)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(0.35,0,0.2)
+physics_material_override = SubResource("rubber")
+
+[node name="Shape" type="CollisionShape3D" parent="Gentle"]
+shape = SubResource("cube")
+
+[node name="Side" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,-6)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(-3,0,0)
+physics_material_override = SubResource("rubber")
+
+[node name="Shape" type="CollisionShape3D" parent="Side"]
+shape = SubResource("cube")
+
+[node name="Ice" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,-8)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(3,0,-1)
+physics_material_override = SubResource("ice")
+[node name="Shape" type="CollisionShape3D" parent="Ice"]
+shape = SubResource("cube")
+
+[node name="Spin" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,2)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(2,0,0)
+physics_material_override = SubResource("rubber")
+angular_velocity = Vector3(0,1.2,0)
+[node name="Shape" type="CollisionShape3D" parent="Spin"]
+shape = SubResource("cube")
+
+[node name="Crate" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.7,4)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(3,0,2)
+physics_material_override = SubResource("rubber")
+mass = 2.0
+[node name="Shape" type="CollisionShape3D" parent="Crate"]
+shape = SubResource("crate")
+
+[node name="Wide" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,6)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(3,0,-1)
+physics_material_override = SubResource("rubber")
+rotation = Vector3(0,0.4,0)
+[node name="Shape" type="CollisionShape3D" parent="Wide"]
+shape = SubResource("wide")
+
+[node name="Roll" type="RigidBody3D" parent="."]
+position = Vector3(0,-4.5,8)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector3(1,0,0)
+physics_material_override = SubResource("rubber")
+angular_velocity = Vector3(0,0,0.4)
+[node name="Shape" type="CollisionShape3D" parent="Roll"]
+shape = SubResource("cube")
+
+[node name="Flat" type="RigidBody2D" parent="."]
+position = Vector2(550,300)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector2(-250,0)
+angular_velocity = 0
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape2D" parent="Flat"]
+shape = SubResource("sled")
+
+[node name="Spin2" type="RigidBody2D" parent="."]
+position = Vector2(275,300)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector2(105,0)
+angular_velocity = 0.1
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape2D" parent="Spin2"]
+shape = SubResource("sled")
+
+[node name="Skid" type="RigidBody2D" parent="."]
+position = Vector2(425,300)
+can_sleep = false
+collision_layer = 2
+collision_mask = 1
+linear_velocity = Vector2(65,0)
+angular_velocity = 0
+physics_material_override = SubResource("rubber")
+[node name="Shape" type="CollisionShape2D" parent="Skid"]
+shape = SubResource("sled")

@@ -1,0 +1,200 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://world.gd" id="script"]
+[sub_resource type="BoxMesh" id="visual"]
+[sub_resource type="CircleShape2D" id="disc"]
+radius = 4.0
+[sub_resource type="SphereShape3D" id="ball"]
+radius = 0.25
+[sub_resource type="ConvexPolygonShape2D" id="poly2"]
+points = PackedVector2Array(-8, -4, 8, -4, 12, 0, 8, 4, -8, 4, -12, 0)
+[sub_resource type="SegmentShape2D" id="line"]
+a = Vector2(-11,0)
+b = Vector2(11,0)
+[sub_resource type="ConvexPolygonShape3D" id="hull"]
+points = PackedVector3Array(-0.6,-0.2,-0.3, 0.6,-0.2,-0.3, -0.6,-0.2,0.3, 0.6,-0.2,0.3, -0.6,0.2,-0.3, 0.6,0.2,-0.3, -0.6,0.2,0.3, 0.6,0.2,0.3)
+[sub_resource type="ConcavePolygonShape3D" id="ramp"]
+data = PackedVector3Array(-2,0,-2, 2,0,-2, -2,1,2, 2,0,-2, 2,1,2, -2,1,2)
+[sub_resource type="ConcavePolygonShape3D" id="two_sided"]
+backface_collision = true
+data = PackedVector3Array(-2,0,-2, 2,0,-2, -2,1,2, 2,0,-2, 2,1,2, -2,1,2)
+[sub_resource type="HeightMapShape3D" id="hill"]
+map_width = 4
+map_depth = 4
+map_data = PackedFloat32Array(0,0,0,0, 0,1,0,0, 0,0,2,0, 0,0,0,0)
+[sub_resource type="ConcavePolygonShape2D" id="edges"]
+segments = PackedVector2Array(-11,0, 11,0, 11,0,11,8)
+[node name="ComplexLab" type="Node"]
+script = ExtResource("script")
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0,0,6)
+current = true
+[node name="Visual" type="MeshInstance3D" parent="."]
+mesh = SubResource("visual")
+[node name="Target2" type="StaticBody2D" parent="."]
+position = Vector2(100,100)
+[node name="First" type="CollisionShape2D" parent="Target2"]
+position = Vector2(0,80)
+shape = SubResource("disc")
+[node name="Second" type="CollisionShape2D" parent="Target2"]
+shape = SubResource("disc")
+[node name="Target3" type="StaticBody3D" parent="."]
+position = Vector3(10,0,0)
+[node name="First" type="CollisionShape3D" parent="Target3"]
+position = Vector3(0,4,0)
+shape = SubResource("ball")
+[node name="Second" type="CollisionShape3D" parent="Target3"]
+shape = SubResource("ball")
+[node name="Mesh" type="CollisionShape3D" parent="Target3"]
+position = Vector3(5,0,0)
+shape = SubResource("ramp")
+[node name="Double" type="CollisionShape3D" parent="Target3"]
+position = Vector3(10,0,0)
+shape = SubResource("two_sided")
+[node name="Hill" type="CollisionShape3D" parent="Target3"]
+position = Vector3(15,0,0)
+shape = SubResource("hill")
+[node name="Fixed2" type="StaticBody2D" parent="."]
+collision_layer = 0
+collision_mask = 0
+[node name="Poly" type="CollisionShape2D" parent="Fixed2"]
+shape = SubResource("poly2")
+[node name="Line" type="CollisionShape2D" parent="Fixed2"]
+shape = SubResource("line")
+[node name="Edges" type="CollisionShape2D" parent="Fixed2"]
+shape = SubResource("edges")
+[node name="Fixed3" type="StaticBody3D" parent="."]
+collision_layer = 0
+collision_mask = 0
+[node name="Hull" type="CollisionShape3D" parent="Fixed3"]
+shape = SubResource("hull")
+[node name="Bob" type="RigidBody2D" parent="."]
+position = Vector2(0,80)
+gravity_scale = 0.0
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+[node name="Shape" type="CollisionShape2D" parent="Bob"]
+shape = SubResource("disc")
+[node name="Spring2" type="DampedSpringJoint2D" parent="."]
+node_a = NodePath("../Fixed2")
+node_b = NodePath("../Bob")
+length = 80.0
+rest_length = 50.0
+stiffness = 25.0
+damping = 2.0
+[node name="Slide" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(2,0,0)
+linear_velocity = Vector3(3,2,0)
+[node name="Shape" type="CollisionShape3D" parent="Slide"]
+shape = SubResource("ball")
+[node name="JointSlide" type="SliderJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Slide")
+linear_limit/upper_distance = 0.42
+angular_limit/upper_angle = 0.36
+angular_limit/lower_angle = -0.21
+[node name="Cone" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(2,0,0)
+linear_velocity = Vector3(0,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Cone"]
+shape = SubResource("ball")
+[node name="JointCone" type="ConeTwistJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Cone")
+twist_span = 0.45
+swing_span = 0.75
+[node name="Swing" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(0,0,2)
+linear_velocity = Vector3(0,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Swing"]
+shape = SubResource("ball")
+[node name="JointSwing" type="ConeTwistJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Swing")
+twist_span = 0.45
+swing_span = 0.75
+[node name="Limit" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(0,0,2)
+linear_velocity = Vector3(3,2,0)
+[node name="Shape" type="CollisionShape3D" parent="Limit"]
+shape = SubResource("ball")
+[node name="JointLimit" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Limit")
+linear_limit_x/upper_distance = 0.42
+angular_limit_z/upper_angle = 0.36
+angular_limit_z/lower_angle = -0.21
+linear_limit_x/lower_distance = -0.3
+[node name="Linear" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(0,0,0)
+linear_velocity = Vector3(0,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Linear"]
+shape = SubResource("ball")
+[node name="JointLinear" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Linear")
+linear_limit_x/enabled = false
+linear_motor_x/enabled = true
+linear_motor_x/target_velocity = 1.5
+linear_drive_x/force_limit = 4.0
+[node name="Angular" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(0,0,0)
+linear_velocity = Vector3(0,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Angular"]
+shape = SubResource("ball")
+[node name="JointAngular" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Angular")
+angular_limit_z/enabled = false
+angular_motor_z/enabled = true
+angular_motor_z/target_velocity = 1.25
+angular_drive_z/torque_limit = 0.1
+[node name="Elastic" type="RigidBody3D" parent="."]
+can_sleep = false
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+angular_velocity = Vector3(0,0,0)
+linear_velocity = Vector3(1,0,0)
+[node name="Shape" type="CollisionShape3D" parent="Elastic"]
+shape = SubResource("ball")
+[node name="JointElastic" type="Generic6DOFJoint3D" parent="."]
+node_a = NodePath("../Fixed3")
+node_b = NodePath("../Elastic")
+linear_limit_x/enabled = false
+linear_spring_x/enabled = true
+linear_spring_x/stiffness = 12.0
+linear_spring_x/damping = 1.5
+linear_spring_x/equilibrium_point = 0.5
+[node name="Sweep2" type="ShapeCast2D" parent="."]
+enabled = false
+shape = SubResource("poly2")
+target_position = Vector2(65,0)
+[node name="Sweep3" type="ShapeCast3D" parent="."]
+enabled = false
+shape = SubResource("hull")
+target_position = Vector3(6,0,0)

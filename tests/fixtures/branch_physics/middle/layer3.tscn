@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[sub_resource type="BoxShape3D" id="Box3"]
+size = Vector3(1,1,1)
+
+[sub_resource type="PhysicsMaterial" id="Grip"]
+friction = 0.7
+bounce = 0
+
+[node name="Layer3" type="RigidBody3D"]
+position = Vector3(0.0625, -38, 0)
+physics_material_override = SubResource("Grip")
+can_sleep = false
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("Box3")
