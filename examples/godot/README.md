@@ -6,6 +6,32 @@ O [exportador](addons/c3d/exporter.gd) lê os nós, o [empacotador](../../platfo
 
 Para montar um cenário por peças, abra [Docas](docas.tscn). A cena usa apenas recursos do Godot e o mesmo [controle da esfera](piloto.gd) do Pátio. Selecione o nó Trapiche para pintar o piso e as cargas na grade. Mova o Facho sob Farol e ajuste a luz ambiente em Entardecer. Compare com a prévia da C3D.
 
+## Converter um projeto existente
+
+Para gerar Linux, Windows, APK de teste e ZIP do CelerOS de uma vez, abra **Projeto → Ferramentas → C3D - Exportar para PC, Android e CelerOS** ou use `.venv/bin/python platforms/godot/export.py caminho/do/jogo --all build/jogo`. Veja o [guia de exportação, compatibilidade 2D e testes na S31](../../docs/godot-projects.md). As instruções de CLRN abaixo se aplicam ao perfil 3D.
+
+O [exportador externo](../../platforms/godot/export.py) recebe a pasta que contém `project.godot`. Ele copia o projeto para uma pasta temporária, ativa o addon e o preset CelerOS S31 nessa cópia, importa os recursos e usa a cena principal. O [Atol](../atol/README.md) é um jogo Godot independente para testar esse fluxo. Substitua `examples/atol` pelo caminho do jogo. Use apenas projetos confiáveis. A cópia protege os arquivos originais das alterações do exportador, mas a importação pode executar código do projeto.
+
+```sh
+.venv/bin/python platforms/godot/export.py examples/atol --check
+.venv/bin/python platforms/godot/export.py examples/atol --preview
+.venv/bin/python platforms/godot/export.py examples/atol --zip build/godot/Atol.zip
+```
+
+No perfil 3D sem corpos rígidos, o modo `--check` valida a extração da cena, a tradução de scripts, a montagem do pacote e a sintaxe do C++ de prévia sem exigir o SDK do CelerOS. Com o addon instalado, use **Projeto → Ferramentas → C3D - Verificar compatibilidade** na cena aberta. Confira também os avisos do Godot sobre nós e propriedades ignorados. A aprovação da conversão não garante equivalência de física ou renderização. O modo `--zip` chama o mesmo destino do diálogo de exportação.
+
+### Física com corpos rígidos
+
+Use os nós do Godot e ajuste a frequência em **Projeto → Configurações do Projeto → Física → Comum**. Ao exportar para CelerOS S31, o plugin seleciona Box2D e Bullet conforme a cena. Deixe a opção **S31 · Física 2D nativa** desmarcada para testar a seleção automática. A opção serve para o controlador 2D experimental em cenas sem corpos rígidos. O relatório de exportação em lote mostra os motores, a frequência e o limite de passos por quadro.
+
+Abra [RigidLab](../../tests/fixtures/rigid2d/project.godot), [SpaceLab](../../tests/fixtures/rigid3d/project.godot) ou [DualLab](../../tests/fixtures/mixed_physics/project.godot) como projetos independentes. Consulte o [guia de física](../../docs/godot-physics.md) para exportar esses projetos e conferir os recursos suportados. A verificação de cenas com corpos rígidos também compila os módulos e requer o SDK do CelerOS.
+
+### Mundos contínuos
+
+Use **Visibility Range → End** em cada MeshInstance3D estática para controlar o alcance em metros. Deixe Begin e as margens em zero, sem fade, animação, script ou referência direta por `@onready` nessas peças. A C3D calcula a distância da câmera ao centro da caixa da malha e reaproveita as vagas livres após mover o personagem. Colisões e sensores permanecem ativos. Malhas idênticas com a mesma base e materiais compartilham geometria, mesmo em posições diferentes.
+
+Para limitar o custo de qualquer posição da câmera, o conversor projeta as esferas de alcance em discos no chão e mede a sobreposição máxima por varredura angular. Soma os objetos permanentes e as instâncias reservadas. Esse teto pode rejeitar combinações que nunca aparecem juntas. O relatório mostra a geometria do mundo, o máximo simultâneo estimado e os dois lotes. O descarte pelo campo de visão e pelas faces voltadas para trás ocorre depois.
+
 ## Experimentar no Linux
 
 Use Godot 4.7+ (testado no 4.8), Python 3.10+, Node.js 18+ e um compilador C++17. Para exportar textos, instale DejaVu Sans Bold (`fonts-dejavu-core` no Debian e Ubuntu). Execute a partir da raiz da C3D. O addon procura primeiro `.venv/bin/python` e depois `python3`.
@@ -68,7 +94,13 @@ func proxima_fase() -> void:
     get_tree().change_scene_to_file("res://cais.tscn")
 ```
 
-Use uma chamada por linha com caminho literal canônico `res://` entre aspas duplas. O exportador segue as referências a até oito arquivos `.tscn`, incluindo a cena inicial. Cada arquivo entra uma vez, mesmo em ciclos. A troca acontece no próximo passo e reinicia objetos, scripts, sensores e temporizadores da cena de destino. As malhas permanecem na memória, num único `models.bin` de menos de 128 KiB.
+Use uma chamada por linha com caminho literal canônico `res://` entre aspas duplas. O exportador segue as referências a até oito arquivos `.tscn`, incluindo a cena inicial. Cada arquivo entra uma vez, mesmo em ciclos. A troca acontece no próximo passo e reinicia objetos, scripts, sensores e temporizadores da cena de destino. As malhas permanecem na memória, em um pacote de menos de 1 MiB. Acima de 128 KiB, o exportador divide os dados em `models.bin`, `models1.bin` e assim por diante. O carregador confere o tamanho das partes e reúne os dados diretamente na PSRAM.
+
+### Estado compartilhado e rotas
+
+- Em Projeto → Configurações → Globals → Autoload, registre um singleton `.gd` de dados que estenda `Node`. A C3D inicializa seus campos ao abrir o app e os conserva entre as cenas, inclusive no retorno à inicial. Use campos dos tipos aceitos pelo compilador e métodos comuns, sem callbacks ou acesso à árvore no singleton. Não há gravação em disco. Veja [Expedição](../atol/expedicao.gd).
+- Os scripts leem e atribuem campos tipados de outras instâncias por referências `@onready`. Para reposicionar um personagem, atribua `position` como Vector3. Para uma malha com base identidade use `rotation.y` em radianos.
+- Declare `var grafo := AStar3D.new()` e `var rota := PackedVector3Array()`. Há suporte a `add_point`, `connect_points` com conexão bidirecional opcional, `has_point`, `get_closest_point` e `get_point_path`. Cada grafo usa IDs de 0 a 31, distância euclidiana e peso unitário. Use `size()`, `is_empty()` e índices para ler a rota. Um destino desconectado devolve uma rota vazia. O desempate em caminhos equivalentes e a resposta das colisões podem diferir do Godot. Veja as [sentinelas](../atol/mina.gd).
 
 ### HUD e efeitos sonoros
 
@@ -84,7 +116,9 @@ func anunciar() -> void:
     som.play()
 ```
 
-Atribua textos literais a `Label.text`. Use `visible` para exibir ou ocultar um controle e seus filhos. Para áudio, selecione o WAV na aba Importar, desative a compressão e reimporte. Use PCM de 16 bits mono ou estéreo, 8 a 48 kHz, até 250 ms, sem repetição, com pitch 1 e barramento Master. O exportador aplica o volume e converte a taxa para a próxima frequência compatível com o ES8389 da S31 (8, 16, 44,1 ou 48 kHz). Efeitos idênticos compartilham um arquivo.
+A C3D reutiliza os dois buffers do painel. Um `ColorRect` opaco e sempre visível protege do redesenho os blocos inteiros de 16 × 8 pixels que cobre em 2×. Alinhar o fundo dos painéis a essa grade reduz as escritas em PSRAM. Os marcadores podem se mover livremente entre os blocos. A camada de cenário para câmera fixa conserva também a profundidade, para que os personagens passem por trás dos objetos.
+
+Para marcadores de mapa, leia ou atribua `position` como `Vector2` em um `ColorRect` sem filhos. A posição é relativa ao controle pai e a área desenhada é limitada à tela. Veja o [radar do Atol](../atol/atol.gd). Atribua textos literais ou `str(contador)` com um inteiro a `Label.text`. Reserve espaço para todos os algarismos. Use `visible` para exibir ou ocultar um controle e seus filhos. Para áudio, selecione o WAV na aba Importar, desative a compressão e reimporte. Use PCM de 16 bits mono ou estéreo, 8 a 48 kHz, até 250 ms, sem repetição, com pitch 1 e barramento Master. O exportador aplica o volume e converte a taxa para a próxima frequência compatível com o ES8389 da S31 (8, 16, 44,1 ou 48 kHz). Efeitos idênticos compartilham um arquivo.
 
 Na placa, `System.playWav` bloqueia o jogo durante a reprodução. O [efeito de chegada](pulso.wav) dura 70 ms. Por quadro vale o último pedido de reprodução, por `autoplay` ou `play()`. A prévia registra o pedido no terminal sem tocar o som.
 
@@ -125,6 +159,10 @@ Em `terminar()`, `onda.queue_free()` libera a vaga para reutilização. A C3D ma
 
 ### Subconjunto aceito
 
+- Além de `MeshInstance3D` e `CharacterBody3D`, scripts em `Node`, `Node3D` e `Area3D` podem coordenar a cena e receber sinais sem gastar uma vaga de desenho. Esses controladores não movem a hierarquia. Leia `global_position` de personagens e malhas por referências `@onready`. Use `show()` e `hide()` em controles ou malhas referenciados.
+- O compilador aceita `@export_range` na linha da variável, expressões condicionais, `sin`, `cos`, `atan2`, `absf`, `minf`, `maxf`, `clampf` e `lerpf`. Para vetores também aceita igualdade, escrita de componentes, `distance_to`, `distance_squared_to`, `dot`, `direction_to`, `lerp` e `move_toward`.
+- Use `for i in 4` ou `for i in range(6, 0, -1)` com inteiros literais, até 1.024 iterações por laço, sem aninhamento. Há suporte a `break`, `continue` e `pass`.
+
 - Use uma instrução por linha. Declare `var`, `const` e `@export var` com `bool`, `int`, `float`, `Vector2` ou `Vector3`. O compilador também infere tipos pelo valor inicial. Inicialize campos com literais ou expressões constantes. Cada instância tem seu próprio estado na memória da cena. Reiniciar restaura os valores do Inspector.
 - Use `if`, `elif`, `else`, comparações, `and`, `or`, `not`, parênteses, `PI`, `TAU`, `+`, `-` e `*`. Na placa os inteiros têm 64 bits e os reais têm 32 bits. Literais numéricos e valores do Inspector têm módulo máximo de um milhão.
 - Vetores aceitam soma e subtração entre dimensões iguais, multiplicação por escalar, leitura de componentes, `length()`, `length_squared()` e `normalized()`. Use `ZERO`, `ONE`, `UP`, `DOWN`, `LEFT` e `RIGHT`. Em 3D também há `FORWARD` e `BACK`.
@@ -132,12 +170,23 @@ Em `terminar()`, `onda.queue_free()` libera a vaga para reutilização. A C3D ma
 - Resolva referências com `@onready var alvo = $"../Destino"` ou `get_node("../Destino")`. O caminho relativo deve apontar para uma malha exportada, um personagem, um Timer, um controle ou um AudioStreamPlayer. O compilador confere o destino, o método, os argumentos e os ciclos de chamadas na exportação. Para mostrar ou ocultar uma malha use `alvo.visible`. Deixe-a visível no editor para que entre no pacote e esconda-a em `_ready()` se necessário.
 - A C3D inicializa os campos e chama `_ready()` no primeiro passo. A cada quadro verifica as áreas, avança os temporizadores, executa os `_physics_process(delta)` e depois os `_process(delta)`, na ordem de exportação dentro de cada fase. A física avança com o tempo do quadro. O Godot pode executar mais de um passo físico por quadro.
 - Leia `position.x`, `.y` ou `.z` do próprio nó. Em `MeshInstance3D`, use `+=` e `-=` para deslocar ou `rotate_y(radianos)` para girar. Use pai sem escala nem rotação e separe a malha programada da animada.
-- No `_physics_process` do personagem, atribua `velocity.x` e `velocity.z` uma vez por quadro antes de chamar `move_and_slide()`, fora de condicionais. Os pares de `Input.get_axis` são `"ui_left", "ui_right"` e `"ui_up", "ui_down"`.
-- Laços, recursão, chamadas dinâmicas, árvores arbitrárias de nós instanciados e coleções ficam fora deste subconjunto.
+- O personagem conserva `velocity` entre quadros. Atribua um Vector3 ou altere os eixos X e Z. Chame `move_and_slide()` uma vez em `_physics_process`, fora de condicionais e laços. A simulação usa apenas a velocidade horizontal e separa os corpos sem recalcular a velocidade de contato do Godot. Para orientar a malha filha direta com base identidade, use uma referência `@onready` e atribua `rotation.y` em radianos.
+- O arraste representa um direcional analógico. `Input.get_vector`, `Input.get_axis`, `Input.is_action_pressed` e `Input.get_action_strength` aceitam os nomes padrão `ui_left`, `ui_right`, `ui_up`, `ui_down` ou ações do Input Map associadas a WASD ou setas. O toque usa zona morta própria. Para uma ação de contexto use `Input.is_action_just_pressed("interagir")` com a tecla E, espaço ou Enter no Input Map, ou use `ui_accept`. Todas representam o mesmo toque curto ao soltar. Nessas cenas, dois dedos encerram o app. Sem a ação, o toque curto continua encerrando. Gravidade, laços dinâmicos, recursão, coleções gerais e árvores arbitrárias de instâncias ficam de fora.
 
 ### Reproduzir um percurso
 
 Defina `C3D_TOUCH_TRACE` com o caminho absoluto de um JSON como `[[200,300],[300,300],[300,300]]`. O primeiro ponto fixa a origem e cada ponto seguinte dura 20 ms. A prévia aplica a sequência antes do tempo adicional indicado por `--ms`. Com `C3D_TRACE_STATE=1`, cada linha `C3D_SLOT` informa índice, X e Z globais nos eixos do Godot, giro aplicado em radianos, visibilidade e altura Y global. `C3D_SCENE` indica o índice da cena e a posição da câmera. `C3D_AUDIO` identifica a cena e o efeito solicitado.
+
+Com `C3D_BENCH=1`, a prévia redesenha a tela inteira a cada passo. Com `C3D_BENCH=retained`, alterna dois buffers e reaproveita os blocos intactos como na S31. Para comparar cada quadro retido a um redesenho completo, acrescente `C3D_VERIFY_RETAINED=all`. A verificação força o modo retido e termina no primeiro pixel divergente.
+
+A linha `C3D_BENCH` informa picos de triângulos selecionados e rasterizados, descartes acumulados e tempo médio no PC. A partir de dois quadros, `C3D_PROFILE` mostra P50, P95 e P99 em milissegundos para o passo de jogo e a renderização juntos. As médias de pose, geometria e pintura medem só o núcleo de renderização. Os tempos excluem o primeiro quadro e a comparação de referência. Para medir desempenho, rode sem verificação e repita a mesma trilha. A prévia não mede o tempo de apresentação no painel.
+
+```sh
+mkdir -p build
+.venv/bin/python -c 'import json,sys; sys.path.insert(0,"tests"); from atol_cases import foundry; print(json.dumps(foundry()))' > build/expedicao.json
+C3D_TOUCH_TRACE="$PWD/build/expedicao.json" C3D_BENCH=retained \
+  .venv/bin/python platforms/godot/export.py examples/atol --preview
+```
 
 Execute `.venv/bin/python tests/godot.py -v` na raiz com Godot instalado para comparar o percurso no Godot a 50 Hz e na prévia da C3D. O teste compara posições dos dois personagens, visibilidade, altura do anel, rotação, câmera e retorno ao Pátio. Também confere as mudanças no HUD e os disparos de áudio.
 
@@ -164,11 +213,80 @@ Desenhe uma `Curve3D` em um `Path3D`. Acrescente um `PathFollow3D` com **Rotatio
 
 No clipe em **Autoplay** do `AnimationPlayer`, anime `progress_ratio` de 0 a 1 ou `progress` em metros. Crie uma única trilha contínua com interpolação linear e chaves no início e no fim. Para ir e voltar, use **Ping-Pong**. Para repetir no mesmo sentido, faça coincidir as posições inicial e final. A exportação amostra a hierarquia a 30 Hz e conserva a orientação da malha. Câmeras, colisões, partículas e luzes móveis ficam fora desse perfil.
 
+### Projeção reutilizável para vegetação e ondas
+
+No [Atol](../atol/README.md), as folhas são malhas nativas com um script de [vento](../atol/brisa.gd). O metadado booleano `c3d_sway` ativa uma otimização opcional. Use uma câmera de orientação fixa com eixo horizontal paralelo a X e um personagem. Cada malha marcada precisa estar visível, com script, material sem iluminação, cor uniforme por face, sem textura ou esqueleto e até 2.500 triângulos. Mantenha o pivô à frente da câmera. Preserve a visibilidade e a rotação.
+
+- Em câmera fixa, mova as malhas apenas em X. A C3D guarda as arestas e os gradientes de profundidade das faces. Coloque o detalhe dispensável no final da árvore.
+- Na câmera que acompanha o personagem, use superfícies planas horizontais na mesma altura e acompanhe a translação do personagem. A variação relativa só pode ocorrer em X. O rasterizador guarda os intervalos que cada triângulo cobre nas linhas da tela e divide o orçamento entre as instâncias. O deslocamento do conjunto é aproximado pela profundidade do pivô e limitado a quatro pixels internos em cada sentido.
+
+A cada quadro, o rasterizador aplica os deslocamentos, desenha as faces selecionadas e calcula a oclusão com os atores. A densidade se ajusta ao saldo até 5.000 triângulos após o recorte dos objetos comuns. No Godot nativo a densidade é integral. A opção acrescenta uma reserva de 384 KiB na placa. Em cenas de câmera fixa com pelo menos 10.000 faces de vegetação, o exportador reserva mais 256 KiB para elevar o teto de detalhes e atores a 10.000.
+
+### Oceano com malha projetada
+
+O metadado booleano `c3d_ocean` em um único `MeshInstance3D` de `PlaneMesh` seleciona a implementação nativa de [ondas do Atol](../atol/ondas.gdshader). Use o plano horizontal em Y igual a zero, sem escala, rotação ou script. A câmera de seguimento precisa estar pelo menos dois metros acima da água e apontar para baixo, sem horizonte. Use `c3d_sway` em outra cena.
+
+O metadado solicita a superfície contínua da C3D com três ondas predefinidas. A implementação ignora as dimensões e o shader do plano original. O exportador não traduz shaders arbitrários. Os objetos comuns continuam com limite de 5.000 triângulos. A água é gerada por faixa com um orçamento combinado de 10.000 após o recorte. A densidade depende também da resolução interna.
+
+Para modular as ondas pelo jogo, use o metadado opcional `c3d_storm` no plano do oceano. O valor é o nome de um campo `float` de Autoload, por exemplo `Expedicao.temporal`. A C3D lê a intensidade a cada passo, limita o valor entre 0 e 1 e multiplica a amplitude da água e dos apoios por `1 + 0.83 * intensidade`. A paleta da água muda em 0,5. O [shader do exemplo](../atol/ondas.gdshader) mistura as cores de forma contínua no Godot.
+
+O metadado numérico `c3d_deadzone` em uma `Camera3D` filha de `CharacterBody3D` define a margem de seguimento em metros nos eixos horizontais. O padrão é zero. A câmera acompanha a parte do movimento que excede essa margem e recentraliza em saltos maiores que 3 m. Acima de 1,25 m/s em um eixo, a câmera recupera 1 m/s da defasagem nesse eixo. O Atol usa 0,45 m e reproduz esse comportamento no Godot no componente de flutuação.
+
+### Materiais spatial
+
+O conversor [spatial.gd](addons/c3d/spatial.gd) reconhece materiais opacos com `shader_type spatial`, `render_mode unshaded` e, opcionalmente, `cull_disabled`. Use um único `fragment()` com uma atribuição de `ALBEDO`. O [shader dos cristais](../atol/cristal.gdshader) usa esta forma.
+
+```glsl
+shader_type spatial;
+render_mode unshaded;
+uniform vec4 mel : source_color;
+uniform vec4 sol : source_color;
+uniform float brilho;
+
+void fragment() {
+    ALBEDO = COLOR.rgb * mix(mel.rgb, sol.rgb, brilho);
+}
+```
+
+Salve os parâmetros no `ShaderMaterial` pelo Inspector. A expressão aceita `vec3` numérico, `.rgb` de uma cor ou `mix` de duas cores com peso constante ou uniforme. O fator inicial `COLOR.rgb *` é opcional. O exportador calcula a cor na conversão. Mudanças dos parâmetros em execução, `TIME`, texturas, iluminação personalizada, transparência e deslocamento de vértices ficam fora desse subconjunto. O conversor rejeita outros corpos de shader. As ondas e o clima têm adaptadores próprios.
+
+### Atmosfera e chuva
+
+O [Atol](../atol/atmosfera.tscn) usa um `CanvasLayer` com shader de tela, `CPUParticles2D` e desenho de faíscas. No perfil 3D de 512 × 300 ampliado 2×, a C3D substitui a camada inteira por um efeito nativo antes de desenhar a interface. A iluminação varia em espaço de tela e as sombras usam a projeção dos objetos no plano receptor. O adaptador é específico para este efeito. Ele não traduz shaders arbitrários, scripts da camada ou sistemas de partículas genéricos.
+
+Configure uma camada por cena. No mar, os metadados da instância são os seguintes.
+
+```ini
+metadata/c3d_atmosphere = {"clock": "Expedicao.hora", "rain": "Expedicao.temporal", "strike": "Expedicao.idade_raio", "target": "Expedicao.alvo_raio", "warning": "Expedicao.aviso_raio"}
+metadata/c3d_lamp = NodePath("../Barco")
+metadata/c3d_casters = ["../Barco/Lancha", "../CorsarioLeste/Vela", "../CorsarioOeste/Vela", "../CorsarioNorte/Vela"]
+```
+
+Os três primeiros nomes apontam para campos `float` de Autoload. O jogo controla o relógio em segundos de 0 a 40, a intensidade de 0 a 1 e a idade do último raio em segundos. Inicialize a idade acima de 0,65 e zere no impacto. O caminho relativo à camada aponta para o `CharacterBody3D` que carrega a luz.
+
+Para controlar o ponto de impacto, forneça em conjunto `target` (posição global em `Vector3`) e `warning` (segundos restantes em `float`). A C3D projeta o círculo de 2 m e o raio a partir desses campos. A lógica de dano pertence ao jogo.
+
+A lista opcional `c3d_casters` aceita até seis caminhos relativos a malhas móveis. A C3D extrai o contorno em duas faixas de altura e projeta a sombra ao longo do ciclo solar. Em terra, ajuste `c3d_ground` à altura do piso em metros. Para barcos com `c3d_buoyancy`, a C3D também espelha o contorno e a cor média de cada faixa na linha de flutuação. O relevo das ilhas e a vegetação não participam desse reflexo. O [shader de projeção no Godot](../atol/projecao.gdshader) usa os vértices da própria malha, por isso os contornos diferem entre os renderizadores.
+
+Use um emissor retangular contínuo com extensão horizontal mínima de 512 px. São aceitas de 1 a 150 gotas opacas (48 no Atol), gravidade e dispersão zeradas, uma velocidade fixa para baixo com componente lateral de até 100% da vertical e vida de 0,25 a 4 s. O deslocamento vertical por vida deve ficar entre 540 e 660 px. A C3D usa a quantidade, a cor, a inclinação e a velocidade das gotas. As trajetórias individuais podem diferir entre a prévia e o Godot.
+
+### Flutuação de cascos e acessórios
+
+Em uma cena com `c3d_ocean`, adicione `c3d_buoyancy` do tipo `Vector2` à malha centralizada de um `CharacterBody3D`. Use como filho direto, sem rotação local, escala ou esqueleto. Os valores são as distâncias do centro aos apoios longitudinais e laterais, de 0,1 a 128 m. A lancha usa `Vector2(0.68, 0.39)`. A C3D substitui o script dessa malha pela flutuação nativa. Mantenha a lógica de jogo no corpo. O [componente do Atol](../atol/flutuacao.gd) reproduz o movimento no Godot e atualiza o parâmetro `tempo` do shader na lancha.
+
+O [motor](../atol/turbo.gd) demonstra o suporte a `global_transform = lancha.global_transform` em `_ready` e `_process`. Use uma referência direta `@onready` à malha flutuante e um acessório rígido sem transformação de base. A C3D mantém o acessório vinculado ao casco e compartilha sua pose em cada quadro.
+
+### Preparação da cena fixa
+
+Se uma única cena secundária utilizar tanto o terreno em cache como vegetação densa de câmera fixa, a C3D prepara esses dados na abertura. A preparação usa a memória já reservada e não executa os scripts da cena. Mudanças de resolução invalidam a projeção. Quando várias cenas disputam essa memória, o preparo continua sob demanda.
+
+Se os modelos juntos excederem 256 KiB, o exportador tenta comprimi-los em um bloco LZ4 antes de dividir os arquivos. Instale `liblz4` ou o módulo Python `lz4` no computador. A placa reserva espaço para as duas representações e descompacta uma vez ao abrir. A compressão não garante que o pacote caiba na cota de recursos do CelerOS.
+
 ## Custo na Guition S31
 
 Em Docas, 172 peças fixas ocupam sete vagas. A esfera e a gaivota usam uma cada. Os 45 respingos usam três, com até 23 partículas por lote. A cena totaliza 12 vagas, 3.033 triângulos e 102.192 bytes em `models.bin`.
 
-Quando há personagem, câmera fixa, grupos estáticos e nenhum HUD, o exportador reserva 600 KiB adicionais de PSRAM no app. Na primeira pintura a C3D guarda a cor e a profundidade dos grupos em 512 × 300. Depois, restaura apenas os blocos afetados pelos objetos móveis quando a tela é retida. A saída é 1024 × 600. Para vértices fixos fora desse fundo, a C3D pode guardar a iluminação por 12 bytes por vértice. Cenas com câmera orbital ou que segue o personagem continuam reprojetando o cenário.
+Quando há personagem, câmera fixa e grupos estáticos ou pelo menos 512 triângulos fixos sem referências de script, o exportador reserva 600 KiB adicionais de PSRAM no app. Na primeira pintura a C3D guarda a cor e a profundidade dos grupos em 512 × 300. Depois, restaura apenas os blocos afetados pelos objetos móveis quando a tela é retida. A saída é 1024 × 600. Para vértices fixos fora desse fundo, a C3D pode guardar a iluminação por 12 bytes por vértice. Cenas com câmera orbital ou que segue o personagem continuam reprojetando o cenário.
 
 | Docas na S31 a 320 MHz | FPS médio | Tempo de quadro p95 | Máximo | Renderização mediana |
 | --- | ---: | ---: | ---: | ---: |
@@ -181,9 +299,9 @@ Na prévia do PC, use `C3D_NO_STATIC_LAYER=1` para redesenhar o fundo ou `C3D_NO
 
 ## Criar outra cena
 
-Copie [addons/c3d](addons/c3d) para `res://addons/c3d` no seu projeto, defina `C3D_ROOT` com o caminho absoluto do repositório C3D antes de iniciar o editor e ative C3D nas configurações de plugins do projeto. Para recursos importados, faça a importação do Godot antes de usar a linha de comando.
+Copie [addons/c3d](addons/c3d) para `res://addons/c3d` no seu projeto, ative C3D nas configurações de plugins e indique a pasta do repositório em **Ferramentas** na [janela de exportação](../../docs/godot-projects.md). Também é possível definir `C3D_ROOT` antes de iniciar o editor. Para recursos importados, faça a importação do Godot antes de usar a linha de comando.
 
-Use [cubo.tscn](cubo.tscn) como ponto de partida. A cena tem uma caixa, uma luz pontual e uma câmera em (0, 0, 3). O nome da raiz define a pasta em `build/godot/` e o identificador `local.c3d.cubo`. Use nomes distintos com até 24 letras ASCII ou dígitos, começando por letra. Uma nova compilação substitui os arquivos gerados de mesmo nome.
+Use [cubo.tscn](cubo.tscn) como ponto de partida. A cena tem uma caixa, uma luz pontual e uma câmera em (0, 0, 3). O nome da raiz define a pasta em `build/godot/` e o identificador `local.c3d.cubo`. Nomes com até 24 letras ASCII ou dígitos, começando por letra, são preservados. Nos demais, o addon gera um identificador ASCII com sufixo derivado do nome. Uma nova compilação substitui os arquivos gerados de mesmo nome.
 
 | Recurso | O que chega à placa |
 | --- | --- |
@@ -191,19 +309,19 @@ Use [cubo.tscn](cubo.tscn) como ponto de partida. A cena tem uma caixa, uma luz 
 | Materiais | Albedo opaco, cores por vértice, emissão constante, faces duplas, modo sem sombreamento e UV1 com escala, deslocamento e repetição. Até 31 texturas RGB565 com lado máximo de 128 px, até quatro mipmaps extras e 512 triângulos texturizados por lote. A prévia informa quantos usaram apenas cor por excesso de triângulos. |
 | Animação | Clipe em autoplay por `AnimationPlayer`, até 60 s, com posição e rotação de malhas ou grupos visuais. Amostragem a 30 Hz, reprodução única, repetição ou ida e volta. Até 24 ossos por esqueleto. Escala animada e trilhas de métodos ficam de fora. |
 | Partículas | Até 256 por emissor, sujeitas aos limites de vagas, triângulos, vértices e tamanho do pacote. |
-| Movimento | Cada `CharacterBody3D` usa uma malha e uma esfera ou cápsula centradas, sem escala, com raio de 0,05 a 2 m. A C3D simula um círculo no chão em ±32 m. Até 96 caixas de `StaticBody3D` ou `GridMap` alinhadas aos eixos, filtradas por altura e máscara. Sem gravidade, salto ou dinâmica de corpos rígidos. |
+| Movimento | Cada `CharacterBody3D` usa uma malha e uma esfera ou cápsula centradas, sem escala, com raio de 0,05 a 2 m. A C3D simula um círculo no chão em ±128 m. Até 96 caixas de `StaticBody3D` ou `GridMap` alinhadas aos eixos, filtradas por altura e máscara. Sem gravidade, salto ou dinâmica de corpos rígidos. |
 | Câmera | Perspectiva sem rotação no eixo de visão ou deslocamentos, inclinação até 85°. Marque a atual se houver várias. A C3D usa corte próximo de 0,4 m e renderiza a 512 × 300 para o painel de 1024 × 600. |
 | Luz | Até seis luzes direcionais, pontuais ou focais. Cor de fundo e iluminação ambiente via WorldEnvironment. |
-| Orçamento | Até 2.048 vértices por malha, dois lotes de até 2.000 triângulos e menos de 128 KiB em `models.bin` somando todas as cenas. O recorte pode gerar mais triângulos no desenho. Confira os descartes na prévia. |
+| Orçamento | Até 2.048 vértices por malha, dois lotes de até 2.500 triângulos e menos de 1 MiB de modelos somando todas as cenas. O recorte pode gerar mais triângulos no desenho. Confira os descartes na prévia. |
 | Coordenadas | Em metros, cada vértice transformado deve caber em [−16, 16) em relação ao pivô. Posição horizontal do pivô em [−128, 128). |
 
 ## English quick start
 
 Open [project.godot](project.godot) in Godot 4.8 on Linux after the [desktop setup](../../README.md#render-your-first-scene). Install DejaVu Sans Bold for HUD text. Open `patio.tscn` and press F6 to move with the arrow keys. Under **Project → Tools**, choose **C3D - Prévia no PC** to render a frame or **C3D - Compilar para CelerOS** to build `build/godot/Patio/`. Set `CELEROS_ROOT` if the CelerOS checkout is outside `../CelerOS`. Building requires the ESP-IDF RISC-V compiler. Use the [experimental CLRN profile](../../README.md#build-for-celeros) only on a trusted bench device.
 
-Open [Docas](docas.tscn) for a GridMap with rotated collision boxes, colored MultiMesh instances, a spotlight, a WorldEnvironment, a five-bone animated gull and two particle emitters. Fixed views with a character and no HUD can reuse static color and depth for 600 KiB of extra PSRAM. The 24-slot limit applies after static batching. To use another project, copy `addons/c3d`, set `C3D_ROOT` to your C3D checkout and enable the plugin. The exporter supports textured meshes, vertex colors, emission, skeletons with up to 24 bones and one dominant weight per vertex, one autoplay clip per player and a numeric GDScript subset. Drive the ball to the yellow marker. The Area3D in [Pátio](patio.tscn) triggers [destino.gd](destino.gd) to spawn a [ring](onda.tscn) and signal the [rotor](giro.gd) to speed up. A one-shot Timer ends both effects after 1.5 seconds. The compiler supports Vector2 and Vector3, direct editor signal connections and single-mesh PackedScene instances. Each dynamic field reserves one of the 24 object slots. Install pyserial and use **C3D - Compilar, instalar e executar** with a USB port or paired IP to replace the app on microSD and launch it. Drag to move and tap to exit.
+Open [Docas](docas.tscn) for a GridMap with rotated collision boxes, colored MultiMesh instances, a spotlight, a WorldEnvironment, a five-bone animated gull and two particle emitters. Fixed views with a character and no HUD can reuse static color and depth for 600 KiB of extra PSRAM. The 24-slot limit applies after static batching. To use another project, copy `addons/c3d`, enable the plugin and select the C3D checkout in the [export dialog](../../docs/godot-projects.md) or set `C3D_ROOT`. The exporter supports textured meshes, vertex colors, emission, skeletons with up to 24 bones and one dominant weight per vertex, one autoplay clip per player and a numeric GDScript subset. Drive the ball to the yellow marker. The Area3D in [Pátio](patio.tscn) triggers [destino.gd](destino.gd) to spawn a [ring](onda.tscn) and signal the [rotor](giro.gd) to speed up. A one-shot Timer ends both effects after 1.5 seconds. The compiler supports Vector2 and Vector3, direct editor signal connections and single-mesh PackedScene instances. Each dynamic field reserves one of the 24 object slots. Install pyserial and use **C3D - Compilar, instalar e executar** with a USB port or paired IP to replace the app on microSD and launch it. Drag to move and tap to exit.
 
-Stay on the target for three seconds to enter [Cais](cais.tscn). Cross the green line to return. Both scenes share a single native module and model pack. The demo includes a second character on patrol, a camera parented to the player, a Control and Label HUD and short PCM sound effects. Use literal paths in `get_tree().change_scene_to_file("res://cais.tscn")`. Up to eight scenes share the 128 KiB model budget. WAV playback on the S31 is blocking, so keep effects under 250 ms and disable compression on import.
+Stay on the target for three seconds to enter [Cais](cais.tscn). Cross the green line to return. Both scenes share a single native module and model pack. The demo includes a second character on patrol, a camera parented to the player, a Control and Label HUD and short PCM sound effects. Use literal paths in `get_tree().change_scene_to_file("res://cais.tscn")`. Up to eight scenes share a model pack smaller than 1 MiB. WAV playback on the S31 is blocking, so keep effects under 250 ms and disable compression on import.
 
 ## Salas com câmeras fixas
 
