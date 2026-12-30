@@ -2,6 +2,12 @@
 static inline int32_t fixed(float v, float one) { return toInt(v * one); }
 
 #ifdef C3D_MIPMAPS
+static inline const Texture* nextMip(const Texture* image) {
+    const unsigned bytes = unsigned(image->width)*image->height*2;
+    const auto* pixels = reinterpret_cast<const uint8_t*>(image+1);
+    return reinterpret_cast<const Texture*>(pixels + ((bytes+3) & ~3u));
+}
+
 // Derivadas de (u/z,v/z)/(1/z) no centro do triangulo ja recortado.
 // Escolher uma vez aqui preserva o custo e o layout do rasterizador.
 static const Texture* mipLevel(const Mapping& map, Vec center) {
@@ -12,15 +18,42 @@ static const Texture* mipLevel(const Mapping& map, Vec center) {
     const float dv = upper(size(map.dx.y-v*map.dx.z),size(map.dy.y-v*map.dy.z))*depth;
     for (unsigned left = image->clamp >> 2; left && left <= 9; --left) {
         if (upper(du*image->width,dv*image->height) < 2.0f) break;
-        const unsigned bytes = unsigned(image->width)*image->height*2;
-        const auto* pixels = reinterpret_cast<const uint8_t*>(image+1);
-        image = reinterpret_cast<const Texture*>(pixels + ((bytes+3) & ~3u));
+        image = nextMip(image);
     }
     return image;
 }
 #endif
 
+#ifdef C3D_TRIM_STRIPS
+// Use the same 16.16 edges and pixel-center rounding as draw(). Within a
+// strip each edge is linear unless the short edge changes at y1. Keep
+// strips across that change, and very steep edges that might wrap around
+// the signed coordinate range and return to the same side of the viewport.
+static bool outsideStrip(const Tri& t, int width, int first, int last) {
+    if (first < t.y1 && last >= t.y1) return false;
+    const int side = first < t.y1 ? 1 : 2;
+    auto edge = [&](int k, int origin) {
+        return uint32_t(t.edge[k]) + 65535u + uint32_t(t.slope[k]) * uint32_t(first - origin);
+    };
+    auto region = [&](int32_t a, int32_t b) {
+        if (a < 65536 && b < 65536) return -1;
+        return int(a >= width * 65536 && b >= width * 65536);
+    };
+    const uint32_t a = edge(0, t.y0), b = edge(side, side == 1 ? t.y0 : t.y1);
+    const int where = region(int32_t(a), int32_t(b));
+    if (!where) return false;
+    constexpr int bound = 0x3fffffff / (kStrip - 1);
+    if (t.slope[0] < -bound || t.slope[0] > bound ||
+        t.slope[side] < -bound || t.slope[side] > bound) return false;
+    const uint32_t n = last - first;
+    return region(int32_t(a + n*t.slope[0]), int32_t(b + n*t.slope[side])) == where;
+}
+#endif
+
 /** c = cor de cada vertice, de 0.4 a 247. Coordenadas dentro da faixa de guarda. */
+#ifdef C3D_FAST_GEOMETRY
+__attribute__((optimize("Os")))
+#endif
 static void addTri(const State& s, Batch& o, const Projected* const v[3], const float (*c)[3], uint32_t kind,
                    [[maybe_unused]] const TexCoords* tex = nullptr) {
     int k0 = 0, k1 = 1, k2 = 2;
@@ -33,7 +66,7 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
 #ifdef C3D_WATER_RANGE
     if (kind >= ShaderKind) top = max(top, s.waterTop[kind-ShaderKind]);
 #endif
-    const int bottom = min(y2, s.h);
+    int bottom = min(y2, s.h);
     if (top >= bottom) return;
     const int x0 = max(ceilInt(lower(a.x, lower(b.x, d.x)) - 0.5f), 0), x1 = min(ceilInt(upper(a.x, upper(b.x, d.x)) - 0.5f), s.w);
     if (x0 >= x1) return;
@@ -41,11 +74,7 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
     const float area = ux * vy - uy * vx;
     if (size(area) < 1e-3f) return;
     if (o.count >= kTris / 2) { ++o.dropped; return; }
-    const int i0 = top / kStrip, i1 = (bottom - 1) / kStrip;
-    if (o.refs + uint32_t(i1 - i0 + 1) > kRefs / 2) { ++o.dropped; return; }
-    o.refs += uint32_t(i1 - i0 + 1);
-    o.rows[o.count] = uint32_t(top << 16 | bottom);
-    Tri& t = o.tri[o.count++];
+    Tri& t = o.tri[o.count];
     const int y1 = ceilInt(b.y - 0.5f);
     t.y0 = int16_t(y0); t.y1 = int16_t(y1); t.y2 = int16_t(y2);
     t.kind = kind;
@@ -56,6 +85,24 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
     t.edge[1] = fixed(a.x + (first - a.y) * s1 - 0.5f, 65536.0f);
     t.edge[2] = fixed(b.x + (second - b.y) * s2 - 0.5f, 65536.0f);
     t.slope[0] = fixed(s0, 65536.0f); t.slope[1] = fixed(s1, 65536.0f); t.slope[2] = fixed(s2, 65536.0f);
+    int i0 = top / kStrip, i1 = (bottom - 1) / kStrip;
+#ifdef C3D_TRIM_STRIPS
+    // Shorten only the bin list. Keep the original plane and edge origins
+    // so retained strips evaluate exactly the same depths, UVs and colors.
+    if (i1 - i0 > 1 && (x0 == 0 || x1 == s.w)) {
+        while (i0 < i1 && outsideStrip(t, s.w, top, (i0 + 1)*kStrip - 1)) {
+            ++i0;
+            top = i0*kStrip;
+        }
+        while (i0 < i1 && outsideStrip(t, s.w, i1*kStrip, bottom - 1)) {
+            bottom = i1*kStrip;
+            --i1;
+        }
+    }
+#endif
+    if (o.refs + uint32_t(i1 - i0 + 1) > kRefs / 2) { ++o.dropped; return; }
+    o.refs += uint32_t(i1 - i0 + 1);
+    o.rows[o.count++] = uint32_t(top << 16 | bottom);
     const int ref = floorInt(a.x);
     t.x = int16_t(ref);
     const float inv = 1.0f / area, ox = float(ref) + 0.5f - a.x, oy = first - a.y;
@@ -70,6 +117,14 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
         t.kind = Mapped + o.mapped;
         Mapping& map = o.mapping[o.mapped++];
         map.image = tex->image;
+#ifdef C3D_CLEARCOAT
+        // Same affine plane as the diffuse lighting. Apply *after*
+        // sampling the base texture so dark albedo can reflect light.
+        const float base = tex->uv[k0][2];
+        const float left = tex->uv[k1][2] - base, right = tex->uv[k2][2] - base;
+        const float hx = (left*vy - right*uy)*inv, hy = (right*ux - left*vx)*inv;
+        map.coat = {base + ox*hx + oy*hy, hx, hy};
+#endif
         map.dx = (p*vy - q*uy)*inv;
         map.dy = (q*ux - p*vx)*inv;
         map.at = origin + map.dx*ox + map.dy*oy;
@@ -82,6 +137,20 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
     } else if (tex) {
         // Sem espaco para UV, preservar a face e devolver a nevoa ao vertice.
         ++o.fallback;
+#ifdef C3D_GRID_FIRST
+        // Distant GridMap triangles can exhaust the perspective mapping
+        // pool. Keep their material using one sample of the coarsest mip.
+        const Texture* image = tex->image;
+        for (unsigned n = image->clamp >> 2; n && n <= 9; --n) image = nextMip(image);
+        const auto* data = reinterpret_cast<const uint16_t*>(image+1);
+        const unsigned rgb = data[(image->height / 2)*image->width + image->width / 2];
+        for (int i = 0; i < 3; ++i) {
+            plain[i][0] = c[i][0] * float(rgb >> 11) * (1.0f/31);
+            plain[i][1] = c[i][1] * float((rgb >> 5) & 63) * (1.0f/63);
+            plain[i][2] = c[i][2] * float(rgb & 31) * (1.0f/31);
+        }
+        c = plain;
+#endif
         if (s.fogFar > 0) {
             for (int i = 0; i < 3; ++i) {
                 const float fog = min(1.0f,v[i]->deep/s.fogFar);
@@ -93,7 +162,22 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
     }
 #endif
     const float value[4][3] = {{a.z, b.z, d.z}, {c[k0][0], c[k1][0], c[k2][0]}, {c[k0][1], c[k1][1], c[k2][1]}, {c[k0][2], c[k1][2], c[k2][2]}};
-    for (int i = 0; i < (kind == Shade ? 1 : 4); ++i) {
+#ifdef C3D_FLAT_MATERIALS
+    for (int i = 1; i < 4; ++i) t.at[i] = fixed(c[0][i-1],65536.0f);
+    constexpr int fields = 1;
+#else
+#ifdef C3D_SWAY
+    if (kind == Uniform) {
+        for (int i = 1; i < 4; ++i) t.at[i] = fixed(c[0][i-1],65536.0f);
+        // Cor constante. Guardar o RGB565 no lugar do gradiente vermelho.
+        t.dx[1] = pack565((t.at[1]+262144)>>16,(t.at[2]+131072)>>16,(t.at[3]+262144)>>16);
+    }
+    const int fields = kind == Shade || kind == Uniform ? 1 : 4;
+#else
+    const int fields = kind == Shade ? 1 : 4;
+#endif
+#endif
+    for (int i = 0; i < fields; ++i) {
         const float p = value[i][1] - value[i][0], q = value[i][2] - value[i][0], one = i ? 65536.0f : 16384.0f;
         float gx = (p * vy - q * uy) * inv, gy = (q * ux - p * vx) * inv, at = value[i][0] + ox * gx + oy * gy;
         // Lasca de perfil: o gradiente explode em menos de um pixel.
@@ -103,6 +187,9 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
     }
     const int tile = tileWidth(s);
     const uint64_t mask = (~0ull >> (63 - ((x1 - 1) / tile))) & (~0ull << (x0 / tile));
+#ifdef C3D_FOOTPRINTS
+    o.bounds[o.current].include(mask,i0,i1+1);
+#endif
     for (int i = i0; i <= i1; ++i) { o.dirty[i] |= mask; ++o.first[i]; }
 }
 
@@ -150,7 +237,7 @@ static void clipTri(const State& s, Batch& o, const Projected* const v[3], const
     struct Corner {
         Vec p; float c[3];
 #ifdef C3D_TEXTURE_TRIS
-        float uv[2];
+        float uv[kAttributes];
 #endif
     } ring[2][10];
     int n = 3, now = 0;
@@ -158,7 +245,7 @@ static void clipTri(const State& s, Batch& o, const Projected* const v[3], const
         ring[0][i].p = unproject(s, *v[i]);
         for (int j = 0; j < 3; ++j) ring[0][i].c[j] = c[i][j];
 #ifdef C3D_TEXTURE_TRIS
-        for (int j = 0; j < 2; ++j) ring[0][i].uv[j] = tex ? tex->uv[i][j] : 0;
+        for (int j = 0; j < kAttributes; ++j) ring[0][i].uv[j] = tex ? tex->uv[i][j] : 0;
 #endif
     }
     const float wide = kGuard * 0.99f / s.zoom;
@@ -180,7 +267,7 @@ static void clipTri(const State& s, Batch& o, const Projected* const v[3], const
                 q.p = a.p + (b.p - a.p) * k;
                 for (int j = 0; j < 3; ++j) q.c[j] = a.c[j] + (b.c[j] - a.c[j]) * k;
 #ifdef C3D_TEXTURE_TRIS
-                for (int j = 0; j < 2; ++j) q.uv[j] = a.uv[j] + (b.uv[j] - a.uv[j])*k;
+                for (int j = 0; j < kAttributes; ++j) q.uv[j] = a.uv[j] + (b.uv[j] - a.uv[j])*k;
 #endif
             }
         }
@@ -205,7 +292,7 @@ static void clipTri(const State& s, Batch& o, const Projected* const v[3], const
         if (tex) {
             TexCoords clipped;
             clipped.image = tex->image;
-            for (int a = 0; a < 3; ++a) for (int j = 0; j < 2; ++j)
+            for (int a = 0; a < 3; ++a) for (int j = 0; j < kAttributes; ++j)
                 clipped.uv[a][j] = ring[now][from[a]].uv[j];
             addTri(s, o, q, tone, kind, &clipped);
             continue;

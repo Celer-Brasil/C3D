@@ -22,15 +22,89 @@ static inline void pack16(const uint32_t* src, uint16_t* dst, int blocks) {
         : "+&r"(in), "+&r"(out), "+&r"(blocks) : : "memory");
 }
 
-static bool vectorReady(const CelerScreen& screen, const Work& work) {
+#ifdef C3D_PIXEL_SCALE
+// Oito pixels com profundidade viram duas linhas de dezesseis RGB565.
+// A carga duplicada deixa ambas as metades prontas para o zip final.
+static inline void expandEight(const uint32_t* src, uint16_t* dst, int stride, int blocks) {
+    register const uint32_t* in asm("a1") = src;
+    register uint16_t* first asm("a0") = dst;
+    register uint16_t* second asm("a2") = dst+stride;
+    asm volatile(
+        "1: esp.vld.128.ip q0, %0, 0\n"
+        "esp.vld.128.ip q2, %0, 16\n"
+        "esp.vld.128.ip q1, %0, 0\n"
+        "esp.vld.128.ip q3, %0, 16\n"
+        "esp.vunzip.16 q0, q1\n"
+        "esp.vunzip.16 q2, q3\n"
+        "esp.vunzip.8 q0, q2\n"
+        "esp.vzip.8 q2, q0\n"
+        "esp.vzip.16 q2, q0\n"
+        "esp.vst.128.ip q2, %1, 16\n"
+        "esp.vst.128.ip q0, %1, 16\n"
+        "esp.vst.128.ip q2, %2, 16\n"
+        "esp.vst.128.ip q0, %2, 16\n"
+        "addi %3, %3, -1\n"
+        "bnez %3, 1b\n"
+        : "+&r"(in), "+&r"(first), "+&r"(second), "+&r"(blocks) : : "memory");
+}
+#endif
+
+#ifdef C3D_STATIC_LAYER
+// Copia cor e profundidade juntas. Apenas blocos inteiros de 16 pixels,
+// com ambas as pontas alinhadas. A camada fica na PSRAM do modulo.
+static inline void restore16(const uint32_t* src, uint32_t* dst, int blocks) {
+    register const uint32_t* in asm("a1") = src;
+    register uint32_t* out asm("a0") = dst;
+    asm volatile(
+        "1: esp.vld.128.ip q0, %0, 16\n"
+        "esp.vld.128.ip q1, %0, 16\n"
+        "esp.vld.128.ip q2, %0, 16\n"
+        "esp.vld.128.ip q3, %0, 16\n"
+        "esp.vst.128.ip q0, %1, 16\n"
+        "esp.vst.128.ip q1, %1, 16\n"
+        "esp.vst.128.ip q2, %1, 16\n"
+        "esp.vst.128.ip q3, %1, 16\n"
+        "addi %2, %2, -1\n"
+        "bnez %2, 1b\n"
+        : "+&r"(in), "+&r"(out), "+&r"(blocks) : : "memory");
+}
+#endif
+
+static bool vectorReady(const CelerScreen& screen, Work& work, int scale) {
+    if (scale!=1 && scale!=2) return false;
     unsigned hart;
     asm volatile("csrr %0, mhartid" : "=r"(hart));
-    if (hart != 1 || ((uintptr_t(&work) | uintptr_t(screen.px) | (screen.stride*2)) & 15)) return false;
-    alignas(16) uint32_t sample[16];
-    alignas(16) uint16_t result[16];
+    // A pilha de clrn-video pode cair na LP RAM da S31. XespV nao
+    // acessa essa regiao. Usar as faixas privadas antes de inicializa-las
+    // e testar o endereco dos pixels, que podem vir depois de outros campos.
+    auto* sample=work.px[0];
+    using Pixel=uint16_t __attribute__((may_alias));
+    auto* result=reinterpret_cast<Pixel*>(work.px[1]);
+    static_assert(sizeof(work.px[1]) >= 64*sizeof(Pixel));
+    auto lowPower=[](uintptr_t p) { return p>=0x2e000000u && p<0x2e008000u; };
+    if (hart != 1 || lowPower(uintptr_t(sample)) || lowPower(uintptr_t(screen.px)) ||
+        ((uintptr_t(sample) | uintptr_t(screen.px) | (screen.stride*2)) & 15)) return false;
+    // Somente o hart 1 chega aqui. A elegibilidade da memoria continua
+    // sendo conferida em cada chamada. O teste de instrucoes vale por modulo.
+    static unsigned checked;
+    if (checked & unsigned(scale)) return true;
     for (unsigned i = 0; i < 16; ++i) sample[i] = 0xff008030u + 0x102u*i;
+#ifdef C3D_STATIC_LAYER
+    restore16(sample,work.px[1],1);
+    for (unsigned i=0;i<16;++i) if (work.px[1][i]!=sample[i]) return false;
+#endif
+#ifdef C3D_PIXEL_SCALE
+    if (scale==2) {
+        expandEight(sample,result,32,2);
+        for (unsigned i=0;i<64;++i)
+            if (result[i]!=swap(uint16_t(sample[(i%32)/2]))) return false;
+        checked |= unsigned(scale);
+        return true;
+    }
+#endif
     pack16(sample,result,1);
     for (unsigned i = 0; i < 16; ++i) if (result[i] != swap(uint16_t(sample[i]))) return false;
+    checked |= unsigned(scale);
     return true;
 }
 #endif

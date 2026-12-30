@@ -25,18 +25,39 @@ static void sample(const Pack* pack, const Mesh& m, int clip, float time, int mo
         p.turn[i][j] = int16_t(*a + int(float(int16_t(*b - *a)) * k));
 }
 
+#ifdef C3D_GAME_RIG
+static Mat liveBones[C3D_GAME_RIG][kBones];
+#endif
 static void pose(State& s, int index) {
     Object& o = s.object[index];
     const Mesh& m = s.pack->mesh[o.mesh];
     const auto* base = reinterpret_cast<const uint8_t*>(s.pack);
     const auto* bone = reinterpret_cast<const Bone*>(base + m.boneAt);
     Mat world = euler(o.roll, o.pitch, o.yaw, o.pos);
+#ifdef C3D_OCEAN
+    // No Godot, proa = -Z e bombordo = -X. Na C3D sao +X e +Y.
+    // Preservar o centro logico do personagem e da camera de seguimento.
+    if (s.ocean.active && s.ocean.support[index]) {
+        const auto& motion = s.ocean.hull[s.ocean.support[index]-1].pose;
+        world = euler(toInt(-motion.z*10430.37835f), toInt(-motion.y*10430.37835f),
+                      o.yaw, o.pos + Vec{0,0,motion.x});
+    }
+#endif
     o.worldScale = o.scale;
     if (o.parent >= 0 && o.parent < index && s.object[o.parent].mesh >= 0) {
         world = s.joint[o.parent][o.bone] * world;
         o.worldScale *= s.object[o.parent].worldScale;
     }
     world.x = world.x * o.scale; world.y = world.y * o.scale; world.z = world.z * o.scale;
+#ifdef C3D_GAME_RIG
+    for (int r = 0; r < C3D_GAME_RIG; ++r) if (::rigSlots[r] == index) {
+        for (uint32_t i = 0; i < m.bones; ++i) {
+            const int parent = bone[i].parent;
+            s.joint[index][i] = (parent < 0 ? world : s.joint[index][parent]) * liveBones[r][i];
+        }
+        return;
+    }
+#endif
     Pose p;
     const bool moves = o.clip >= 0 && uint32_t(o.clip) < m.clips;
     if (moves) {
@@ -59,6 +80,9 @@ static void pose(State& s, int index) {
 }
 
 static void animate(State& s, float dt) {
+#ifdef C3D_OCEAN
+    if (s.ocean.active && dt > 0) advanceOcean(s,dt);
+#endif
     for (Object& o : s.object) {
         if (o.mesh < 0) continue;
         o.time += dt * o.speed;

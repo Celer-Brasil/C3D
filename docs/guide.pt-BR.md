@@ -71,6 +71,18 @@ A malha alternativa precisa ter menos faces e manter nomes e índices dos ossos 
 
 O limite `C3D_MAX_VERTICES` vale por malha e tem padrão de 2048. O Orbit reserva 256 vértices por malha e usa `C3D_MAX_TRIANGLES=2048`. O módulo recusa pacotes que excedam o limite de vértices ao abrir.
 
+## Halos em câmera fixa
+
+Defina `C3D_HALOS` ao compilar o núcleo para um fundo com profundidade.
+`ator.halo(0x603711, 17, 1.4)` coloca um brilho âmbar a 1,4 m acima da
+raiz do ator, com raio de 17 pixels internos. A cor RGB soma luz à imagem.
+O raio aceita inteiros de 0 a 96 e a altura opcional vai de -32 a 32 m.
+Use `ator.halo(0, 0)` para apagar. A composição respeita a máscara de
+visibilidade, o corte da câmera e os obstáculos à frente da fonte.
+A tolerância de 32 cm permite que a própria superfície do emissor fique
+iluminada. O efeito usa o mapa de blocos dos dois buffers para limpar o
+rastro ao mudar de posição ou remover o objeto.
+
 ## Shaders nativos
 
 Defina `C3D_SHADERS` antes de incluir `engine.cpp` ou `host.h`. O CelerOS executa os dois estágios na CPU. O JavaScript escolhe o programa e envia parâmetros. O módulo nativo contém o código C++ compilado. O [Orbit](../examples/orbit/core.cpp) também ativa `C3D_SKY_HORIZON` para que o degradê termine no horizonte da câmera livre.

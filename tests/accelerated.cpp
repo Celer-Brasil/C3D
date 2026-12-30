@@ -92,6 +92,13 @@ int main() {
     CHECK(t.last.op == CELER_VIDEO_SCALE2 && t.last.srcOffset == C3D_SCALE_OFFSET);
     ext.scratchSize = C3D_SCALE_OFFSET + 96*60*2 - 1;
     CHECK((frame() & 80) == 16 && s.w == 160 && ext.base.rowCount == 120);
+    // A VID1 provider may only offer word alignment. Use the local strips.
+    const auto aligned = h.buffer[0];
+    ext.work = [](void* ctx, uint32_t) -> void* {
+        return static_cast<unsigned char*>(ctx) + 4;
+    };
+    CHECK((frame() & 81) == 1 && h.buffer[0] == aligned);
+    ext.work = reserve;
     ext.base.size = sizeof(CelerVideo);
     CHECK((frame() & 80) == 0 && s.w == 160);
     // Replay subrectangles as nearest-neighbour copies to check coverage.

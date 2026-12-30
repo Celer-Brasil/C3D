@@ -1,19 +1,65 @@
 // Uma unica equacao de luz para o caminho dinamico e o cache estatico.
+#ifdef C3D_SCENE_LIGHTS
+#include "scene_lights.inc"
+#endif
+static inline float displayChannel(float value, bool textured) {
+#ifdef C3D_TONE_CURVE
+    if (!textured) {
+        static constexpr uint8_t curve[] = C3D_TONE_CURVE;
+        value = curve[clamp(toInt(value + .5f), 0, 1023)];
+    }
+#else
+    (void)textured;
+#endif
+    return lower(upper(value, .4f), 247.f);
+}
+#ifdef C3D_GLOSS
+static void shadeGloss(const State& s, const Mat& joint, const Vertex& q,
+                       const Lit& entry, Gloss finish, Shading& shade) {
+    Vec view = s.eye - place(joint, Vec{float(q.x),float(q.y),float(q.z)} * (1.0f/2048));
+    Vec n = turn(joint, Vec{float(q.nx),float(q.ny),float(q.nz)} * (1.0f/127));
+    Vec l = Vec{float(entry.lx),float(entry.ly),float(entry.lz)} * (1.0f/127);
+    float power = entry.specular * highlightGGX(finish, n, l, unit(view));
+    Vec rgb = sceneLights[entry.lamp].energy * power;
+    shade.r = displayChannel(root(entry.rgb[0] + rgb.x), false);
+    shade.g = displayChannel(root(entry.rgb[1] + rgb.y), false);
+    shade.b = displayChannel(root(entry.rgb[2] + rgb.z), false);
+}
+#endif
 struct Lighting {
+#ifdef C3D_SCENE_LIGHTS
+    struct Local { const Mat* joint; };
+#ifdef C3D_CLEARCOAT
+    Coating coat;
+#endif
+#else
     struct Local { Vec up, lamp[kLights]; const Mat* joint; };
     const Light* lamp[kLights];
     int lamps = 0;
-    float unitSize, fade, tint[3], haze[3];
+    float unitSize;
+#endif
+    float fade, tint[3], haze[3];
 
     void init(const State& s, const Object& o) {
-        unitSize = o.worldScale * (1.0f/2048.0f);
+#ifdef C3D_CLEARCOAT
+        coat = coatings[&o - s.object];
+#endif
         fade = float(s.fade) * (255.0f/256.0f);
+#ifdef C3D_EXPOSURE
+        fade *= C3D_EXPOSURE;
+#endif
+#ifndef C3D_SCENE_LIGHTS
+        unitSize = o.worldScale * (1.0f/2048.0f);
         for (const Light& l : s.light) if (l.r + l.g + l.b > 0) lamp[lamps++] = &l;
+#endif
         for (int i = 0; i < 3; ++i) tint[i] = s.gamma[o.tint >> (16-8*i) & 255] * fade;
         haze[0] = root(s.fog.x)*fade; haze[1] = root(s.fog.y)*fade; haze[2] = root(s.fog.z)*fade;
     }
     void prepare(Local& at, const Mat& j, const Object& o) const {
         at.joint = &j;
+#ifdef C3D_SCENE_LIGHTS
+        (void)o;
+#else
         const float k = 1.0f / (o.worldScale * o.worldScale) * 2048.0f;
         for (int l = 0; l < lamps; ++l) {
             const bool sun = lamp[l]->kind == DirectionalLight;
@@ -22,8 +68,20 @@ struct Lighting {
                          (sun ? -1.0f / (127.0f * o.worldScale) : k);
         }
         at.up = Vec{j.x.z, j.y.z, j.z.z} * (0.25f / (127.0f * o.worldScale));
+#endif
     }
     void shine(const State& s, const Local& at, const Vertex& q, float depth, Shading& p) const {
+#ifdef C3D_SCENE_LIGHTS
+        Vec point = place(*at.joint, Vec{float(q.x),float(q.y),float(q.z)} * (1.0f/2048));
+        Vec normal = turn(*at.joint, Vec{float(q.nx),float(q.ny),float(q.nz)} * (1.0f/127));
+#ifdef C3D_CLEARCOAT
+        const Vec light = sceneIrradiance(s, point, normal, s.eye, coat, p.coat);
+        p.coat = lower(240.0f, p.coat * fade * 2.0f);
+#else
+        const Vec light = sceneIrradiance(s, point, normal);
+#endif
+        const float red = light.x, green = light.y, blue = light.z;
+#else
         const float area = unitSize * unitSize;
         const Vec w = {float(q.x), float(q.y), float(q.z)}, n = {float(q.nx), float(q.ny), float(q.nz)};
         const float sky = 0.75f + dot(n, at.up);
@@ -55,12 +113,13 @@ struct Lighting {
             }
             red += l.r * power; green += l.g * power; blue += l.b * power;
         }
+#endif
         // Raiz como gama 2, uma vez por vertice: raiz(cor*luz) = raiz(cor)*raiz(luz).
         p.r = root(red) * fade; p.g = root(green) * fade; p.b = root(blue) * fade;
         p.fog = s.fogFar > 0 ? clamp(depth / s.fogFar, 0.0f, 1.0f) : 0;
     }
     void color(const State& s, const Face& face, const uint8_t* rgb, const Shading& p, float* out,
-               bool fogAfterTexture = false) const {
+               bool fogAfterTexture = false, bool keepLinear = false) const {
         const uint8_t material[] = {face.r, face.g, face.b8};
 #ifdef C3D_VERTEX_RGB
         const uint8_t* albedo = (face.flags & FaceVertexRGB) ? rgb : material;
@@ -74,12 +133,12 @@ struct Lighting {
         for (int k = 0; k < 3; ++k) {
             float t = s.gamma[albedo[k]] * diffuse[k] + tint[k];
             if (!fogAfterTexture && p.fog > 0) t += (haze[k] - t) * p.fog;
-            out[k] = lower(upper(t, 0.4f), 247.0f);
+            out[k] = keepLinear ? t*t : displayChannel(t, face.flags >> 3);
         }
     }
 };
 
-/** Reserva 12 bytes por vertice no bloco do chamador. O bloco deve ficar
+/** Reserva sizeof(Lit) bytes por vertice no bloco do chamador. O bloco deve ficar
  *  vivo ate a invalidacao. Zero = usar a iluminacao dinamica. */
 template<bool Mixed = false>
 static inline size_t cacheLighting(State& s, unsigned index, void* dst, size_t bytes) {
@@ -130,9 +189,19 @@ static inline size_t cacheLighting(State& s, unsigned index, void* dst, size_t b
             if (face < 0) continue;
             material += face;
         }
+        bool glossy = false;
+#ifdef C3D_GLOSS
+        out[i].specular = 0;
+        if (index < sizeof(finishes)/sizeof(Gloss) && finishes[index].f0 > 0 &&
+            !(material->flags & FaceGlow) && !(material->flags >> 3)) {
+            cacheGloss(s, *local.joint, v[i], out[i]);
+            out[i].specular *= light.fade * light.fade;
+            glossy = out[i].specular > 0;
+        }
+#endif
         Shading p{};
         if (!(material->flags & FaceGlow)) light.shine(s,local,v[i],0,p);
-        light.color(s,*material,(material->flags & FaceVertexRGB) ? rgb + 3*i : rgb,p,out[i].rgb);
+        light.color(s,*material,(material->flags & FaceVertexRGB) ? rgb + 3*i : rgb,p,out[i].rgb,false,glossy);
     }
     o.baked = out;
     return m.verts * sizeof(Lit);

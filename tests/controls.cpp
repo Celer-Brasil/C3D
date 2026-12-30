@@ -50,5 +50,15 @@ int main(int argc, char** argv) {
     CHECK(h.set(SetClip,100 << 8) && o.oldMode == PingPong && o.mode == AsPacked);
     CHECK(h.set(SetSpeed,500) && h.draw(50) && core_get(h.memory.data(),9,0) == 25);
     CHECK(!h.set(SetClip,1) && o.clip == 0);
+    // A camera pode mudar de tamanho sem trocar as cores do ceu.
+    CHECK(h.set(SetSkyTop,0xff0000) && h.set(SetSkyBottom,0x0000ff));
+    CHECK(h.draw(0) && s.valid==1 && s.sky[0]==0xf800);
+    const auto last = s.sky[119];
+    CHECK(h.draw(0) && s.valid==2 && s.sky[119]==last);
+    h.h = 80;
+    CHECK(h.draw(0) && s.valid==1 && s.sky[79]!=s.sky[60]);
+    CHECK(h.set(SetFade,0) && h.draw(0) && s.valid==1 && s.sky[0]==0);
+    CHECK(h.set(SetFade,256) && h.draw(0) && s.sky[0]==0xf800);
+    CHECK(h.set(SetSkyTop,0x00ff00) && h.draw(0) && s.sky[0]==0x07e0);
     return 0;
 }

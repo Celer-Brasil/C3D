@@ -25,7 +25,9 @@ static inline int ceilInt(float v) { int i = toInt(v); return i + (v > float(i))
 #endif
 static inline float size(float v) { return __builtin_fabsf(v); }
 static inline uint32_t cycles() {
-#ifdef __riscv
+#ifdef C3D_PROFILE_NS
+    return uint32_t(C3D_PROFILE_NS());
+#elif defined(__riscv)
     uint32_t v; asm volatile("rdcycle %0" : "=r"(v)); return v;
 #else
     return 0;
