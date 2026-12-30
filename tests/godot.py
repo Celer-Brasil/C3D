@@ -247,6 +247,43 @@ if(!gd_valido(null,d)) throw Error("valido");
             compile_methods(source.replace("[TYPE_INT,TYPE_FLOAT]", "[TYPE_INT]"), ["valido"], {}, {})
 
     @unittest.skipUnless(shutil.which("node"), "requer Node")
+    def test_fixed_routes_and_cycles(self):
+        addon = ROOT/"platforms/godot/addons/c3d_fixed"
+        gd = "\n".join((addon/name).read_text() for name in ("routes.gd","cycles.gd","canvas.gd"))
+        js = compile_methods(gd, ["shortest_path","cycle_index","cycle_at","caixa","barra"],
+                             {"comandos":"ops"}, {}, scalar=True)
+        subprocess.run(["node","-e",js+"""
+const assert = require("assert");
+const g = {a:["b","d"],b:["a","c"],c:["d","b"],d:["a","c"]};
+assert.deepStrictEqual(gd_shortest_path(null,g,"a","c",[]),["b","c"]);
+assert.deepStrictEqual(gd_shortest_path(null,g,"c","a",[]),["b","a"]);
+assert.deepStrictEqual(gd_shortest_path(null,g,"a","c",["b","c"]),["d","c"]);
+assert.deepStrictEqual(gd_shortest_path(null,g,"a","c",["b","d"]),[]);
+const track = {channels:[2,1,0],ends:[100,300,400],duration:400};
+assert.deepStrictEqual([-1,0,99,100,299,300,400,810].map(t=>gd_cycle_at(null,track,t)),[0,2,2,1,1,0,2,2]);
+assert.strictEqual(gdCount([[1],2,[1]],[1]),2);
+const panel={ops:[]};
+for(const n of [-1,5,12]) gd_barra(panel,1,2,55,10,n,10,3,4);
+assert.deepStrictEqual(panel.ops.map(op=>op[3]),[55,55,27,55,55]);
+"""],check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requer Node")
+    def test_grid_navigation(self):
+        source = (Path(__file__).resolve().parents[1]/"platforms/godot/addons/c3d_fixed/canvas.gd").read_text()
+        js = compile_methods(source, ["cursor_grade"], {}, {}, scalar=True)
+        subprocess.run(["node", "-e", js + """
+const assert = require("assert");
+for (let i=0;i<12;i++) {
+    const x=i%4, row=i-x;
+    assert.strictEqual(gd_cursor_grade(null,i,-1,0,4,12),row+(x+3)%4);
+    assert.strictEqual(gd_cursor_grade(null,i,1,-1,4,12),(row+8)%12+(x+1)%4);
+}
+assert.strictEqual(gdPosmod(7,-3),-2);
+assert.strictEqual(gdPosmod(-6,3),0);
+assert.throws(()=>gdPosmod(1,0));
+"""], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requer Node")
     def test_callable_parameters(self):
         gd = """func escolher(n: int, livre: Callable, r: Dictionary) -> int:
     for i in range(n):

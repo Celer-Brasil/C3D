@@ -7,6 +7,22 @@ var estilos := {}
 var altura_fonte := 22
 
 
+## Circula em cada eixo sem trocar de linha ao atravessar uma borda.
+func cursor_grade(index: int, dx: int, dy: int, columns: int, total: int) -> int:
+	var col := index % columns
+	return posmod(index-col+dy*columns,total) + posmod(col+dx,columns)
+
+
+## Barra horizontal com preenchimento inteiro e valor limitado ao intervalo.
+func barra(x: int, y: int, width: int, height: int, value: int, total: int, back_color: int, ink: int) -> void:
+	if width<=0 or height<=0 or total<=0:
+		return
+	var amount := int(width*clampi(value,0,total)/float(total))
+	caixa(x,y,width,height,0,back_color)
+	if amount>0:
+		caixa(x,y,amount,height,0,ink)
+
+
 func caixa(x: int, y: int, w: int, h: int, raio: int, cor: int) -> void:
 	comandos.append([0,x,y,w,h,raio,cor])
 

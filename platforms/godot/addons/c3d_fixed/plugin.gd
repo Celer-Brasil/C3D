@@ -15,6 +15,7 @@ var thread: Thread
 var encounters: EditorNode3DGizmoPlugin
 var targets: EditorNode3DGizmoPlugin
 var panels: EditorNode3DGizmoPlugin
+var cycles: EditorInspectorPlugin
 var sounds: EditorInspectorPlugin
 var platform: EditorExportPlatformExtension
 
@@ -32,6 +33,8 @@ func _enter_tree() -> void:
 		add_export_platform(platform)
 	sounds = preload("sfx_inspector.gd").new()
 	add_inspector_plugin(sounds)
+	cycles = preload("cycle_inspector.gd").new()
+	add_inspector_plugin(cycles)
 	encounters = preload("encounter_gizmo.gd").new()
 	encounters.history = get_undo_redo()
 	add_node_3d_gizmo_plugin(encounters)
@@ -68,6 +71,8 @@ func _exit_tree() -> void:
 		remove_export_platform(platform)
 		platform.ocupado = Callable()
 		platform = null
+	remove_inspector_plugin(cycles)
+	cycles = null
 	remove_inspector_plugin(sounds)
 	sounds = null
 	remove_node_3d_gizmo_plugin(encounters)
