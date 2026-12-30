@@ -1,0 +1,20 @@
+[gd_resource type="ArrayMesh" format=4]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ensl7"]
+shading_mode = 0
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+
+[resource]
+_surfaces = [{
+"aabb": AABB(-0.88, 0, -0.6483258, 1.6700001, 0.4956, 1.1591978),
+"attribute_data": PackedByteArray("SGaD/0hmg/9IZoP/ZoWZ/2aFmf9mhZn/bpOj/26To/9uk6P/o7mu/6O5rv+jua7/gZqZ/4Gamf+Bmpn/VHSK/1R0iv9UdIr/SGaD/0hmg/9IZoP/ZoWZ/2aFmf9mhZn/bpOj/26To/9uk6P/o7mu/6O5rv+jua7/gZqZ/4Gamf+Bmpn/VHSK/1R0iv9UdIr/SGaD/0hmg/9IZoP/ZoWZ/2aFmf9mhZn/bpOj/26To/9uk6P/o7mu/6O5rv+jua7/gZqZ/4Gamf+Bmpn/VHSK/1R0iv9UdIr/SGaD/0hmg/9IZoP/ZoWZ/2aFmf9mhZn/bpOj/26To/9uk6P/o7mu/6O5rv+jua7/gZqZ/4Gamf+Bmpn/VHSK/1R0iv9UdIr/"),
+"format": 34359742473,
+"index_count": 72,
+"index_data": PackedByteArray("AAABAAIAAwAEAAUABgAHAAgACQAKAAsADAANAA4ADwAQABEAEgATABQAFQAWABcAGAAZABoAGwAcAB0AHgAfACAAIQAiACMAJAAlACYAJwAoACkAKgArACwALQAuAC8AMAAxADIAMwA0ADUANgA3ADgAOQA6ADsAPAA9AD4APwBAAEEAQgBDAEQARQBGAEcA"),
+"material": SubResource("StandardMaterial3D_ensl7"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 72,
+"vertex_data": PackedByteArray("CtcjvgAAAABnYz6+CtejPQAAAAC4HgU+zczMvjtwzj64HgU+CtejPQAAAAC4HgU+CtcjvgAAAABsUOQ+zczMvjtwzj64HgU+CtcjvgAAAABsUOQ+CtcjvwAAAABsUOQ+zczMvjtwzj64HgU+CtcjvwAAAABsUOQ+rkdhvwAAAAC4HgU+zczMvjtwzj64HgU+rkdhvwAAAAC4HgU+CtcjvwAAAABnYz6+zczMvjtwzj64HgU+CtcjvwAAAABnYz6+CtcjvgAAAABnYz6+zczMvjtwzj64HgU+UrgePwAAAAA8EMC9cT1KPwAAAAC4HgU+ZmbmPio6kj64HgU+cT1KPwAAAAC4HgU+UrgePwAAAADHIrU+ZmbmPio6kj64HgU+UrgePwAAAADHIrU+KVyPPgAAAADHIrU+ZmbmPio6kj64HgU+KVyPPgAAAADHIrU+rkfhPQAAAAC4HgU+ZmbmPio6kj64HgU+rkfhPQAAAAC4HgU+KVyPPgAAAAA8EMC9ZmbmPio6kj64HgU+KVyPPgAAAAA8EMC9UrgePwAAAAA8EMC9ZmbmPio6kj64HgU+pHD9PgAAAACu+CW/cT1KPwAAAAC4HoW+zcxMPki//T64HoW+cT1KPwAAAAC4HoW+pHD9PgAAAADWZwM+zcxMPki//T64HoW+pHD9PgAAAADWZwM+XI/CvQAAAADWZwM+zcxMPki//T64HoW+XI/CvQAAAADWZwM+FK7HvgAAAAC4HoW+zcxMPki//T64HoW+FK7HvgAAAAC4HoW+XI/CvQAAAACu+CW/zcxMPki//T64HoW+XI/CvQAAAACu+CW/pHD9PgAAAACu+CW/zcxMPki//T64HoW+zczMvAAAAAAhOgQ+j8L1PQAAAAAK16M+exQuvkdyeT4K16M+j8L1PQAAAAAK16M+zczMvAAAAACCyAI/exQuvkdyeT4K16M+zczMvAAAAACCyAI/rkehvgAAAACCyAI/exQuvkdyeT4K16M+rkehvgAAAACCyAI/H4XrvgAAAAAK16M+exQuvkdyeT4K16M+H4XrvgAAAAAK16M+rkehvgAAAAAhOgQ+exQuvkdyeT4K16M+rkehvgAAAAAhOgQ+zczMvAAAAAAhOgQ+exQuvkdyeT4K16M+")
+}]

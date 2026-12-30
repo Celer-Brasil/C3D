@@ -1,0 +1,423 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://atmosfera.tscn" id="clima"]
+
+[ext_resource type="ArrayMesh" path="res://arte/praia.tres" id="praia"]
+[ext_resource type="ArrayMesh" path="res://arte/jardim.tres" id="jardim"]
+[ext_resource type="ArrayMesh" path="res://arte/marujo.tres" id="marujo"]
+[ext_resource type="ArrayMesh" path="res://arte/oficina.tres" id="oficina"]
+[ext_resource type="ArrayMesh" path="res://arte/farolete.tres" id="farolete"]
+[ext_resource type="ArrayMesh" path="res://arte/cabana.tres" id="cabana"]
+[ext_resource type="ArrayMesh" path="res://arte/jazida.tres" id="jazida"]
+[ext_resource type="ArrayMesh" path="res://arte/lenha.tres" id="lenha"]
+[ext_resource type="ArrayMesh" path="res://arte/seixos.tres" id="seixos"]
+[ext_resource type="ArrayMesh" path="res://arte/bosque.tres" id="bosque"]
+[ext_resource type="ArrayMesh" path="res://arte/pedreira.tres" id="pedreira"]
+[ext_resource type="ArrayMesh" path="res://arte/barco.tres" id="barco"]
+[ext_resource type="ArrayMesh" path="res://arte/machado.tres" id="machado"]
+[ext_resource type="ArrayMesh" path="res://arte/picareta.tres" id="picareta"]
+[ext_resource type="Script" path="res://praia.gd" id="praia_gd"]
+[ext_resource type="Script" path="res://marinho.gd" id="marinho_gd"]
+[ext_resource type="Script" path="res://ferramenta.gd" id="ferramenta_gd"]
+
+[ext_resource type="Script" path="res://brisa.gd" id="brisa_gd"]
+[ext_resource type="Script" path="res://siri.gd" id="siri_gd"]
+[ext_resource type="ArrayMesh" path="res://arte/siri.tres" id="siri"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa0.tres" id="brisa0"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa1.tres" id="brisa1"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa2.tres" id="brisa2"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa3.tres" id="brisa3"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa4.tres" id="brisa4"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa5.tres" id="brisa5"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa6.tres" id="brisa6"]
+[ext_resource type="ArrayMesh" path="res://arte/brisa7.tres" id="brisa7"]
+
+[sub_resource type="SphereShape3D" id="Corpo"]
+radius = 0.31
+
+[sub_resource type="BoxShape3D" id="Lateral"]
+size = Vector3(1, 2, 10)
+
+[sub_resource type="BoxShape3D" id="Orla"]
+size = Vector3(16, 2, 1)
+
+[sub_resource type="BoxShape3D" id="Posto"]
+size = Vector3(1.55, 2, 0.94)
+
+[node name="Praia" type="Node3D"]
+script = ExtResource("praia_gd")
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 15.1, 9.18)
+rotation = Vector3(-1.047198, 0, 0)
+current = true
+fov = 43.0
+
+[node name="Marujo" type="CharacterBody3D" parent="."]
+position = Vector3(0, 0.72, 2.6)
+motion_mode = 1
+script = ExtResource("marinho_gd")
+
+[node name="Forma" type="CollisionShape3D" parent="Marujo"]
+shape = SubResource("Corpo")
+
+[node name="Corpo" type="MeshInstance3D" parent="Marujo"]
+mesh = ExtResource("marujo")
+
+[node name="Margem" type="StaticBody3D" parent="."]
+
+[node name="Norte" type="CollisionShape3D" parent="Margem"]
+position = Vector3(0, 0.6, -4.1)
+shape = SubResource("Orla")
+
+[node name="Sul" type="CollisionShape3D" parent="Margem"]
+position = Vector3(0, 0.6, 4.15)
+shape = SubResource("Orla")
+
+[node name="Oeste" type="CollisionShape3D" parent="Margem"]
+position = Vector3(-6.3, 0.6, 0)
+shape = SubResource("Lateral")
+
+[node name="Leste" type="CollisionShape3D" parent="Margem"]
+position = Vector3(6.3, 0.6, 0)
+shape = SubResource("Lateral")
+
+[node name="Bancada" type="CollisionShape3D" parent="Margem"]
+position = Vector3(0, 0.6, -1.5)
+shape = SubResource("Posto")
+
+[node name="Arvore" type="CollisionShape3D" parent="Margem"]
+position = Vector3(-4, 0.6, -2.45)
+shape = SubResource("Posto")
+
+[node name="Veio" type="CollisionShape3D" parent="Margem"]
+position = Vector3(4, 0.6, -2.45)
+shape = SubResource("Posto")
+
+[node name="Areia" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+mesh = ExtResource("praia")
+
+[node name="Folhas" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+mesh = ExtResource("jardim")
+
+[node name="Oficina" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.41, -1.5)
+mesh = ExtResource("oficina")
+
+[node name="Farol" type="MeshInstance3D" parent="."]
+scale = Vector3(0.76, 0.76, 0.76)
+position = Vector3(-2.7, 0.41, -3.85)
+mesh = ExtResource("farolete")
+
+[node name="Cabana" type="MeshInstance3D" parent="."]
+position = Vector3(-2.7, 0.41, -3.85)
+mesh = ExtResource("cabana")
+
+[node name="Jazida" type="MeshInstance3D" parent="."]
+position = Vector3(-2.7, 0.41, -3.85)
+mesh = ExtResource("jazida")
+
+[node name="Lenha" type="MeshInstance3D" parent="."]
+position = Vector3(-4, 0.41, 1)
+mesh = ExtResource("lenha")
+
+[node name="Seixos" type="MeshInstance3D" parent="."]
+position = Vector3(4, 0.41, 1)
+mesh = ExtResource("seixos")
+
+[node name="Bosque" type="MeshInstance3D" parent="."]
+position = Vector3(-4, 0.41, -2.45)
+mesh = ExtResource("bosque")
+
+[node name="Rocha" type="MeshInstance3D" parent="."]
+position = Vector3(4, 0.41, -2.45)
+mesh = ExtResource("pedreira")
+
+[node name="Ancorado" type="MeshInstance3D" parent="."]
+position = Vector3(1.46, 0.46, 4.13)
+mesh = ExtResource("barco")
+
+[node name="Machado" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+mesh = ExtResource("machado")
+script = ExtResource("ferramenta_gd")
+corte = true
+
+[node name="Picareta" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+mesh = ExtResource("picareta")
+script = ExtResource("ferramenta_gd")
+corte = false
+
+[node name="SiriOeste" type="MeshInstance3D" parent="."]
+position = Vector3(-4.4, 0.41, -0.39)
+mesh = ExtResource("siri")
+script = ExtResource("siri_gd")
+lado = -1.0
+
+[node name="SiriLeste" type="MeshInstance3D" parent="."]
+position = Vector3(4.4, 0.41, -0.39)
+mesh = ExtResource("siri")
+script = ExtResource("siri_gd")
+lado = 1.0
+
+[node name="Brisa0" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa0")
+script = ExtResource("brisa_gd")
+fase = 0.00
+vigor = 0.071
+metadata/c3d_sway = true
+
+[node name="Brisa1" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa1")
+script = ExtResource("brisa_gd")
+fase = 1.45
+vigor = 0.071
+metadata/c3d_sway = true
+
+[node name="Brisa2" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa2")
+script = ExtResource("brisa_gd")
+fase = 2.90
+vigor = 0.071
+metadata/c3d_sway = true
+
+[node name="Brisa3" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa3")
+script = ExtResource("brisa_gd")
+fase = 4.35
+vigor = 0.071
+metadata/c3d_sway = true
+
+[node name="Brisa4" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa4")
+script = ExtResource("brisa_gd")
+fase = 5.80
+vigor = 0.049
+metadata/c3d_sway = true
+
+[node name="Brisa5" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa5")
+script = ExtResource("brisa_gd")
+fase = 7.25
+vigor = 0.049
+metadata/c3d_sway = true
+
+[node name="Brisa6" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa6")
+script = ExtResource("brisa_gd")
+fase = 8.70
+vigor = 0.049
+metadata/c3d_sway = true
+
+[node name="Brisa7" type="MeshInstance3D" parent="."]
+mesh = ExtResource("brisa7")
+script = ExtResource("brisa_gd")
+fase = 10.15
+vigor = 0.049
+metadata/c3d_sway = true
+
+[node name="Atmosfera" parent="." instance=ExtResource("clima")]
+metadata/c3d_lamp = NodePath("../Marujo")
+metadata/c3d_casters = ["../Marujo/Corpo", "../SiriOeste", "../SiriLeste"]
+metadata/c3d_ground = 0.41
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Faixa" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 24.0
+offset_right = 336.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="FaixaBorda" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 24.0
+offset_right = 38.0
+offset_bottom = 80.0
+color = Color(1, 0.38, 0.2, 1)
+
+[node name="Alerta" type="Label" parent="HUD"]
+offset_left = 40.0
+offset_top = 24.0
+offset_right = 186.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 19
+text = "Escudo 3"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Local" type="Label" parent="HUD"]
+offset_left = 186.0
+offset_top = 24.0
+offset_right = 325.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.22, 0.98, 0.84, 1)
+theme_override_font_sizes/font_size = 21
+text = "Farol"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CaixaMadeira" type="ColorRect" parent="HUD"]
+offset_left = 512.0
+offset_top = 24.0
+offset_right = 672.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="TipoMadeira" type="Label" parent="HUD"]
+offset_left = 526.0
+offset_top = 24.0
+offset_right = 617.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Madeira"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Madeira" type="Label" parent="HUD"]
+offset_left = 618.0
+offset_top = 24.0
+offset_right = 669.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 21
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CaixaPedra" type="ColorRect" parent="HUD"]
+offset_left = 672.0
+offset_top = 24.0
+offset_right = 832.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="TipoPedra" type="Label" parent="HUD"]
+offset_left = 686.0
+offset_top = 24.0
+offset_right = 777.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Pedra"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Pedra" type="Label" parent="HUD"]
+offset_left = 778.0
+offset_top = 24.0
+offset_right = 829.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 21
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CaixaFerro" type="ColorRect" parent="HUD"]
+offset_left = 832.0
+offset_top = 24.0
+offset_right = 992.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="TipoFerro" type="Label" parent="HUD"]
+offset_left = 846.0
+offset_top = 24.0
+offset_right = 937.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Ferro"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Ferro" type="Label" parent="HUD"]
+offset_left = 938.0
+offset_top = 24.0
+offset_right = 989.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 21
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FundoAcao" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 512.0
+offset_right = 432.0
+offset_bottom = 568.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Tecla" type="ColorRect" parent="HUD"]
+offset_left = 34.0
+offset_top = 520.0
+offset_right = 135.0
+offset_bottom = 560.0
+color = Color(0.22, 0.98, 0.84, 1)
+
+[node name="Toque" type="Label" parent="HUD"]
+offset_left = 34.0
+offset_top = 520.0
+offset_right = 135.0
+offset_bottom = 560.0
+theme_override_colors/font_color = Color(0.031, 0.137, 0.223, 1)
+theme_override_font_sizes/font_size = 16
+text = "E / Toque"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Acao" type="Label" parent="HUD"]
+offset_left = 186.0
+offset_top = 512.0
+offset_right = 422.0
+offset_bottom = 568.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Embarcar"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Instrucoes" type="ColorRect" parent="HUD"]
+offset_left = 512.0
+offset_top = 496.0
+offset_right = 992.0
+offset_bottom = 584.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Linha" type="ColorRect" parent="HUD"]
+offset_left = 512.0
+offset_top = 496.0
+offset_right = 518.0
+offset_bottom = 584.0
+color = Color(1, 0.38, 0.2, 1)
+
+[node name="Receita" type="Label" parent="HUD"]
+offset_left = 530.0
+offset_top = 504.0
+offset_right = 986.0
+offset_bottom = 543.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 19
+text = "Machado"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Dica" type="Label" parent="HUD"]
+offset_left = 530.0
+offset_top = 541.0
+offset_right = 986.0
+offset_bottom = 572.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "Recolha lenha e seixos"
+horizontal_alignment = 1
+vertical_alignment = 1
+

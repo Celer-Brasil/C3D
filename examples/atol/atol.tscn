@@ -1,0 +1,660 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://atmosfera.tscn" id="clima"]
+
+[ext_resource type="Script" path="res://flutuacao.gd" id="flutua"]
+[ext_resource type="Script" path="res://atol.gd" id="1"]
+[ext_resource type="Script" path="res://leme.gd" id="2"]
+[ext_resource type="Script" path="res://cristal.gd" id="3"]
+[ext_resource type="PackedScene" path="res://ilhas.tscn" id="4"]
+[ext_resource type="ArrayMesh" path="res://arte/barco.tres" id="5"]
+[ext_resource type="ArrayMesh" path="res://arte/cristal.tres" id="6"]
+
+[ext_resource type="Script" path="res://mina.gd" id="7"]
+[ext_resource type="ArrayMesh" path="res://arte/mina.tres" id="8"]
+
+[ext_resource type="ArrayMesh" path="res://arte/boia.tres" id="boia"]
+[ext_resource type="ArrayMesh" path="res://arte/turbo.tres" id="turbo"]
+[ext_resource type="Script" path="res://turbo.gd" id="turbo_gd"]
+
+[ext_resource type="Script" path="res://boias.gd" id="sinal"]
+
+[ext_resource type="Shader" path="res://ondas.gdshader" id="ondas"]
+[ext_resource type="ArrayMesh" path="res://arte/corsario.tres" id="corsario"]
+[ext_resource type="ArrayMesh" path="res://arte/bala.tres" id="bala"]
+[ext_resource type="ArrayMesh" path="res://arte/brasa.tres" id="brasa"]
+[ext_resource type="Script" path="res://pirata.gd" id="pirata"]
+[ext_resource type="Script" path="res://tiro.gd" id="tiro"]
+
+[ext_resource type="Shader" path="res://cristal.gdshader" id="joia"]
+
+[sub_resource type="ShaderMaterial" id="Ouro"]
+shader = ExtResource("joia")
+shader_parameter/mel = Color(1, 0.73, 0.23, 1)
+shader_parameter/sol = Color(1, 1, 0.87, 1)
+shader_parameter/brilho = 0.7
+
+[sub_resource type="SphereShape3D" id="Casco"]
+radius = 0.61
+
+[sub_resource type="SphereShape3D" id="Alcance"]
+radius = 1.05
+
+[sub_resource type="ShaderMaterial" id="Espuma"]
+shader = ExtResource("ondas")
+
+[sub_resource type="PlaneMesh" id="Ondas"]
+material = SubResource("Espuma")
+size = Vector2(30, 22)
+subdivide_width = 99
+subdivide_depth = 49
+
+[sub_resource type="Environment" id="Oceano"]
+background_mode = 1
+ambient_light_source = 1
+background_color = Color(0.0627451, 0.529412, 0.678431, 1)
+
+[node name="Atol" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Mare" type="WorldEnvironment" parent="."]
+environment = SubResource("Oceano")
+
+[node name="Ilhas" parent="." instance=ExtResource("4")]
+
+[node name="Barco" type="CharacterBody3D" parent="."]
+position = Vector3(0, 0.42, 1.25)
+motion_mode = 1
+script = ExtResource("2")
+
+[node name="Casco" type="CollisionShape3D" parent="Barco"]
+shape = SubResource("Casco")
+
+[node name="Lancha" type="MeshInstance3D" parent="Barco" node_paths=PackedStringArray("oceano")]
+mesh = ExtResource("5")
+script = ExtResource("flutua")
+oceano = NodePath("../Oceano")
+metadata/c3d_buoyancy = Vector2(0.68, 0.39)
+
+[node name="Oceano" type="MeshInstance3D" parent="Barco"]
+position = Vector3(0, -0.42, -4)
+mesh = SubResource("Ondas")
+metadata/c3d_ocean = true
+metadata/c3d_storm = "Expedicao.temporal"
+
+[node name="Camera" type="Camera3D" parent="Barco"]
+position = Vector3(0, 10.68, 3.75)
+rotation = Vector3(-1.047198, 0, 0)
+current = true
+fov = 44.0
+metadata/c3d_deadzone = 0.45
+
+[node name="Sol" type="Area3D" parent="."]
+position = Vector3(0, 0.075, -5)
+
+[node name="Cristal" type="MeshInstance3D" parent="Sol"]
+mesh = ExtResource("6")
+material_override = SubResource("Ouro")
+script = ExtResource("3")
+
+[node name="Alcance" type="CollisionShape3D" parent="Sol"]
+shape = SubResource("Alcance")
+
+[node name="Lua" type="Area3D" parent="."]
+position = Vector3(40, 0.075, -5)
+
+[node name="Cristal" type="MeshInstance3D" parent="Lua"]
+mesh = ExtResource("6")
+material_override = SubResource("Ouro")
+script = ExtResource("3")
+
+[node name="Alcance" type="CollisionShape3D" parent="Lua"]
+shape = SubResource("Alcance")
+
+[node name="Mar" type="Area3D" parent="."]
+position = Vector3(40, 0.075, 36)
+
+[node name="Cristal" type="MeshInstance3D" parent="Mar"]
+mesh = ExtResource("6")
+material_override = SubResource("Ouro")
+script = ExtResource("3")
+
+[node name="Alcance" type="CollisionShape3D" parent="Mar"]
+shape = SubResource("Alcance")
+
+[node name="Brisa" type="Area3D" parent="."]
+position = Vector3(-40, 0.075, -6)
+
+[node name="Cristal" type="MeshInstance3D" parent="Brisa"]
+mesh = ExtResource("6")
+material_override = SubResource("Ouro")
+script = ExtResource("3")
+
+[node name="Alcance" type="CollisionShape3D" parent="Brisa"]
+shape = SubResource("Alcance")
+
+[node name="Nuvem" type="Area3D" parent="."]
+position = Vector3(-40, 0.075, -36)
+
+[node name="Cristal" type="MeshInstance3D" parent="Nuvem"]
+mesh = ExtResource("6")
+material_override = SubResource("Ouro")
+script = ExtResource("3")
+
+[node name="Alcance" type="CollisionShape3D" parent="Nuvem"]
+shape = SubResource("Alcance")
+
+[node name="MinaLeste" type="CharacterBody3D" parent="."]
+position = Vector3(8, 0.075, -7)
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("7")
+lado = 1.0
+
+[node name="Casco" type="MeshInstance3D" parent="MinaLeste"]
+mesh = ExtResource("8")
+
+[node name="Colisao" type="CollisionShape3D" parent="MinaLeste"]
+shape = SubResource("Casco")
+
+[node name="MinaOeste" type="CharacterBody3D" parent="."]
+position = Vector3(-8, 0.075, -7)
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("7")
+lado = -1.0
+
+[node name="Casco" type="MeshInstance3D" parent="MinaOeste"]
+mesh = ExtResource("8")
+
+[node name="Colisao" type="CollisionShape3D" parent="MinaOeste"]
+shape = SubResource("Casco")
+
+[node name="Motor" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.42, 1.25)
+mesh = ExtResource("turbo")
+script = ExtResource("turbo_gd")
+
+[node name="Boias" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.063, 1.25)
+mesh = ExtResource("boia")
+script = ExtResource("sinal")
+
+[node name="CorsarioLeste" type="CharacterBody3D" parent="."]
+position = Vector3(5.45, 0.058, -4.65)
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("pirata")
+lado = 1.0
+
+[node name="Vela" type="MeshInstance3D" parent="CorsarioLeste"]
+mesh = ExtResource("corsario")
+script = ExtResource("flutua")
+metadata/c3d_buoyancy = Vector2(0.58, 0.36)
+
+[node name="Colisao" type="CollisionShape3D" parent="CorsarioLeste"]
+shape = SubResource("Casco")
+
+[node name="CorsarioOeste" type="CharacterBody3D" parent="."]
+position = Vector3(-5.45, 0.058, -4.65)
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("pirata")
+lado = -1.0
+
+[node name="Vela" type="MeshInstance3D" parent="CorsarioOeste"]
+mesh = ExtResource("corsario")
+script = ExtResource("flutua")
+metadata/c3d_buoyancy = Vector2(0.58, 0.36)
+
+[node name="Colisao" type="CollisionShape3D" parent="CorsarioOeste"]
+shape = SubResource("Casco")
+
+[node name="Bala" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1, 0)
+mesh = ExtResource("bala")
+script = ExtResource("tiro")
+
+[node name="Brasa" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1, 0)
+mesh = ExtResource("brasa")
+script = ExtResource("tiro")
+
+[node name="CorsarioNorte" type="CharacterBody3D" parent="."]
+position = Vector3(1.2, 0.058, -7.8)
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("pirata")
+lado = 0.0
+
+[node name="Vela" type="MeshInstance3D" parent="CorsarioNorte"]
+mesh = ExtResource("corsario")
+script = ExtResource("flutua")
+metadata/c3d_buoyancy = Vector2(0.58, 0.36)
+
+[node name="Colisao" type="CollisionShape3D" parent="CorsarioNorte"]
+shape = SubResource("Casco")
+
+[node name="BrasaOeste" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1, 0)
+mesh = ExtResource("brasa")
+script = ExtResource("tiro")
+
+[node name="BrasaNorte" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1, 0)
+mesh = ExtResource("brasa")
+script = ExtResource("tiro")
+
+[node name="Atmosfera" parent="." instance=ExtResource("clima")]
+metadata/c3d_lamp = NodePath("../Barco")
+metadata/c3d_casters = ["../Barco/Lancha", "../CorsarioLeste/Vela", "../CorsarioOeste/Vela", "../CorsarioNorte/Vela"]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Instrumentos" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 96.0
+offset_right = 352.0
+offset_bottom = 128.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Faixa" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 96.0
+offset_right = 38.0
+offset_bottom = 128.0
+color = Color(1, 0.335, 0.178, 1)
+
+[node name="Estrutura" type="Label" parent="HUD"]
+offset_left = 40.0
+offset_top = 96.0
+offset_right = 109.0
+offset_bottom = 128.0
+theme_override_colors/font_color = Color(0.84, 1, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "Casco"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Casco" type="Label" parent="HUD"]
+offset_left = 105.0
+offset_top = 96.0
+offset_right = 137.0
+offset_bottom = 128.0
+theme_override_colors/font_color = Color(1, 0.72, 0.16, 1)
+theme_override_font_sizes/font_size = 18
+text = "5"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Divisor" type="ColorRect" parent="HUD"]
+offset_left = 144.0
+offset_top = 100.0
+offset_right = 146.0
+offset_bottom = 124.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Tempo" type="Label" parent="HUD"]
+offset_left = 148.0
+offset_top = 96.0
+offset_right = 260.0
+offset_bottom = 128.0
+theme_override_colors/font_color = Color(1, 0.84, 0.45, 1)
+theme_override_font_sizes/font_size = 16
+text = "Brisa"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Vento" type="Label" parent="HUD"]
+offset_left = 256.0
+offset_top = 96.0
+offset_right = 350.0
+offset_bottom = 128.0
+theme_override_colors/font_color = Color(0.2, 0.98, 0.88, 1)
+theme_override_font_sizes/font_size = 16
+text = "Leste"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FundoCombate" type="ColorRect" parent="HUD"]
+offset_left = 496.0
+offset_top = 16.0
+offset_right = 704.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Combate" type="Label" parent="HUD"]
+offset_left = 496.0
+offset_top = 16.0
+offset_right = 704.0
+offset_bottom = 80.0
+theme_override_colors/font_color = Color(1, 0.67, 0.26, 1)
+theme_override_font_sizes/font_size = 18
+text = "Corsarios  3"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Placa" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 16.0
+offset_right = 224.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Borda" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 16.0
+offset_right = 38.0
+offset_bottom = 80.0
+color = Color(1, 0.335, 0.178, 1)
+
+[node name="Titulo" type="Label" parent="HUD"]
+offset_left = 49.0
+offset_top = 24.0
+offset_right = 160.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.82, 1, 1, 1)
+theme_override_font_sizes/font_size = 25
+text = "ATOL"
+vertical_alignment = 1
+
+[node name="Total" type="Label" parent="HUD"]
+offset_left = 123.0
+offset_top = 24.0
+offset_right = 223.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 24
+text = "0 / 5"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Fundo" type="ColorRect" parent="HUD"]
+offset_left = 736.0
+offset_top = 16.0
+offset_right = 992.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Bussola" type="Label" parent="HUD"]
+offset_left = 736.0
+offset_top = 16.0
+offset_right = 992.0
+offset_bottom = 80.0
+theme_override_colors/font_color = Color(1, 0.94, 0.69, 1)
+theme_override_font_sizes/font_size = 21
+text = "Cristal ao norte"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CascoFundo" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 80.0
+offset_right = 224.0
+offset_bottom = 96.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Vazio0" type="ColorRect" parent="HUD"]
+offset_left = 40.0
+offset_top = 79.0
+offset_right = 92.0
+offset_bottom = 87.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Escudo0" type="ColorRect" parent="HUD"]
+offset_left = 40.0
+offset_top = 79.0
+offset_right = 92.0
+offset_bottom = 87.0
+color = Color(0.20, 0.98, 0.87, 1)
+
+[node name="Vazio1" type="ColorRect" parent="HUD"]
+offset_left = 98.0
+offset_top = 79.0
+offset_right = 150.0
+offset_bottom = 87.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Escudo1" type="ColorRect" parent="HUD"]
+offset_left = 98.0
+offset_top = 79.0
+offset_right = 150.0
+offset_bottom = 87.0
+color = Color(0.20, 0.98, 0.87, 1)
+
+[node name="Vazio2" type="ColorRect" parent="HUD"]
+offset_left = 156.0
+offset_top = 79.0
+offset_right = 208.0
+offset_bottom = 87.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Escudo2" type="ColorRect" parent="HUD"]
+offset_left = 156.0
+offset_top = 79.0
+offset_right = 208.0
+offset_bottom = 87.0
+color = Color(0.20, 0.98, 0.87, 1)
+
+[node name="Mapa" type="ColorRect" parent="HUD"]
+offset_left = 832.0
+offset_top = 400.0
+offset_right = 992.0
+offset_bottom = 576.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Lago" type="ColorRect" parent="HUD"]
+offset_left = 846.0
+offset_top = 421.0
+offset_right = 991.0
+offset_bottom = 566.0
+color = Color(0.035, 0.235, 0.324, 1)
+
+[node name="Equador" type="ColorRect" parent="HUD"]
+offset_left = 846.0
+offset_top = 493.0
+offset_right = 991.0
+offset_bottom = 494.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Meridiano" type="ColorRect" parent="HUD"]
+offset_left = 918.0
+offset_top = 421.0
+offset_right = 919.0
+offset_bottom = 566.0
+color = Color(0.09, 0.32, 0.42, 1)
+
+[node name="Norte" type="ColorRect" parent="HUD"]
+offset_left = 916.0
+offset_top = 414.0
+offset_right = 921.0
+offset_bottom = 421.0
+color = Color(0.20, 0.98, 0.87, 1)
+
+[node name="PontoSol" type="ColorRect" parent="HUD"]
+offset_left = 914.0
+offset_top = 481.0
+offset_right = 923.0
+offset_bottom = 490.0
+color = Color(1, 0.8, 0.18, 1)
+
+[node name="PontoLua" type="ColorRect" parent="HUD"]
+offset_left = 978.0
+offset_top = 481.0
+offset_right = 987.0
+offset_bottom = 490.0
+color = Color(1, 0.8, 0.18, 1)
+
+[node name="PontoMar" type="ColorRect" parent="HUD"]
+offset_left = 978.0
+offset_top = 547.0
+offset_right = 987.0
+offset_bottom = 556.0
+color = Color(1, 0.8, 0.18, 1)
+
+[node name="PontoBrisa" type="ColorRect" parent="HUD"]
+offset_left = 850.0
+offset_top = 479.0
+offset_right = 859.0
+offset_bottom = 488.0
+color = Color(1, 0.8, 0.18, 1)
+
+[node name="PontoNuvem" type="ColorRect" parent="HUD"]
+offset_left = 850.0
+offset_top = 431.0
+offset_right = 859.0
+offset_bottom = 440.0
+color = Color(1, 0.8, 0.18, 1)
+
+[node name="Base" type="ColorRect" parent="HUD"]
+visible = false
+offset_left = 911.0
+offset_top = 488.0
+offset_right = 926.0
+offset_bottom = 503.0
+color = Color(0.20, 0.98, 0.87, 1)
+
+[node name="PerigoLeste" type="ColorRect" parent="HUD"]
+offset_left = 927.0
+offset_top = 480.0
+offset_right = 935.0
+offset_bottom = 488.0
+color = Color(1, 0.22, 0.13, 1)
+
+[node name="PerigoOeste" type="ColorRect" parent="HUD"]
+offset_left = 901.0
+offset_top = 480.0
+offset_right = 909.0
+offset_bottom = 488.0
+color = Color(1, 0.22, 0.13, 1)
+
+[node name="CaisOeste" type="ColorRect" parent="HUD"]
+offset_left = 863.0
+offset_top = 483.0
+offset_right = 872.0
+offset_bottom = 492.0
+color = Color(0.22, 0.98, 0.84, 1)
+
+[node name="CaisLeste" type="ColorRect" parent="HUD"]
+offset_left = 978.0
+offset_top = 542.0
+offset_right = 987.0
+offset_bottom = 551.0
+color = Color(0.22, 0.98, 0.84, 1)
+
+[node name="CaisCentral" type="ColorRect" parent="HUD"]
+offset_left = 912.0
+offset_top = 493.0
+offset_right = 925.0
+offset_bottom = 502.0
+color = Color(0.22, 0.98, 0.84, 1)
+
+[node name="Eu" type="ColorRect" parent="HUD"]
+offset_left = 914.0
+offset_top = 491.0
+offset_right = 923.0
+offset_bottom = 500.0
+color = Color(1, 1, 1, 1)
+
+[node name="FundoAcao" type="ColorRect" parent="HUD"]
+offset_left = 32.0
+offset_top = 512.0
+offset_right = 448.0
+offset_bottom = 576.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Tecla" type="ColorRect" parent="HUD"]
+offset_left = 34.0
+offset_top = 520.0
+offset_right = 135.0
+offset_bottom = 560.0
+color = Color(0.22, 0.98, 0.84, 1)
+
+[node name="Toque" type="Label" parent="HUD"]
+offset_left = 34.0
+offset_top = 520.0
+offset_right = 135.0
+offset_bottom = 560.0
+theme_override_colors/font_color = Color(0.031, 0.137, 0.223, 1)
+theme_override_font_sizes/font_size = 16
+text = "E / Toque"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Acao" type="Label" parent="HUD"]
+offset_left = 140.0
+offset_top = 512.0
+offset_right = 422.0
+offset_bottom = 568.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Embarcar"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Status" type="ColorRect" parent="HUD"]
+offset_left = 224.0
+offset_top = 16.0
+offset_right = 480.0
+offset_bottom = 80.0
+color = Color(0.031, 0.137, 0.223, 1)
+
+[node name="Classe" type="Label" parent="HUD"]
+offset_left = 230.0
+offset_top = 24.0
+offset_right = 341.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.22, 0.98, 0.84, 1)
+theme_override_font_sizes/font_size = 18
+text = "Lancha  I"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Recurso" type="Label" parent="HUD"]
+offset_left = 350.0
+offset_top = 24.0
+offset_right = 413.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(0.83, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "Lenha"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Carga" type="Label" parent="HUD"]
+offset_left = 417.0
+offset_top = 24.0
+offset_right = 464.0
+offset_bottom = 79.0
+theme_override_colors/font_color = Color(1, 0.8, 0.18, 1)
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[connection signal="body_entered" from="Sol" to="." method="no_sol"]
+[connection signal="body_entered" from="Lua" to="." method="na_lua"]
+[connection signal="body_entered" from="Mar" to="." method="no_mar"]
+[connection signal="body_entered" from="Brisa" to="." method="na_brisa"]
+[connection signal="body_entered" from="Nuvem" to="." method="na_nuvem"]
+
+[node name="VelaLeste" type="ColorRect" parent="HUD"]
+offset_left = 912.0
+offset_top = 484.0
+offset_right = 922.0
+offset_bottom = 489.0
+color = Color(1, 0.47, 0.08, 1)
+
+[node name="VelaOeste" type="ColorRect" parent="HUD"]
+offset_left = 912.0
+offset_top = 484.0
+offset_right = 922.0
+offset_bottom = 489.0
+color = Color(1, 0.47, 0.08, 1)
+
+[node name="VelaNorte" type="ColorRect" parent="HUD"]
+offset_left = 912.0
+offset_top = 484.0
+offset_right = 922.0
+offset_bottom = 489.0
+color = Color(1, 0.47, 0.08, 1)

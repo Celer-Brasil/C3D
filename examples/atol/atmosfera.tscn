@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://atmosfera.gd" id="1"]
+[ext_resource type="Shader" path="res://luz.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="Luz"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+
+[node name="Atmosfera" type="CanvasLayer"]
+script = ExtResource("1")
+metadata/c3d_atmosphere = {"clock": "Expedicao.hora", "rain": "Expedicao.temporal", "strike": "Expedicao.idade_raio", "warning": "Expedicao.aviso_raio", "target": "Expedicao.alvo_raio"}
+
+[node name="Luz" type="ColorRect" parent="."]
+material = SubResource("Luz")
+offset_right = 1024.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="Chuva" type="CPUParticles2D" parent="."]
+position = Vector2(600, -12)
+emitting = false
+amount = 48
+lifetime = 1.0
+preprocess = 1.0
+emission_shape = 3
+emission_rect_extents = Vector2(600, 0)
+direction = Vector2(-0.285, 0.959)
+spread = 0.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 660.0
+initial_velocity_max = 660.0
+angle_min = -16.5
+angle_max = -16.5
+scale_amount_min = 2.0
+scale_amount_max = 2.0
+color = Color(0.48, 0.78, 0.92, 1)
+
+[node name="Faiscas" type="Node2D" parent="."]

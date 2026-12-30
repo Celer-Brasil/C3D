@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from atol_cases import combat, grade, ROUTE, RETURN, foundry, ram, rescue
 from platforms.godot import device
 from platforms.godot.bundle import sounds, hud_code
 from platforms.godot.build import camera_options, convert, package, deploy, level, static_batches, particle_batches
@@ -612,6 +613,179 @@ int main() {
             level(dict(scene, objects=[OBJ]), "", {})
         with self.assertRaisesRegex(ValueError, "25 objetos simultaneos"):
             level(dict(scene, regions=[dict(tiles[0], surfaces=[TRIANGLE])]*25), "", {})
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_atol(self):
+        # Parar em cada cristal e cruzar a antiga barreira de 32 m nos dois eixos.
+        route = [[200 + dx, 300 + dy] for n, dx, dy in ROUTE + RETURN for _ in range(n)]
+        ref, cargo, slots, image = self.replay_atol(route)
+        self.assertEqual(ref[2:4], [5, "Por um triz!"])
+        self.assertEqual(ref[7:9], [True, 0])
+        self.assertEqual(cargo, [0, 0, 0, False, False, 1, 0])
+        self.assertEqual([slots[i][5] for i in range(1, 6)], ["0"]*5)
+        self.assertEqual(slots[8][5], "0")
+        self.assertEqual(image.getpixel((918, 495))[:3], (255, 255, 255))
+        # As duas fisicas podem escolher desvios distintos na perseguicao.
+        # Cada marcador deve seguir a posicao efetiva da respectiva sentinela.
+        for k in (0, 1):
+            self.assertGreater(ref[5+k], 32)
+            x, z = map(float, slots[6+k][2:4])
+            self.assertGreater(abs(x), 2)
+            red, green, blue = image.getpixel((round(918 + x * 1.6), round(493 + z * 1.6)))[:3]
+            self.assertTrue(red > 220 and green < 90 and blue < 90)
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_corsairs(self):
+        ref, cargo, slots, _ = self.replay_atol(combat())
+        self.assertEqual(ref[8], 1)
+        self.assertEqual(cargo[2], 3)
+        # Tres afundados e os quatro projeteis recolhidos na C3D.
+        self.assertEqual([slots[i][5] for i in range(10, 17)], ["0"] * 7)
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_ramming(self):
+        ref, _, slots, _ = self.replay_atol(ram())
+        self.assertEqual(ref[8], 3)  # choque direto atravessa os escudos
+        self.assertGreater(float(slots[14][2]), 5.0)  # recuo do corsario
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_tow(self):
+        ref, _, slots, _ = self.replay_atol(rescue())
+        self.assertEqual(ref[8], 2)
+        self.assertEqual(list(map(float, slots[0][2:4])), [0, 1.25])
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_expedition(self):
+        ref, cargo, slots, _ = self.replay_atol(foundry(), beach=True)
+        self.assertEqual(cargo, [0, 3, 0, True, True, 3, 3])
+        self.assertEqual(ref[2], 2)
+        self.assertEqual([slots[i][5] for i in range(1, 6)], ["0","0","1","1","1"])
+        self.assertEqual(slots[8][5], "1")
+        self.assertAlmostEqual(float(slots[8][2]), ref[0], delta=0.005)
+        self.assertAlmostEqual(float(slots[8][3]), ref[1], delta=0.005)
+        self.assertLess(abs(ref[0]-40) + abs(ref[1]-33), 1.0)
+        for k in (0, 1):
+            self.assertAlmostEqual(float(slots[6+k][2]), ref[9+k], delta=0.01)
+            self.assertAlmostEqual(float(slots[6+k][3]), ref[11+k], delta=0.01)
+
+    def replay_atol(self, route, beach=False):
+        project = ROOT / "examples/atol"
+
+        def snapshot():
+            return {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
+                    if p.is_file() and ".godot" not in p.parts}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "route.json"
+            trace.write_text(json.dumps(route))
+            env = dict(os.environ, C3D_TRACE_STATE="1", C3D_BENCH="1", C3D_VERIFY_RETAINED="all",
+                       C3D_TOUCH_TRACE=str(trace),
+                       PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+            before = snapshot()
+            output = subprocess.check_output([sys.executable, ROOT / "platforms/godot/export.py", project, "--preview"],
+                                             env=env, text=True, timeout=60, stderr=subprocess.STDOUT)
+            self.assertNotIn("ERROR", output)
+            self.assertEqual(before, snapshot())
+            self.assertIn("mundo=22413 simultaneos<=4495", output)
+            self.assertIn("C3D_WARM 1", output)
+            hulls = {int(row[1]): list(map(float, row[2:])) for row in map(str.split, output.splitlines())
+                     if row and row[0] == "C3D_HULL"}
+            self.assertEqual(set(hulls), {0, 8, 10, 11, 14})
+            self.assertNotAlmostEqual(hulls[0][0], .42, places=5)
+            self.assertGreater(abs(hulls[0][1]) + abs(hulls[0][2]), .0001)
+            if beach:
+                self.assertEqual(hulls[0], hulls[8])
+            bench = re.search(r"C3D_BENCH frames=(\d+) submitted=(\d+) rasterized=(\d+) dropped=(\d+)", output)
+            frames, submitted, drawn, dropped = map(int, bench.groups())
+            self.assertEqual(frames, len(route))
+            self.assertTrue(0 < drawn <= min(submitted, 10000))
+            surf = re.search(r"C3D_SURF frames=(\d+) min=(\d+) max=(\d+)", output)
+            self.assertIsNotNone(surf)
+            at_sea, low, high = map(int, surf.groups())
+            self.assertEqual((low, high), (10000, 10000))
+            if beach:
+                sway = re.search(r"C3D_SWAY frames=(\d+) min=(\d+) max=(\d+)", output)
+                self.assertIsNotNone(sway)
+                samples, least, most = map(int, sway.groups())
+                self.assertGreater(samples, 900)
+                self.assertEqual((least, most), (10000, 10000))
+            else:
+                samples = 0
+            self.assertEqual(at_sea + samples, frames)
+            self.assertEqual(dropped, 0)
+            copy = Path(tmp) / "jogo"
+            shutil.copytree(project, copy, ignore=shutil.ignore_patterns(".godot"))
+            log = subprocess.check_output([GODOT, "--headless", "--fixed-fps", "50", "--path", copy,
+                                           "-s", ROOT / "tests/atol.gd"], env=env, text=True,
+                                          timeout=15, stderr=subprocess.STDOUT)
+            self.assertNotIn("ERROR", log)
+            ref = json.loads(next(line.split(" ", 1)[1] for line in log.splitlines() if line.startswith("ATOL ")))
+            count, lift, pitch, roll, motor = json.loads(next(
+                line[7:] for line in log.splitlines() if line.startswith("FLUTUA ")))
+            tactics, waypoints, storm, wind, hull, hits, tows, enemy = json.loads(next(
+                line[6:] for line in log.splitlines() if line.startswith("FROTA ")))
+            sky = re.search(r"C3D_SKY day=(\d+) night=(\d+) dawn=(\d+) rain=(\d+) bolt=(\d+)", output)
+            self.assertIsNotNone(sky)
+            day, night, dawn, rain, bolt = map(int, sky.groups())
+            surface = re.search(r"C3D_SURFACE shadows=(\d+) mirrors=(\d+) warnings=(\d+) strikes=(\d+)", output)
+            self.assertIsNotNone(surface)
+            shadows, mirrors, warnings, strikes = map(int, surface.groups())
+            self.assertEqual(shadows, frames)
+            self.assertEqual(mirrors, at_sea)
+            if route == combat():
+                self.assertGreater(warnings, 100)
+                self.assertEqual(strikes, 2)
+            climate = json.loads(next(line[6:] for line in log.splitlines() if line.startswith("CLIMA ")))
+            self.assertGreater(day, 0)
+            self.assertEqual([bool(rain), bool(bolt), bool(night), bool(dawn)], climate)
+            if route == ram():
+                self.assertEqual((hull, hits, enemy), (4, 1, 1))
+            if route == rescue():
+                self.assertEqual((hull, tows), (5, 1))
+                self.assertGreater(night, 350)
+                self.assertGreater(dawn, 400)
+            if ref[7]:
+                self.assertGreater(waypoints, 5)
+                self.assertTrue(tactics & (1 << 1))  # interceptacao por A*
+                self.assertLess(hull, 5)
+            if route == combat():
+                self.assertTrue(storm and wind)
+                self.assertGreater(rain, 280)
+                self.assertGreater(bolt, 15)
+                view = next(line.split() for line in output.splitlines() if line.startswith("C3D_SCENE "))
+                self.assertAlmostEqual(float(view[2]), 0, delta=.001)
+                self.assertGreater(abs(ref[0]), .1)  # a lancha deriva, a camera filtra
+                self.assertLessEqual(abs(float(view[4])-3.75-ref[1]), .451)
+                self.assertTrue(tactics & (1 << 4))  # esquiva de bala
+                self.assertIn("SALVA true", log)
+                self.assertEqual(count, 4)
+                self.assertGreater(min(lift, pitch, roll), .03)
+            if beach:
+                self.assertGreater(night, 350)  # o relogio sobrevive aos desembarques
+                self.assertTrue(motor)
+                self.assertIn("SIRIS [true,true,true]", log)
+            cargo = json.loads(next(line[6:] for line in log.splitlines() if line.startswith("CARGA ")))
+            slots = {int(row[1]): row for row in map(str.split, output.splitlines()) if row and row[0] == "C3D_SLOT"}
+            for k in (0, 1):
+                self.assertAlmostEqual(float(slots[0][2+k]), ref[k], delta=0.005)
+            self.assertAlmostEqual(abs(float(slots[0][4])), abs(ref[4]), delta=0.0002)
+            from PIL import Image
+            with Image.open(ROOT / "build/godot/Atol.png") as image:
+                return ref, cargo, slots, image.copy()
+
+    @unittest.skipUnless(GODOT, "Godot necessario")
+    def test_spatial_and_lightning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "Atol"
+            shutil.copytree(ROOT / "examples/atol", project, ignore=shutil.ignore_patterns(".godot"))
+            for script, marker in (("spatial", "SPATIAL OK"), ("atol_storm", "DESCARGAS OK")):
+                with self.subTest(script=script):
+                    out = subprocess.check_output(
+                        [GODOT, "--headless", "--path", project, "--quit-after", "6",
+                         "-s", ROOT / "tests" / (script + ".gd")],
+                        env=dict(os.environ, C3D_ROOT=str(ROOT)), text=True, stderr=subprocess.STDOUT, timeout=10)
+                    self.assertIn(marker, out)
+                    self.assertNotIn("ERROR", out)
 
     def test_astar(self):
         self.native_test(compile_scene([OBJ]), """

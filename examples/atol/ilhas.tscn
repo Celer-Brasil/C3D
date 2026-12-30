@@ -1,0 +1,563 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://arte/farol.tres" id="farol"]
+[ext_resource type="ArrayMesh" path="res://arte/vila.tres" id="vila"]
+[ext_resource type="ArrayMesh" path="res://arte/coqueiros.tres" id="coqueiros"]
+[ext_resource type="ArrayMesh" path="res://arte/porto.tres" id="porto"]
+[ext_resource type="ArrayMesh" path="res://arte/arcos.tres" id="arcos"]
+[ext_resource type="ArrayMesh" path="res://arte/recife.tres" id="recife"]
+
+[sub_resource type="BoxShape3D" id="Ilhota"]
+size = Vector3(2.25, 2, 1.8)
+
+[sub_resource type="BoxShape3D" id="Ilha"]
+size = Vector3(3.85, 2, 3.05)
+
+[sub_resource type="BoxShape3D" id="Margem"]
+size = Vector3(1, 3, 86)
+
+[sub_resource type="BoxShape3D" id="Costa"]
+size = Vector3(86, 3, 1)
+
+[node name="Ilhas" type="Node3D"]
+
+[node name="Baixios" type="StaticBody3D" parent="."]
+
+[node name="X-1" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-43, 0, 0)
+shape = SubResource("Margem")
+
+[node name="Z-1" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(0, 0, -43)
+shape = SubResource("Costa")
+
+[node name="X1" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(43, 0, 0)
+shape = SubResource("Margem")
+
+[node name="Z1" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(0, 0, 43)
+shape = SubResource("Costa")
+
+[node name="Recife02" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, -64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife02" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-28, 0, -61)
+shape = SubResource("Ilha")
+
+[node name="Porto03" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, -64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto03" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-12, 0, -67)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros04" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros04" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4, 0, -61.4)
+shape = SubResource("Ilha")
+
+[node name="Vila07" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, -64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila07" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, -61.2)
+shape = SubResource("Ilha")
+
+[node name="Porto11" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto11" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-44, 0, -51)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros12" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros12" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-36, 0, -45.4)
+shape = SubResource("Ilha")
+
+[node name="Recife13" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife13" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-12, 0, -45)
+shape = SubResource("Ilha")
+
+[node name="Vila14" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila14" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(4, 0, -45.2)
+shape = SubResource("Ilha")
+
+[node name="Arcos15" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos15" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(12, 0, -51)
+shape = SubResource("Ilha")
+
+[node name="Porto17" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, -48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto17" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, -51)
+shape = SubResource("Ilha")
+
+[node name="Vila21" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila21" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-44, 0, -29.2)
+shape = SubResource("Ilha")
+
+[node name="Arcos22" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos22" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-36, 0, -35)
+shape = SubResource("Ilha")
+
+[node name="Farol24" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("farol")
+
+[node name="Farol24" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4.05, 0, -31.55)
+shape = SubResource("Ilha")
+
+[node name="Farol24B" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(5, 0, -34.3)
+shape = SubResource("Ilhota")
+
+[node name="Porto25" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto25" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(20, 0, -35)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros26" type="MeshInstance3D" parent="."]
+position = Vector3(32, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros26" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(28, 0, -29.4)
+shape = SubResource("Ilha")
+
+[node name="Arcos27" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, -32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos27" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(44, 0, -35)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros31" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros31" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-52, 0, -13.4)
+shape = SubResource("Ilha")
+
+[node name="Recife32" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife32" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-28, 0, -13)
+shape = SubResource("Ilha")
+
+[node name="Porto33" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto33" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-12, 0, -19)
+shape = SubResource("Ilha")
+
+[node name="Vila34" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila34" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(4, 0, -13.2)
+shape = SubResource("Ilha")
+
+[node name="Arcos35" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos35" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(12, 0, -19)
+shape = SubResource("Ilha")
+
+[node name="Recife36" type="MeshInstance3D" parent="."]
+position = Vector3(32, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife36" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(36, 0, -13)
+shape = SubResource("Ilha")
+
+[node name="Porto37" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, -16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto37" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, -19)
+shape = SubResource("Ilha")
+
+[node name="Vila41" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila41" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-44, 0, 2.8)
+shape = SubResource("Ilha")
+
+[node name="Porto42" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto42" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-28, 0, -3)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros43" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros43" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-20, 0, 2.6)
+shape = SubResource("Ilha")
+
+[node name="Farol44" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("farol")
+
+[node name="Farol44" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4.05, 0, 0.45)
+shape = SubResource("Ilha")
+
+[node name="Farol44B" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(5, 0, -2.3)
+shape = SubResource("Ilhota")
+
+[node name="Porto45" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto45" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(20, 0, -3)
+shape = SubResource("Ilha")
+
+[node name="Vila46" type="MeshInstance3D" parent="."]
+position = Vector3(32, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila46" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(36, 0, 2.8)
+shape = SubResource("Ilha")
+
+[node name="Arcos47" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, 0)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos47" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(44, 0, -3)
+shape = SubResource("Ilha")
+
+[node name="Arcos51" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, 16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos51" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-52, 0, 13)
+shape = SubResource("Ilha")
+
+[node name="Recife53" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, 16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife53" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-12, 0, 19)
+shape = SubResource("Ilha")
+
+[node name="Porto54" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto54" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(4, 0, 13)
+shape = SubResource("Ilha")
+
+[node name="Vila55" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, 16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila55" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(20, 0, 18.8)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros57" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, 16)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros57" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(44, 0, 18.6)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros61" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros61" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-52, 0, 34.6)
+shape = SubResource("Ilha")
+
+[node name="Porto62" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto62" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-28, 0, 29)
+shape = SubResource("Ilha")
+
+[node name="Farol63" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("farol")
+
+[node name="Farol63" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-20.05, 0, 32.45)
+shape = SubResource("Ilha")
+
+[node name="Farol63B" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-11, 0, 29.7)
+shape = SubResource("Ilhota")
+
+[node name="Arcos64" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos64" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4, 0, 29)
+shape = SubResource("Ilha")
+
+[node name="Vila65" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila65" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(20, 0, 34.8)
+shape = SubResource("Ilha")
+
+[node name="Recife66" type="MeshInstance3D" parent="."]
+position = Vector3(32, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife66" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(36, 0, 35)
+shape = SubResource("Ilha")
+
+[node name="Porto67" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, 32)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto67" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, 29)
+shape = SubResource("Ilha")
+
+[node name="Vila71" type="MeshInstance3D" parent="."]
+position = Vector3(-48, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila71" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-44, 0, 50.8)
+shape = SubResource("Ilha")
+
+[node name="Porto72" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto72" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-28, 0, 45)
+shape = SubResource("Ilha")
+
+[node name="Arcos73" type="MeshInstance3D" parent="."]
+position = Vector3(-16, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos73" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-20, 0, 45)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros74" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros74" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4, 0, 50.6)
+shape = SubResource("Ilha")
+
+[node name="Recife75" type="MeshInstance3D" parent="."]
+position = Vector3(16, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("recife")
+
+[node name="Recife75" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(20, 0, 51)
+shape = SubResource("Ilha")
+
+[node name="Porto77" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, 48)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("porto")
+
+[node name="Porto77" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, 45)
+shape = SubResource("Ilha")
+
+[node name="Arcos82" type="MeshInstance3D" parent="."]
+position = Vector3(-32, 0, 64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("arcos")
+
+[node name="Arcos82" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-36, 0, 61)
+shape = SubResource("Ilha")
+
+[node name="Coqueiros84" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("coqueiros")
+
+[node name="Coqueiros84" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(-4, 0, 66.6)
+shape = SubResource("Ilha")
+
+[node name="Vila87" type="MeshInstance3D" parent="."]
+position = Vector3(48, 0, 64)
+visibility_range_end = 22.5
+custom_aabb = AABB(-8, -1, -8, 16, 24.2, 30)
+mesh = ExtResource("vila")
+
+[node name="Vila87" type="CollisionShape3D" parent="Baixios"]
+position = Vector3(52, 0, 66.8)
+shape = SubResource("Ilha")
+

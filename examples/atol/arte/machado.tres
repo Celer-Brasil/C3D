@@ -1,0 +1,20 @@
+[gd_resource type="ArrayMesh" format=4]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mnue7"]
+shading_mode = 0
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+
+[resource]
+_surfaces = [{
+"aabb": AABB(0.31, 0.1, -0.094, 0.49, 1, 0.188),
+"attribute_data": PackedByteArray("e0Mx/3tDMf97QzH/e0Mx/3tDMf97QzH/e0Mx/3tDMf//uED//7hA//+4QP//uED/NlFq/zZRav82UWr/NlFq/zZRav82UWr/NlFq/zZRav+Y3O7/mNzu/5jc7v+Y3O7/jsbU/47G1P+OxtT/jsbU/47G1P+OxtT/jsbU/47G1P/v////7////+/////v////"),
+"format": 34359742473,
+"index_count": 90,
+"index_data": PackedByteArray("AAABAAIAAAACAAMAAQAEAAUAAQAFAAIABAAGAAcABAAHAAUABgAAAAMABgADAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8ADQAQABEADQARAA4AEAASABMAEAATABEAEgAMAA8AEgAPABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAGQAcAB0AGQAdABoAHAAeAB8AHAAfAB0AHgAYABsAHgAbAB8AIAAhACIAIAAiACMA"),
+"material": SubResource("StandardMaterial3D_mnue7"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 36,
+"vertex_data": PackedByteArray("ppvEPs3MzD0bL109ppvEPs3MzD0bL129ppvEPrgehT8bL129ppvEPrgehT8bL109RrbzPs3MzD0bL129RrbzPrgehT8bL129RrbzPs3MzD0bL109RrbzPrgehT8bL109ppvEPrgehT8bL129RrbzPrgehT8bL129RrbzPrgehT8bL109ppvEPrgehT8bL109UriePj0KVz8pXI89UriePj0KVz8pXI+9UriePrgehT8pXI+9UriePrgehT8pXI89SOE6Pz0KVz8pXI+9SOE6P7gehT8pXI+9SOE6Pz0KVz8pXI89SOE6P7gehT8pXI89UriePrgehT8pXI+9SOE6P7gehT8pXI+9SOE6P7gehT8pXI89UriePrgehT8pXI89w/UoPxSuRz8Sg8A9w/UoPxSuRz8Sg8C9w/UoP83MjD8Sg8C9w/UoP83MjD8Sg8A9zcxMPxSuRz8Sg8C9zcxMP83MjD8Sg8C9zcxMPxSuRz8Sg8A9zcxMP83MjD8Sg8A9w/UoP83MjD8Sg8C9zcxMP83MjD8Sg8C9zcxMP83MjD8Sg8A9w/UoP83MjD8Sg8A9")
+}]
