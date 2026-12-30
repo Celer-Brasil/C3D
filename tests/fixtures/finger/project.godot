@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="C3DFinger"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1024
+window/size/viewport_height=600
+
+[input]
+jump={"deadzone": 0.5, "events": []}
+shoot={"deadzone": 0.5, "events": []}
+west={"deadzone": 0.5, "events": []}
+east={"deadzone": 0.5, "events": []}
+north={"deadzone": 0.5, "events": []}
+south={"deadzone": 0.5, "events": []}

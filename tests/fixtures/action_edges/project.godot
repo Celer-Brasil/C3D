@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="C3DInputEdges"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1024
+window/size/viewport_height=600
+
+[input]
+jump={"deadzone": 0.5, "events": []}

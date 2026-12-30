@@ -1,0 +1,175 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://fabric.svg" id="1"]
+[ext_resource type="Script" path="res://main.gd" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="Go"]
+bg_color = Color(1, 0.77, 0.32, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[node name="Gallery" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+texture_filter = 1
+script = ExtResource("2")
+
+[node name="Title" type="Label" parent="."]
+offset_left = 42.0
+offset_top = 24.0
+offset_right = 710.0
+offset_bottom = 82.0
+theme_override_font_sizes/font_size = 35
+theme_override_colors/font_color = Color(1, 0.95, 0.84, 1)
+text = "Oficina de molduras"
+
+[node name="Switch" type="Button" parent="."]
+offset_left = 704.0
+offset_top = 24.0
+offset_right = 982.0
+offset_bottom = 82.0
+theme_override_styles/normal = SubResource("Go")
+theme_override_styles/hover = SubResource("Go")
+theme_override_styles/pressed = SubResource("Go")
+theme_override_colors/font_color = Color(0.13, 0.07, 0.17, 1)
+theme_override_font_sizes/font_size = 22
+text = "Aplicar ajustes"
+
+[node name="A" type="NinePatchRect" parent="."]
+offset_left = 42.0
+offset_top = 110.0
+offset_right = 338.0
+offset_bottom = 242.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 0
+axis_stretch_vertical = 0
+draw_center = true
+
+[node name="B" type="NinePatchRect" parent="."]
+offset_left = 362.0
+offset_top = 110.0
+offset_right = 658.0
+offset_bottom = 242.0
+texture = ExtResource("1")
+region_rect = Rect2(96, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 0
+draw_center = true
+
+[node name="C" type="NinePatchRect" parent="."]
+offset_left = 682.0
+offset_top = 110.0
+offset_right = 978.0
+offset_bottom = 242.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 2
+axis_stretch_vertical = 0
+draw_center = true
+
+[node name="D" type="NinePatchRect" parent="."]
+offset_left = 42.0
+offset_top = 264.0
+offset_right = 338.0
+offset_bottom = 396.0
+texture = ExtResource("1")
+region_rect = Rect2(96, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 0
+axis_stretch_vertical = 1
+draw_center = true
+
+[node name="E" type="NinePatchRect" parent="."]
+offset_left = 362.0
+offset_top = 264.0
+offset_right = 658.0
+offset_bottom = 396.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+draw_center = false
+
+[node name="F" type="NinePatchRect" parent="."]
+offset_left = 682.0
+offset_top = 264.0
+offset_right = 978.0
+offset_bottom = 396.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 2
+axis_stretch_vertical = 1
+draw_center = true
+
+[node name="G" type="NinePatchRect" parent="."]
+offset_left = 42.0
+offset_top = 418.0
+offset_right = 338.0
+offset_bottom = 550.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 0
+axis_stretch_vertical = 2
+draw_center = true
+
+[node name="H" type="NinePatchRect" parent="."]
+offset_left = 362.0
+offset_top = 418.0
+offset_right = 658.0
+offset_bottom = 550.0
+texture = ExtResource("1")
+region_rect = Rect2(96, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 2
+draw_center = true
+
+[node name="I" type="NinePatchRect" parent="."]
+offset_left = 682.0
+offset_top = 418.0
+offset_right = 978.0
+offset_bottom = 550.0
+texture = ExtResource("1")
+region_rect = Rect2(0, 0, 96, 96)
+patch_margin_left = 32
+patch_margin_top = 32
+patch_margin_right = 32
+patch_margin_bottom = 32
+axis_stretch_horizontal = 2
+axis_stretch_vertical = 2
+draw_center = true
+
+[connection signal="pressed" from="Switch" to="." method="change"]

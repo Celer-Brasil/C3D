@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[node name="Row" type="Control"]
+
+[node name="Score" type="Label" parent="."]
+unique_name_in_owner = true
+text = "zero"
+
+[node name="Caption" type="Label" parent="Score"]
+text = "points"
+
+[node name="Reader" type="Control" parent="."]

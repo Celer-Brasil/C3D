@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="224" viewBox="0 0 256 224">
+ <defs>
+  <linearGradient id="china">
+   <stop stop-color="#bfb2df"/><stop offset=".42" stop-color="#fff9e6"/><stop offset=".75" stop-color="#fff9e6"/><stop offset="1" stop-color="#eba99a"/>
+  </linearGradient>
+  <radialGradient id="ball" cx=".33" cy=".22" r=".78">
+   <stop stop-color="#ff9756"/><stop offset=".65" stop-color="#ff4c54"/><stop offset="1" stop-color="#af2153"/>
+  </radialGradient>
+  <g id="pin">
+   <path fill="url(#china)" d="M-14 133C-44 79-9 70-9 43C-9 26-21 23-14 8C-10-3 10-3 14 8C21 23 9 26 9 43C9 70 44 79 14 133Q0 138-14 133"/>
+   <path fill="#e93a51" d="M-10 34Q0 37 10 34L9 41Q0 44-9 41ZM-9 46Q0 49 9 46L11 53Q0 57-11 53Z"/>
+   <path stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".66" d="M-8 16Q-8 10-3 9M-16 108Q-19 97-13 84"/>
+  </g>
+ </defs>
+ <ellipse fill="#150a26" opacity=".46" cx="133" cy="196" rx="92" ry="10"/>
+ <path fill="#ffc446" d="M28 65l-7-21 18 14zm186 3 26-14-17 24zm-49-42 5-21 8 14zM47 153l-24 13 29-4zm161-18 33 1-26 9z"/>
+ <path fill="#ffe8ad" d="M40 98l4 12 12 4-12 4-4 12-4-12-12-4 12-4zm169-82 3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+ <use href="#pin" transform="translate(61 39) rotate(-20)"/>
+ <use href="#pin" transform="translate(194 43) rotate(28)"/>
+ <use href="#pin" transform="translate(119 12) rotate(-5)"/>
+ <circle fill="#330d39" opacity=".36" cx="139" cy="153" r="51"/>
+ <circle fill="url(#ball)" cx="144" cy="146" r="51"/>
+ <path d="M105 132Q112 112 132 108" fill="none" stroke="#fff4bc" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+ <path d="M112 176Q155 198 186 144Q172 212 112 176" fill="#ffb046" opacity=".44"/>
+ <g fill="#491542"><circle cx="148" cy="115" r="6"/><circle cx="163" cy="122" r="6"/><circle cx="146" cy="134" r="6.8"/></g>
+</svg>

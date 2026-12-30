@@ -1,0 +1,130 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://pins.svg" id="1"]
+[ext_resource type="Texture2D" path="res://glow.svg" id="2"]
+[ext_resource type="Script" path="res://main.gd" id="3"]
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+bg_color = Color(0.126, 0.084, 0.216, 1)
+corner_radius_top_left = 40
+corner_radius_top_right = 40
+corner_radius_bottom_right = 40
+corner_radius_bottom_left = 40
+
+[sub_resource type="StyleBoxFlat" id="Gold"]
+bg_color = Color(1, 0.78, 0.34, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Down"]
+bg_color = Color(1, 0.46, 0.26, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="Animation" id="Fade"]
+resource_name = "fade"
+length = 1.0
+tracks/0/type = "value"
+tracks/0/path = NodePath("Pins:self_modulate")
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1),
+"transitions": PackedFloat32Array(1, 1),
+"update": 0,
+"values": [Color(1, 1, 1, 1), Color(0, 0.5, 1, 0)]
+}
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {&"fade": SubResource("Fade")}
+
+[node name="Result" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+texture_filter = 1
+script = ExtResource("3")
+
+[node name="Card" type="Panel" parent="."]
+offset_left = 40.0
+offset_top = 60.0
+offset_right = 984.0
+offset_bottom = 540.0
+theme_override_styles/panel = SubResource("Card")
+
+[node name="Lights" type="Control" parent="."]
+offset_left = 56.0
+offset_top = 68.0
+offset_right = 516.0
+offset_bottom = 532.0
+modulate = Color(1, 1, 1, 0.8)
+clip_contents = true
+
+[node name="Berry" type="TextureRect" parent="Lights"]
+offset_left = -24.0
+offset_top = 12.0
+offset_right = 416.0
+offset_bottom = 452.0
+self_modulate = Color(0.85, 0.12, 0.44, 0.9)
+texture = ExtResource("2")
+
+[node name="Gold" type="TextureRect" parent="Lights"]
+offset_left = 92.0
+offset_top = 28.0
+offset_right = 460.0
+offset_bottom = 396.0
+self_modulate = Color(1, 0.58, 0.11, 0.72)
+texture = ExtResource("2")
+
+[node name="Pins" type="TextureRect" parent="."]
+offset_left = 89.0
+offset_top = 128.0
+offset_right = 489.0
+offset_bottom = 478.0
+texture = ExtResource("1")
+
+[node name="Round" type="Label" parent="."]
+offset_left = 540.0
+offset_top = 148.0
+offset_right = 902.0
+offset_bottom = 188.0
+theme_override_colors/font_color = Color(1, 0.78, 0.34, 1)
+theme_override_font_sizes/font_size = 22
+text = "RODADA  03"
+
+[node name="Title" type="Label" parent="."]
+offset_left = 536.0
+offset_top = 186.0
+offset_right = 944.0
+offset_bottom = 288.0
+theme_override_colors/font_color = Color(1, 0.965, 0.9, 1)
+theme_override_font_sizes/font_size = 70
+text = "Strike!"
+
+[node name="Score" type="Label" parent="."]
+offset_left = 540.0
+offset_top = 298.0
+offset_right = 930.0
+offset_bottom = 344.0
+theme_override_colors/font_color = Color(0.84, 0.765, 0.936, 1)
+theme_override_font_sizes/font_size = 26
+text = "10 pinos em uma jogada"
+
+[node name="Switch" type="Button" parent="."]
+offset_left = 540.0
+offset_top = 378.0
+offset_right = 886.0
+offset_bottom = 450.0
+theme_override_styles/normal = SubResource("Gold")
+theme_override_styles/pressed = SubResource("Down")
+theme_override_styles/hover = SubResource("Gold")
+theme_override_colors/font_color = Color(0.15, 0.07, 0.16, 1)
+theme_override_colors/font_hover_color = Color(0.15, 0.07, 0.16, 1)
+theme_override_font_sizes/font_size = 24
+text = "Alternar iluminação"
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("Library")}
+
+[connection signal="pressed" from="Switch" to="." method="change_lights"]

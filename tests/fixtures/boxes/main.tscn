@@ -1,0 +1,68 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="frame"]
+content_margin_left = 18.0
+content_margin_top = 12.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+bg_color = Color(0.06, 0.18, 0.22, 1)
+
+[node name="Root" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+script = ExtResource("1")
+
+[node name="Panel" type="PanelContainer" parent="."]
+offset_left = 94.0
+offset_top = 60.0
+offset_right = 930.0
+offset_bottom = 540.0
+theme_override_styles/panel = SubResource("frame")
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 21
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 23
+theme_override_constants/margin_bottom = 12
+
+[node name="Body" type="VBoxContainer" parent="Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Center" type="CenterContainer" parent="Panel/Margin/Body"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Title" type="Label" parent="Panel/Margin/Body/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 64)
+text = "Próxima partida"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Row" type="HBoxContainer" parent="Panel/Margin/Body"]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 2
+
+[node name="A" type="Button" parent="Panel/Margin/Body/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(170, 54)
+size_flags_horizontal = 3
+text = "Voltar"
+
+[node name="B" type="Button" parent="Panel/Margin/Body/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(120, 38)
+size_flags_vertical = 4
+text = "Opções"
+
+[node name="C" type="Button" parent="Panel/Margin/Body/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(155, 60)
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+text = "Continuar"

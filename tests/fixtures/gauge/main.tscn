@@ -1,0 +1,139 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://meter.svg" id="1"]
+[ext_resource type="Script" path="res://main.gd" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="Go"]
+bg_color = Color(1, 0.77, 0.32, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[node name="Gallery" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+texture_filter = 1
+script = ExtResource("2")
+
+[node name="Title" type="Label" parent="."]
+offset_left = 42.0
+offset_top = 24.0
+offset_right = 710.0
+offset_bottom = 82.0
+theme_override_font_sizes/font_size = 35
+theme_override_colors/font_color = Color(1, 0.95, 0.84, 1)
+text = "Níveis de energia"
+
+[node name="Switch" type="Button" parent="."]
+offset_left = 704.0
+offset_top = 24.0
+offset_right = 982.0
+offset_bottom = 82.0
+theme_override_styles/normal = SubResource("Go")
+theme_override_styles/hover = SubResource("Go")
+theme_override_styles/pressed = SubResource("Go")
+theme_override_colors/font_color = Color(0.13, 0.07, 0.17, 1)
+theme_override_font_sizes/font_size = 22
+text = "Alternar"
+
+[node name="Boost" type="TextureProgressBar" parent="."]
+offset_left = 42.0
+offset_top = 130.0
+offset_right = 622.0
+offset_bottom = 190.0
+value = 45.0
+fill_mode = 0
+nine_patch_stretch = true
+stretch_margin_left = 16
+stretch_margin_top = 16
+stretch_margin_right = 16
+stretch_margin_bottom = 16
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(1, 0.7, 0.24, 1)
+
+[node name="Energy" type="TextureProgressBar" parent="."]
+offset_left = 42.0
+offset_top = 244.0
+offset_right = 622.0
+offset_bottom = 304.0
+value = 70.0
+fill_mode = 1
+nine_patch_stretch = true
+stretch_margin_left = 16
+stretch_margin_top = 16
+stretch_margin_right = 16
+stretch_margin_bottom = 16
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(0.35, 0.92, 0.84, 1)
+
+[node name="Fuel" type="TextureProgressBar" parent="."]
+offset_left = 720.0
+offset_top = 130.0
+offset_right = 792.0
+offset_bottom = 530.0
+value = 60.0
+fill_mode = 2
+nine_patch_stretch = true
+stretch_margin_left = 16
+stretch_margin_top = 16
+stretch_margin_right = 16
+stretch_margin_bottom = 16
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(1, 0.46, 0.39, 1)
+
+[node name="Shield" type="TextureProgressBar" parent="."]
+texture_progress_offset = Vector2(-4, 4)
+offset_left = 870.0
+offset_top = 130.0
+offset_right = 942.0
+offset_bottom = 530.0
+value = 30.0
+fill_mode = 3
+nine_patch_stretch = true
+stretch_margin_left = 16
+stretch_margin_top = 16
+stretch_margin_right = 16
+stretch_margin_bottom = 16
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(0.68, 0.52, 1, 1)
+
+[node name="Start" type="TextureProgressBar" parent="."]
+offset_left = 42.0
+offset_top = 358.0
+offset_right = 622.0
+offset_bottom = 418.0
+value = 1.0
+fill_mode = 0
+nine_patch_stretch = true
+stretch_margin_left = 16
+stretch_margin_top = 16
+stretch_margin_right = 16
+stretch_margin_bottom = 16
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(0.45, 0.76, 1, 1)
+
+[node name="Icon" type="TextureProgressBar" parent="."]
+texture_progress_offset = Vector2(8, 4)
+offset_left = 42.0
+offset_top = 472.0
+offset_right = 90.0
+offset_bottom = 520.0
+value = 50.0
+fill_mode = 1
+texture_under = ExtResource("1")
+texture_progress = ExtResource("1")
+tint_under = Color(0.21, 0.16, 0.31, 1)
+tint_progress = Color(1, 0.42, 0.68, 1)
+
+[connection signal="pressed" from="Switch" to="." method="change"]

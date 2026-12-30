@@ -1,0 +1,201 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://ridge.svg" id="1"]
+
+[ext_resource type="Script" path="res://main.gd" id="2"]
+
+[node name="Gallery" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+texture_filter = 1
+script = ExtResource("2")
+
+[node name="Scale" type="ColorRect" parent="."]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 256.0
+offset_bottom = 248.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Scale"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="Title" type="Label" parent="Scale"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Escala"
+horizontal_alignment = 1
+
+[node name="Tile" type="ColorRect" parent="."]
+offset_left = 272.0
+offset_top = 24.0
+offset_right = 504.0
+offset_bottom = 248.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Tile"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="Title" type="Label" parent="Tile"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Mosaico"
+horizontal_alignment = 1
+
+[node name="Keep" type="ColorRect" parent="."]
+offset_left = 520.0
+offset_top = 24.0
+offset_right = 752.0
+offset_bottom = 248.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Keep"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 2
+
+[node name="Title" type="Label" parent="Keep"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Original"
+horizontal_alignment = 1
+
+[node name="Center" type="ColorRect" parent="."]
+offset_left = 768.0
+offset_top = 24.0
+offset_right = 1000.0
+offset_bottom = 248.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Center"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 3
+
+[node name="Title" type="Label" parent="Center"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Centralizada"
+horizontal_alignment = 1
+
+[node name="Fit" type="ColorRect" parent="."]
+offset_left = 24.0
+offset_top = 308.0
+offset_right = 256.0
+offset_bottom = 532.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Fit"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="Title" type="Label" parent="Fit"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Proporção"
+horizontal_alignment = 1
+
+[node name="FitCenter" type="ColorRect" parent="."]
+offset_left = 272.0
+offset_top = 308.0
+offset_right = 504.0
+offset_bottom = 532.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="FitCenter"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="FitCenter"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Proporção centralizada"
+horizontal_alignment = 1
+
+[node name="Cover" type="ColorRect" parent="."]
+offset_left = 520.0
+offset_top = 308.0
+offset_right = 752.0
+offset_bottom = 532.0
+color = Color(0.086, 0.209, 0.271, 1)
+
+[node name="Picture" type="TextureRect" parent="Cover"]
+offset_right = 232.0
+offset_bottom = 224.0
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Title" type="Label" parent="Cover"]
+offset_top = 232.0
+offset_right = 232.0
+offset_bottom = 266.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Cobertura"
+horizontal_alignment = 1
+
+[node name="Clip" type="ColorRect" parent="."]
+offset_left = 768.0
+offset_top = 308.0
+offset_right = 1000.0
+offset_bottom = 532.0
+color = Color(0.086, 0.209, 0.271, 1)
+clip_contents = true
+
+[node name="Picture" type="TextureRect" parent="Clip"]
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 3
+offset_left = 128.0
+offset_top = 68.0
+offset_right = 242.0
+offset_bottom = 156.0
+flip_h = true
+
+[node name="Caption" type="Button" parent="."]
+offset_left = 768.0
+offset_top = 538.0
+offset_right = 1000.0
+offset_bottom = 584.0
+theme_override_colors/font_color = Color(0.93, 0.95, 0.92, 1)
+theme_override_font_sizes/font_size = 19
+text = "Alternar ajuste"
+
+[connection signal="pressed" from="Caption" to="." method="switch_view"]
