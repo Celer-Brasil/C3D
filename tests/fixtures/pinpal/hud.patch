@@ -1,0 +1,141 @@
+--- a/scenes/alley.tscn
++++ b/scenes/alley.tscn
+@@ -1,4 +1,4 @@
+-[gd_scene load_steps=29 format=3 uid="uid://w0ewsvscrvg0"]
++[gd_scene load_steps=30 format=3 uid="uid://w0ewsvscrvg0"]
+ 
+ [ext_resource type="PackedScene" uid="uid://bnvrnqg1ukdr" path="res://assets/models/bowling_lane.glb" id="1_hft12"]
+ [ext_resource type="Script" path="res://scenes/camera.gd" id="3_k0jbt"]
+@@ -38,20 +38,31 @@
+ exposure_multiplier = 1.28
+ auto_exposure_max_sensitivity = 234.5
+ 
++[sub_resource type="StyleBoxFlat" id="ScoreCard"]
++shadow_color = Color(0.015, 0.008, 0.035, 0.48)
++shadow_size = 13
++shadow_offset = Vector2(0, 6)
++bg_color = Color(0.06, 0.04, 0.12, 0.92)
++corner_radius_top_left = 22
++corner_radius_top_right = 22
++corner_radius_bottom_right = 22
++corner_radius_bottom_left = 22
++
+ [sub_resource type="Gradient" id="Gradient_2iwor"]
+-colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0)
++colors = PackedColorArray(0.26, 0.20, 0.32, 1, 0.26, 0.20, 0.32, 1)
+ 
+ [sub_resource type="GradientTexture2D" id="GradientTexture2D_7bt3c"]
+ gradient = SubResource("Gradient_2iwor")
+-height = 128
++width = 360
++height = 12
+ 
+ [sub_resource type="Gradient" id="Gradient_qfu4a"]
+-offsets = PackedFloat32Array(0, 0.183486, 0.811927, 1)
+-colors = PackedColorArray(0.509804, 0, 0.168627, 1, 1, 0, 0, 1, 1, 0, 0.0747664, 1, 0.509804, 0, 0.168627, 1)
++colors = PackedColorArray(1, 0.8, 0.32, 1, 1, 0.4, 0.24, 1)
+ 
+ [sub_resource type="GradientTexture2D" id="GradientTexture2D_g72bh"]
+ gradient = SubResource("Gradient_qfu4a")
+-height = 128
++width = 360
++height = 12
+ 
+ [sub_resource type="LabelSettings" id="LabelSettings_61w6a"]
+ font_size = 43
+@@ -283,33 +294,35 @@
+ grow_vertical = 2
+ script = ExtResource("6_m8vl5")
+ 
++[node name="ScoreCard" type="Panel" parent="UI"]
++layout_mode = 0
++offset_left = 32.0
++offset_top = 24.0
++offset_right = 448.0
++offset_bottom = 142.0
++mouse_filter = 2
++theme_override_styles/panel = SubResource("ScoreCard")
++
+ [node name="ProgressBar" type="TextureProgressBar" parent="UI"]
+-custom_minimum_size = Vector2(100, 0)
+-layout_mode = 1
+-anchors_preset = 8
+-anchor_left = 0.5
+-anchor_top = 0.5
+-anchor_right = 0.5
+-anchor_bottom = 0.5
+-offset_left = 142.0
+-offset_top = -121.0
+-offset_right = 242.0
+-offset_bottom = 7.0
+-grow_horizontal = 2
+-grow_vertical = 2
+-fill_mode = 3
++layout_mode = 0
++offset_left = 60.0
++offset_top = 104.0
++offset_right = 420.0
++offset_bottom = 116.0
+ texture_under = SubResource("GradientTexture2D_7bt3c")
+ texture_progress = SubResource("GradientTexture2D_g72bh")
+ 
+ [node name="Score" type="Label" parent="UI"]
+-layout_mode = 1
+-anchors_preset = 1
+-anchor_left = 1.0
+-anchor_right = 1.0
+-offset_left = -40.0
+-offset_bottom = 23.0
+-grow_horizontal = 0
+-text = "Score: 69"
++layout_mode = 0
++offset_left = 220.0
++offset_top = 38.0
++offset_right = 420.0
++offset_bottom = 92.0
++theme_override_colors/font_color = Color(1, 0.77, 0.29, 1)
++theme_override_font_sizes/font_size = 32
++text = "0 pts"
++horizontal_alignment = 2
++vertical_alignment = 1
+ 
+ [node name="ScorePopUp" type="Label" parent="UI"]
+ visible = false
+@@ -333,15 +346,15 @@
+ one_shot = true
+ 
+ [node name="FrameLabel" type="Label" parent="UI"]
+-layout_mode = 1
+-anchors_preset = 1
+-anchor_left = 1.0
+-anchor_right = 1.0
+-offset_left = -149.0
+-offset_right = -82.0
+-offset_bottom = 26.0
+-grow_horizontal = 0
+-text = "Frame: 1"
++layout_mode = 0
++offset_left = 60.0
++offset_top = 38.0
++offset_right = 220.0
++offset_bottom = 92.0
++theme_override_colors/font_color = Color(1, 0.95, 0.89, 1)
++theme_override_font_sizes/font_size = 24
++text = "Rodada 1"
++vertical_alignment = 1
+ 
+ [node name="MeshInstance3D2" type="MeshInstance3D" parent="."]
+ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.86, 2.2, -9.95)
+--- a/scenes/ui.gd
++++ b/scenes/ui.gd
+@@ -13,8 +13,8 @@
+ 
+ func _process(delta: float) -> void:
+ 	$ProgressBar.value = ball.throw_multiplier * 100.0
+-	$Score.text = "Score: %d" % ball.thrower.score
+-	$FrameLabel.text = "Frame: %d" % [GameManager.frames]
++	$Score.text = "%d pts" % ball.thrower.score
++	$FrameLabel.text = "Rodada %d" % [GameManager.frames + 1]
+ 
+ 
+ func show_score(score: String):

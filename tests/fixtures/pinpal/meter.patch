@@ -1,0 +1,51 @@
+--- a/scenes/alley.tscn
++++ b/scenes/alley.tscn
+@@ -6,4 +6,7 @@
+ [ext_resource type="PackedScene" uid="uid://dtcmvhg43k5dj" path="res://scenes/pins.tscn" id="5_tmo2k"]
+ [ext_resource type="Texture2D" path="res://assets/club.svg" id="7_club"]
++[ext_resource type="Texture2D" path="res://assets/track.svg" id="track"]
++[ext_resource type="Texture2D" path="res://assets/power.svg" id="power"]
++[ext_resource type="Texture2D" path="res://assets/marks.svg" id="marks"]
+ [ext_resource type="Script" path="res://scenes/ui.gd" id="6_m8vl5"]
+ 
+@@ -39,20 +42,4 @@
+ exposure_multiplier = 1.28
+ auto_exposure_max_sensitivity = 234.5
+-
+-[sub_resource type="Gradient" id="Gradient_2iwor"]
+-colors = PackedColorArray(0.26, 0.20, 0.32, 1, 0.26, 0.20, 0.32, 1)
+-
+-[sub_resource type="GradientTexture2D" id="GradientTexture2D_7bt3c"]
+-gradient = SubResource("Gradient_2iwor")
+-width = 360
+-height = 12
+-
+-[sub_resource type="Gradient" id="Gradient_qfu4a"]
+-colors = PackedColorArray(1, 0.8, 0.32, 1, 1, 0.4, 0.24, 1)
+-
+-[sub_resource type="GradientTexture2D" id="GradientTexture2D_g72bh"]
+-gradient = SubResource("Gradient_qfu4a")
+-width = 360
+-height = 12
+ 
+ [sub_resource type="LabelSettings" id="LabelSettings_61w6a"]
+@@ -302,9 +289,15 @@
+ layout_mode = 0
+ offset_left = 60.0
+-offset_top = 104.0
++offset_top = 96.0
+ offset_right = 420.0
+-offset_bottom = 116.0
+-texture_under = SubResource("GradientTexture2D_7bt3c")
+-texture_progress = SubResource("GradientTexture2D_g72bh")
++offset_bottom = 120.0
++nine_patch_stretch = true
++stretch_margin_left = 12
++stretch_margin_top = 10
++stretch_margin_right = 12
++stretch_margin_bottom = 10
++texture_under = ExtResource("track")
++texture_progress = ExtResource("power")
++texture_over = ExtResource("marks")
+ 
+ [node name="Score" type="Label" parent="UI"]

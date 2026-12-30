@@ -1,0 +1,21 @@
+--- a/project.godot
++++ b/project.godot
+@@ -10,7 +10,7 @@
+ 
+ [application]
+ 
+-config/name="PinPal Bowling"
++config/name="PinPal Fit"
+ run/main_scene="res://scenes/main_menu.tscn"
+ config/features=PackedStringArray("4.1", "GL Compatibility")
+ config/icon="res://icon.svg"
+--- a/scenes/main_menu.tscn
++++ b/scenes/main_menu.tscn
+@@ -125,6 +125,7 @@
+ grow_vertical = 2
+ texture = ExtResource("2_vx6pp")
+ flip_h = true
++stretch_mode = 6
+ 
+ [node name="Backdrop" type="Panel" parent="."]
+ offset_left = 72.0

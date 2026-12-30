@@ -1,0 +1,279 @@
+--- a/scenes/main_menu.gd
++++ b/scenes/main_menu.gd
+@@ -61,8 +61,12 @@ func _on_quit_pressed() -> void:
+ 
+ func _on_credits_pressed() -> void:
+ 	credits.visible = not credits.visible
+-	$Controls.visible = not $Controls.visible
+-	$Title.visible = not $Title.visible
++	if credits.visible:
++		$HBoxContainer/MainButtons/Credits.text = "Voltar"
++		$Controls.text = "Arraste para ler.\nToque em Voltar para fechar."
++	else:
++		$HBoxContainer/MainButtons/Credits.text = "Créditos"
++		$Controls.text = "Use as setas para mirar.\nSegure e solte para lançar."
+ 
+ 
+ func _on_practice_pressed() -> void:
+--- a/scenes/main_menu.tscn
++++ b/scenes/main_menu.tscn
+@@ -1,24 +1,119 @@
+-[gd_scene load_steps=4 format=3 uid="uid://c1rl5cjsfvo68"]
++[gd_scene load_steps=13 format=3 uid="uid://c1rl5cjsfvo68"]
+ 
+ [ext_resource type="Script" path="res://scenes/main_menu.gd" id="1_sgl4v"]
+ [ext_resource type="Texture2D" uid="uid://k4perix4p83k" path="res://assets/background_ss.png" id="2_vx6pp"]
+ 
+-[sub_resource type="LabelSettings" id="LabelSettings_6tvan"]
+-font_size = 40
+-font_color = Color(0.74902, 0.741176, 0, 1)
+-outline_size = 4
+-outline_color = Color(0.462745, 0.160784, 0, 1)
+-shadow_size = 4
+-shadow_color = Color(0, 0, 0, 1)
+-shadow_offset = Vector2(4.4, 3.41)
++[sub_resource type="StyleBoxFlat" id="Smoke"]
++shadow_color = Color(0.015, 0.008, 0.035, 0.58)
++shadow_size = 30
++shadow_offset = Vector2(0, 12)
++bg_color = Color(0.09, 0.055, 0.14, 0.96)
++border_width_left = 2
++border_width_top = 2
++border_width_right = 2
++border_width_bottom = 2
++border_color = Color(0.58, 0.46, 0.51, 1)
++corner_radius_top_left = 38
++corner_radius_top_right = 38
++corner_radius_bottom_right = 38
++corner_radius_bottom_left = 38
+ 
+-[node name="MainMenu" type="Control"]
++[sub_resource type="StyleBoxFlat" id="Button"]
++bg_color = Color(0.24, 0.18, 0.29, 1)
++border_width_left = 2
++border_width_top = 2
++border_width_right = 2
++border_width_bottom = 2
++border_color = Color(0.43, 0.34, 0.5, 1)
++corner_radius_top_left = 20
++corner_radius_top_right = 20
++corner_radius_bottom_right = 20
++corner_radius_bottom_left = 20
++
++[sub_resource type="StyleBoxFlat" id="Primary"]
++shadow_color = Color(0.015, 0.008, 0.035, 0.38)
++shadow_size = 12
++shadow_offset = Vector2(0, 5)
++bg_color = Color(1, 0.76, 0.31, 1)
++corner_radius_top_left = 20
++corner_radius_top_right = 20
++corner_radius_bottom_right = 20
++corner_radius_bottom_left = 20
++
++[sub_resource type="StyleBoxFlat" id="Pressed"]
++bg_color = Color(0.97, 0.46, 0.22, 1)
++corner_radius_top_left = 20
++corner_radius_top_right = 20
++corner_radius_bottom_right = 20
++corner_radius_bottom_left = 20
++
++[sub_resource type="StyleBoxFlat" id="Hover"]
++bg_color = Color(0.43, 0.29, 0.48, 1)
++corner_radius_top_left = 20
++corner_radius_top_right = 20
++corner_radius_bottom_right = 20
++corner_radius_bottom_left = 20
++
++[sub_resource type="StyleBoxFlat" id="Paper"]
++shadow_color = Color(0.015, 0.008, 0.035, 0.5)
++shadow_size = 24
++shadow_offset = Vector2(0, 10)
++content_margin_left = 24.0
++content_margin_top = 18.0
++content_margin_right = 24.0
++content_margin_bottom = 18.0
++bg_color = Color(0.09, 0.055, 0.14, 0.97)
++corner_radius_top_left = 22
++corner_radius_top_right = 22
++corner_radius_bottom_right = 22
++corner_radius_bottom_left = 22
++
++[sub_resource type="StyleBoxFlat" id="Grip"]
++content_margin_left = 7.0
++content_margin_right = 7.0
++bg_color = Color(1, 0.76, 0.31, 1)
++corner_radius_top_left = 7
++corner_radius_top_right = 7
++corner_radius_bottom_right = 7
++corner_radius_bottom_left = 7
++
++[sub_resource type="StyleBoxFlat" id="Track"]
++content_margin_left = 10.0
++content_margin_right = 10.0
++bg_color = Color(0.24, 0.18, 0.29, 1)
++corner_radius_top_left = 7
++corner_radius_top_right = 7
++corner_radius_bottom_right = 7
++corner_radius_bottom_left = 7
++
++[sub_resource type="Theme" id="Menu"]
++VScrollBar/styles/scroll = SubResource("Track")
++VScrollBar/styles/grabber = SubResource("Grip")
++VScrollBar/styles/grabber_highlight = SubResource("Grip")
++VScrollBar/styles/grabber_pressed = SubResource("Pressed")
++Button/font_sizes/font_size = 32
++Button/colors/font_color = Color(1, 0.95, 0.89, 1)
++Button/colors/font_pressed_color = Color(0.12, 0.06, 0.13, 1)
++Button/styles/normal = SubResource("Button")
++Button/styles/hover = SubResource("Hover")
++Button/styles/pressed = SubResource("Pressed")
++ScrollContainer/styles/panel = SubResource("Paper")
++Label/font_sizes/font_size = 24
++
++[sub_resource type="LabelSettings" id="Heading"]
++font_size = 52
++font_color = Color(1, 0.95, 0.86, 1)
++outline_size = 2
++outline_color = Color(1, 0.95, 0.86, 1)
++
++[node name="MainMenu" type="Control" groups=["c3d_hide_touch"]]
+ layout_mode = 3
+ anchors_preset = 15
+ anchor_right = 1.0
+ anchor_bottom = 1.0
+ grow_horizontal = 2
+ grow_vertical = 2
++theme = SubResource("Menu")
+ script = ExtResource("1_sgl4v")
+ 
+ [node name="TextureRect" type="TextureRect" parent="."]
+@@ -31,47 +126,51 @@ grow_vertical = 2
+ texture = ExtResource("2_vx6pp")
+ flip_h = true
+ 
++[node name="Backdrop" type="Panel" parent="."]
++offset_left = 72.0
++offset_top = 88.0
++offset_right = 600.0
++offset_bottom = 812.0
++theme_override_styles/panel = SubResource("Smoke")
++
+ [node name="Title" type="Label" parent="."]
+-layout_mode = 1
+-anchors_preset = 5
+-anchor_left = 0.5
+-anchor_right = 0.5
+-offset_left = -141.0
+-offset_top = 113.0
+-offset_right = 141.0
+-offset_bottom = 171.0
+-grow_horizontal = 2
++offset_left = 105.0
++offset_top = 145.0
++offset_right = 567.0
++offset_bottom = 225.0
+ text = "PinPal Bowling"
+-label_settings = SubResource("LabelSettings_6tvan")
++label_settings = SubResource("Heading")
++horizontal_alignment = 1
++vertical_alignment = 1
+ 
+ [node name="HBoxContainer" type="HBoxContainer" parent="."]
+-layout_mode = 1
+-anchors_preset = 15
+-anchor_right = 1.0
+-anchor_bottom = 1.0
+-grow_horizontal = 2
+-grow_vertical = 2
++offset_left = 122.0
++offset_top = 88.0
++offset_right = 1528.0
++offset_bottom = 812.0
++theme_override_constants/separation = 86
+ 
+ [node name="MainButtons" type="VBoxContainer" parent="HBoxContainer"]
+ layout_mode = 2
+-theme_override_constants/separation = 5
++theme_override_constants/separation = 18
+ alignment = 1
+ 
+ [node name="Practice" type="Button" parent="HBoxContainer/MainButtons"]
+-custom_minimum_size = Vector2(150, 40)
++custom_minimum_size = Vector2(428, 106)
+ layout_mode = 2
+-text = "Practice"
++theme_override_styles/normal = SubResource("Primary")
++theme_override_colors/font_color = Color(0.14, 0.08, 0.11, 1)
++text = "Jogar"
+ 
+ [node name="Credits" type="Button" parent="HBoxContainer/MainButtons"]
+-custom_minimum_size = Vector2(150, 40)
++custom_minimum_size = Vector2(428, 96)
+ layout_mode = 2
+-text = "Credits"
++text = "Créditos"
+ 
+ [node name="Quit" type="Button" parent="HBoxContainer/MainButtons"]
+-custom_minimum_size = Vector2(150, 40)
++custom_minimum_size = Vector2(428, 96)
+ layout_mode = 2
+-text = "Quit
+-"
++text = "Sair"
+ 
+ [node name="Credits" type="VBoxContainer" parent="HBoxContainer"]
+ visible = false
+@@ -81,24 +180,26 @@ size_flags_horizontal = 3
+ [node name="ScrollContainer" type="ScrollContainer" parent="HBoxContainer/Credits"]
+ layout_mode = 2
+ size_flags_vertical = 3
++horizontal_scroll_mode = 0
+ 
+ [node name="Credits" type="Label" parent="HBoxContainer/Credits/ScrollContainer"]
+ layout_mode = 2
+ size_flags_horizontal = 3
+ size_flags_vertical = 1
++theme_override_font_sizes/font_size = 21
++autowrap_mode = 3
+ text = "Credits"
+ 
+ [node name="Controls" type="Label" parent="."]
+-layout_mode = 1
+-anchors_preset = 1
+-anchor_left = 1.0
+-anchor_right = 1.0
+-offset_left = -40.0
+-offset_bottom = 23.0
+-grow_horizontal = 0
+-text = "A and D to move sideways
+-Left and Right arrows to rotate
+-Spacebar to charge throw"
++offset_left = 102.0
++offset_top = 665.0
++offset_right = 570.0
++offset_bottom = 768.0
++theme_override_colors/font_color = Color(0.85, 0.78, 0.87, 1)
++horizontal_alignment = 1
++vertical_alignment = 1
++text = "Use as setas para mirar.
++Segure e solte para lançar."
+ 
+ [connection signal="pressed" from="HBoxContainer/MainButtons/Practice" to="." method="_on_practice_pressed"]
+ [connection signal="pressed" from="HBoxContainer/MainButtons/Credits" to="." method="_on_credits_pressed"]
+--- a/project.godot
++++ b/project.godot
+@@ -23,6 +23,8 @@
+ 
+ window/size/viewport_width=1600
+ window/size/viewport_height=900
++window/stretch/mode="canvas_items"
++window/stretch/aspect="expand"
+ 
+ [input]
+ 
+@@ -62,4 +64,4 @@
+ [rendering]
+ 
+-renderer/rendering_method="gl_compatibility"
++renderer/rendering_method="mobile"
+ renderer/rendering_method.mobile="gl_compatibility"

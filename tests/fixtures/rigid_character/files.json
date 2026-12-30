@@ -1,0 +1,30 @@
+{
+  "revision": "64e8cd6dd1495acf1dfa1461d632b9b18abeab0e",
+  "prefix": "3d/rigidbody_character/",
+  "files": {
+    "3d/rigidbody_character/README.md": "db872263f95c9ae73d1cadf267d26e5eb7e91984",
+    "3d/rigidbody_character/cube_rigidbody.tscn": "628e8566816341045e09cf7cbf625ebdad26245e",
+    "3d/rigidbody_character/cubelib.tres": "9f617c8bb8dca99e656fcd8bdccef9183eb24abb",
+    "3d/rigidbody_character/icon.webp": "7bab8203f5d364d041f7662d810636b05b2b688a",
+    "3d/rigidbody_character/icon.webp.import": "de8cc47380834ed16cc9d5feb7baa0fbbb3ef125",
+    "3d/rigidbody_character/level.gd": "1e8af7b7e6062d2fe40799b78e0524b10e0b5b4d",
+    "3d/rigidbody_character/level.gd.uid": "8f9fb90326e1db96b5029fa18505314497d7c89b",
+    "3d/rigidbody_character/level.tscn": "e486a46eeb9bedb9d5f3a68ec448f95f4ecc2b8a",
+    "3d/rigidbody_character/models/cube.glb": "771c83e9c1a5004fef3a0bf11ea8c793d62edce2",
+    "3d/rigidbody_character/models/cube.glb.import": "faef8c09a965c895a44fab830368fd1d47c38af5",
+    "3d/rigidbody_character/models/cube.mesh": "896ea7a429604d57a7d5a8645b56f08d91f59969",
+    "3d/rigidbody_character/models/cube_material.tres": "beecaeed69443bfa826e43d93afd2ff33eb27b38",
+    "3d/rigidbody_character/models/mushroom.glb": "722ec69ac8beddaa597326bf287faa4cff7d7a98",
+    "3d/rigidbody_character/models/mushroom.glb.import": "f2fb94c6e4f39452d61e7e9a77d629f0352fa269",
+    "3d/rigidbody_character/models/white_cube_material.tres": "ecca6382c9dc3e43c6c0d4e81fc226dc5560a45a",
+    "3d/rigidbody_character/models/white_wood.png": "a570227e8361583fb6d700053fc4e572332b9f26",
+    "3d/rigidbody_character/models/white_wood.png.import": "41b1bf3b1fddeb5fdf5d7b4f707cc188a16d8819",
+    "3d/rigidbody_character/player/cubio.gd": "d52b5907426d5b67c26450b7bb83b2371bd96e70",
+    "3d/rigidbody_character/player/cubio.gd.uid": "0e0545bb90440c0d19823c242d69ae284fc415d7",
+    "3d/rigidbody_character/player/cubio.tscn": "b49cfee1a03ec694eca9796a3103af21bfc4b3ef",
+    "3d/rigidbody_character/player/follow_camera.gd": "246f4fa184806a8fecff0a1606c21c3cb2fefe5e",
+    "3d/rigidbody_character/player/follow_camera.gd.uid": "5bff3f16d09955d9209877958559c726b5f26068",
+    "3d/rigidbody_character/project.godot": "a5d2e5ec02c9549262248993585114859e2ac293",
+    "LICENSE.md": "05519693673e35cc80bba699e69af3de1d9886d7"
+  }
+}

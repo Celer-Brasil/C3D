@@ -1,0 +1,64 @@
+--- a/project.godot
++++ b/project.godot
+@@ -10,7 +10,7 @@
+ 
+ [application]
+ 
+-config/name="PinPal Fit"
++config/name="PinPal Luz"
+ run/main_scene="res://scenes/main_menu.tscn"
+ config/features=PackedStringArray("4.1", "GL Compatibility")
+ config/icon="res://icon.svg"
+--- a/scenes/main_menu.tscn
++++ b/scenes/main_menu.tscn
+@@ -1,7 +1,10 @@
+-[gd_scene load_steps=13 format=3 uid="uid://c1rl5cjsfvo68"]
++[gd_scene load_steps=15 format=3 uid="uid://c1rl5cjsfvo68"]
+ 
+ [ext_resource type="Script" path="res://scenes/main_menu.gd" id="1_sgl4v"]
+ [ext_resource type="Texture2D" uid="uid://k4perix4p83k" path="res://assets/background_ss.png" id="2_vx6pp"]
++
++[ext_resource type="Texture2D" path="res://assets/glow.svg" id="3_light"]
++[ext_resource type="Texture2D" path="res://assets/pins.svg" id="4_pins"]
+ 
+ [sub_resource type="StyleBoxFlat" id="Smoke"]
+ shadow_color = Color(0.015, 0.008, 0.035, 0.58)
+@@ -126,6 +129,38 @@
+ texture = ExtResource("2_vx6pp")
+ flip_h = true
+ stretch_mode = 6
++self_modulate = Color(0.38, 0.27, 0.48, 1)
++
++[node name="Art" type="Control" parent="."]
++offset_left = 660.0
++offset_top = 70.0
++offset_right = 1510.0
++offset_bottom = 830.0
++mouse_filter = 2
++
++[node name="Rose" type="TextureRect" parent="Art"]
++offset_right = 736.0
++offset_bottom = 736.0
++self_modulate = Color(1, 0.08, 0.33, 0.75)
++texture = ExtResource("3_light")
++mouse_filter = 2
++
++[node name="Gold" type="TextureRect" parent="Art"]
++offset_left = 250.0
++offset_top = 38.0
++offset_right = 842.0
++offset_bottom = 630.0
++self_modulate = Color(1, 0.54, 0.05, 0.62)
++texture = ExtResource("3_light")
++mouse_filter = 2
++
++[node name="Pins" type="TextureRect" parent="Art"]
++offset_left = 73.0
++offset_top = 58.0
++offset_right = 777.0
++offset_bottom = 674.0
++texture = ExtResource("4_pins")
++mouse_filter = 2
+ 
+ [node name="Backdrop" type="Panel" parent="."]
+ offset_left = 72.0

@@ -1,0 +1,356 @@
+--- a/project.godot
++++ b/project.godot
+@@ -11,5 +11,5 @@
+ [application]
+ 
+-config/name="Minesweeper"
++config/name="Campo Minado"
+ config/tags=PackedStringArray("learning")
+ run/main_scene="res://scenes/game.tscn"
+--- a/scripts/game.gd
++++ b/scripts/game.gd
+@@ -78,5 +78,5 @@
+ # update the time elapsed counter
+ func update_time() -> void:
+-	time_elapsed.text = "Time: %02d:%02d" % [minutes, seconds]
++	time_elapsed.text = "Tempo  %02d:%02d" % [minutes, seconds]
+ 
+ 
+@@ -87,22 +87,22 @@
+ 	## so edge cases like mines > total tiles need to be checked
+ 	if is_first_click:
+-		mine_counter.text = "Mines: ???"
++		mine_counter.text = "Minas  ???"
+ 	else:
+-		mine_counter.text = "Mines: %s" % mine_guesses
++		mine_counter.text = "Minas  %s" % mine_guesses
+ 
+ 
+ # update custom game's row counter
+ func update_row_custom_counter(value: int) -> void:
+-	row_counter.text = "Rows: %s" % value
++	row_counter.text = "Linhas  %s" % value
+ 
+ 
+ # update custom game's column counter
+ func update_column_custom_counter(value: int) -> void:
+-	column_counter.text = "Columns: %s" % value
++	column_counter.text = "Colunas  %s" % value
+ 
+ 
+ # update custom game's row counter
+ func update_mine_custom_counter(value: int) -> void:
+-	mine_counter_2.text = "Mines: %s" % value
++	mine_counter_2.text = "Minas  %s" % value
+ 
+ 
+@@ -274,5 +274,5 @@
+ 			timer.stop()
+ 			message.show()
+-			message.text = "You Lost!"
++			message.text = "Explodiu!"
+ 			can_click = false
+ 			tile.texture_normal = MINE_SELECTED
+@@ -412,5 +412,5 @@
+ 				mine_guesses = 0
+ 				message.show()
+-				message.text = "You Won!"
++				message.text = "Vitória!"
+ 				timer.stop()
+ 				can_click = false
+--- a/scenes/game.tscn
++++ b/scenes/game.tscn
+@@ -1,3 +1,3 @@
+-[gd_scene load_steps=5 format=3 uid="uid://6buicxxj4a1p"]
++[gd_scene load_steps=10 format=3 uid="uid://6buicxxj4a1p"]
+ 
+ [ext_resource type="Script" path="res://scripts/game.gd" id="1_m35v1"]
+@@ -7,8 +7,44 @@
+ 
+ [sub_resource type="LabelSettings" id="LabelSettings_d4yan"]
+-font_size = 32
++font_size = 30
++font_color = Color(1, 0.76, 0.32, 1)
+ 
+ [sub_resource type="LabelSettings" id="LabelSettings_b1gra"]
+-font_size = 18
++font_size = 21
++
++[sub_resource type="StyleBoxFlat" id="PanelCard"]
++bg_color = Color(0.078, 0.13, 0.2, 1)
++corner_radius_top_left = 24
++corner_radius_top_right = 24
++corner_radius_bottom_left = 24
++corner_radius_bottom_right = 24
++
++[sub_resource type="StyleBoxFlat" id="Board"]
++bg_color = Color(0.063, 0.101, 0.155, 1)
++corner_radius_top_left = 24
++corner_radius_top_right = 24
++corner_radius_bottom_left = 24
++corner_radius_bottom_right = 24
++
++[sub_resource type="StyleBoxFlat" id="Key"]
++bg_color = Color(0.14, 0.22, 0.305, 1)
++corner_radius_top_left = 14
++corner_radius_top_right = 14
++corner_radius_bottom_left = 14
++corner_radius_bottom_right = 14
++
++[sub_resource type="StyleBoxFlat" id="Down"]
++bg_color = Color(0.07, 0.4, 0.39, 1)
++corner_radius_top_left = 14
++corner_radius_top_right = 14
++corner_radius_bottom_left = 14
++corner_radius_bottom_right = 14
++
++[sub_resource type="StyleBoxFlat" id="Start"]
++bg_color = Color(0.94, 0.69, 0.215, 1)
++corner_radius_top_left = 14
++corner_radius_top_right = 14
++corner_radius_bottom_left = 14
++corner_radius_bottom_right = 14
+ 
+ [node name="Game" type="Node"]
+@@ -24,8 +60,7 @@
+ grow_horizontal = 2
+ grow_vertical = 2
+-color = Color(0.242188, 0.242188, 0.242188, 1)
++color = Color(0.035, 0.064, 0.105, 1)
+ 
+ [node name="Control" type="Control" parent="."]
+-z_index = 2
+ layout_mode = 3
+ anchors_preset = 15
+@@ -35,33 +70,163 @@
+ grow_vertical = 2
+ 
++[node name="Stats" type="Panel" parent="Control"]
++layout_mode = 0
++offset_left = 12.0
++offset_top = 10.0
++offset_right = 234.0
++offset_bottom = 790.0
++mouse_filter = 2
++theme_override_styles/panel = SubResource("PanelCard")
++
++[node name="Field" type="Panel" parent="Control"]
++layout_mode = 0
++offset_left = 246.0
++offset_top = 10.0
++offset_right = 1034.0
++offset_bottom = 790.0
++mouse_filter = 2
++theme_override_styles/panel = SubResource("Board")
++
++[node name="Setup" type="Panel" parent="Control"]
++layout_mode = 0
++offset_left = 1046.0
++offset_top = 10.0
++offset_right = 1268.0
++offset_bottom = 790.0
++mouse_filter = 2
++theme_override_styles/panel = SubResource("PanelCard")
++
++[node name="Title" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 36.0
++offset_top = 45.0
++offset_right = 230.0
++offset_bottom = 87.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 35
++theme_override_colors/font_color = Color(0.39, 0.92, 0.81, 1)
++text = "CAMPO"
++
++[node name="Subtitle" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 36.0
++offset_top = 84.0
++offset_right = 230.0
++offset_bottom = 126.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 35
++theme_override_colors/font_color = Color(0.39, 0.92, 0.81, 1)
++text = "MINADO"
++
++[node name="Modes" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 37.0
++offset_top = 486.0
++offset_right = 231.0
++offset_bottom = 528.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 18
++theme_override_colors/font_color = Color(0.39, 0.92, 0.81, 1)
++text = "DIFICULDADE"
++
++[node name="Help" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 1072.0
++offset_top = 45.0
++offset_right = 1266.0
++offset_bottom = 87.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 18
++theme_override_colors/font_color = Color(0.39, 0.92, 0.81, 1)
++text = "COMO JOGAR"
++
++[node name="Touch" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 1072.0
++offset_top = 100.0
++offset_right = 1266.0
++offset_bottom = 142.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 19
++theme_override_colors/font_color = Color(0.74, 0.83, 0.93, 1)
++text = "Toque para abrir."
++
++[node name="Flag" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 1072.0
++offset_top = 146.0
++offset_right = 1266.0
++offset_bottom = 188.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 19
++theme_override_colors/font_color = Color(0.74, 0.83, 0.93, 1)
++text = "Segure para"
++
++[node name="FlagMore" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 1072.0
++offset_top = 171.0
++offset_right = 1266.0
++offset_bottom = 213.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 19
++theme_override_colors/font_color = Color(0.74, 0.83, 0.93, 1)
++text = "marcar uma mina."
++
++[node name="SetupTitle" type="Label" parent="Control"]
++layout_mode = 0
++offset_left = 1072.0
++offset_top = 384.0
++offset_right = 1266.0
++offset_bottom = 426.0
++mouse_filter = 2
++theme_override_font_sizes/font_size = 18
++theme_override_colors/font_color = Color(0.39, 0.92, 0.81, 1)
++text = "PERSONALIZAR"
++
+ [node name="Easy" type="Button" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 544.0
+-offset_right = 208.0
+-offset_bottom = 592.0
++offset_left = 32.0
++offset_top = 536.0
++offset_right = 214.0
++offset_bottom = 596.0
+ focus_mode = 1
+-theme_override_font_sizes/font_size = 18
+-text = "Easy"
++theme_override_styles/normal = SubResource("Key")
++theme_override_styles/hover = SubResource("Key")
++theme_override_styles/pressed = SubResource("Down")
++theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
++theme_override_colors/font_hover_color = Color(0.92, 0.96, 1, 1)
++theme_override_font_sizes/font_size = 21
++text = "Fácil"
+ 
+ [node name="Normal" type="Button" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 624.0
+-offset_right = 208.0
+-offset_bottom = 672.0
++offset_left = 32.0
++offset_top = 616.0
++offset_right = 214.0
++offset_bottom = 676.0
+ focus_mode = 1
+-theme_override_font_sizes/font_size = 18
++theme_override_styles/normal = SubResource("Key")
++theme_override_styles/hover = SubResource("Key")
++theme_override_styles/pressed = SubResource("Down")
++theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
++theme_override_colors/font_hover_color = Color(0.92, 0.96, 1, 1)
++theme_override_font_sizes/font_size = 21
+ text = "Normal"
+ 
+ [node name="Hard" type="Button" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 704.0
+-offset_right = 208.0
+-offset_bottom = 752.0
++offset_left = 32.0
++offset_top = 696.0
++offset_right = 214.0
++offset_bottom = 756.0
+ focus_mode = 1
+-theme_override_font_sizes/font_size = 18
+-text = "Hard"
++theme_override_styles/normal = SubResource("Key")
++theme_override_styles/hover = SubResource("Key")
++theme_override_styles/pressed = SubResource("Down")
++theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
++theme_override_colors/font_hover_color = Color(0.92, 0.96, 1, 1)
++theme_override_font_sizes/font_size = 21
++text = "Difícil"
+ 
+ [node name="CustomGame" type="Button" parent="Control"]
+@@ -72,13 +237,18 @@
+ offset_bottom = 768.0
+ focus_mode = 1
+-theme_override_font_sizes/font_size = 18
+-text = "Custom game"
++theme_override_styles/normal = SubResource("Start")
++theme_override_styles/hover = SubResource("Start")
++theme_override_styles/pressed = SubResource("Down")
++theme_override_colors/font_color = Color(0.08, 0.1, 0.15, 1)
++theme_override_colors/font_hover_color = Color(0.08, 0.1, 0.15, 1)
++theme_override_font_sizes/font_size = 21
++text = "Nova partida"
+ 
+ [node name="MineCounter" type="Label" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 48.0
+-offset_right = 224.0
+-offset_bottom = 82.0
++offset_left = 36.0
++offset_top = 194.0
++offset_right = 232.0
++offset_bottom = 234.0
+ text = "MINES: 999999"
+ label_settings = SubResource("LabelSettings_xgd6b")
+@@ -86,8 +256,8 @@
+ [node name="TimeElapsed" type="Label" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 96.0
+-offset_right = 224.0
+-offset_bottom = 130.0
++offset_left = 36.0
++offset_top = 249.0
++offset_right = 232.0
++offset_bottom = 289.0
+ text = "TIME: 999:99"
+ label_settings = SubResource("LabelSettings_xgd6b")
+@@ -95,8 +265,8 @@
+ [node name="Message" type="Label" parent="Control"]
+ layout_mode = 0
+-offset_left = 48.0
+-offset_top = 192.0
+-offset_right = 224.0
+-offset_bottom = 237.0
++offset_left = 36.0
++offset_top = 333.0
++offset_right = 232.0
++offset_bottom = 381.0
+ text = "MESSAGE"
+ label_settings = SubResource("LabelSettings_d4yan")

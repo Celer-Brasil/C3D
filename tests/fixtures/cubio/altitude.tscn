@@ -1,0 +1,69 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://player/altitude.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="surface"]
+bg_color = Color(0.037, 0.09, 0.18, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.68, 0.88, 1, 0.46)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+
+[sub_resource type="StyleBoxFlat" id="track"]
+bg_color = Color(0.21, 0.32, 0.44, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="bar"]
+bg_color = Color(0.35, 0.95, 0.85, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="Altitude" type="Panel"]
+offset_left = 26.0
+offset_top = 26.0
+offset_right = 280.0
+offset_bottom = 108.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("surface")
+script = ExtResource("1")
+
+[node name="Title" type="Label" parent="."]
+offset_left = 20.0
+offset_top = 10.0
+offset_right = 126.0
+offset_bottom = 48.0
+theme_override_colors/font_color = Color(0.43, 0.98, 0.88, 1)
+theme_override_font_sizes/font_size = 18
+text = "ALTITUDE"
+vertical_alignment = 1
+
+[node name="Meters" type="Label" parent="."]
+offset_left = 124.0
+offset_top = 8.0
+offset_right = 234.0
+offset_bottom = 48.0
+theme_override_font_sizes/font_size = 23
+text = "2 / 14 m"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Gauge" type="ProgressBar" parent="."]
+offset_left = 20.0
+offset_top = 55.0
+offset_right = 234.0
+offset_bottom = 63.0
+theme_override_styles/background = SubResource("track")
+theme_override_styles/fill = SubResource("bar")
+max_value = 14.0
+value = 2.0
+show_percentage = false

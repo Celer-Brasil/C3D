@@ -1,0 +1,26 @@
+{
+  "revision": "64e8cd6dd1495acf1dfa1461d632b9b18abeab0e",
+  "files": {
+    "3d/kinematic_character/README.md": "915ebf70fa417c2cc3a1c2e0beeaccea6ff8ea79",
+    "3d/kinematic_character/cubelib.tres": "657ce4f722e2e51ca77aa1a6563ca97601fef8bc",
+    "3d/kinematic_character/icon.webp": "6833531483485d71f6831d0a2645bad0383f82c1",
+    "3d/kinematic_character/icon.webp.import": "65a4ab381ae4df23e40359fed9cddcc495c5bf02",
+    "3d/kinematic_character/level.tscn": "fc807d2ea8109b2ba76b6a800f83553dd7c0b98f",
+    "3d/kinematic_character/models/cube.glb": "771c83e9c1a5004fef3a0bf11ea8c793d62edce2",
+    "3d/kinematic_character/models/cube.glb.import": "22e35544251c3b4f1accbb155db826c0cd1eb936",
+    "3d/kinematic_character/models/cube.mesh": "39c33798cedc3618da55073cb6eae84af9abb57e",
+    "3d/kinematic_character/models/cube_material.tres": "42dffa52d2867ffcfe9f30a9f6af939fff7579d2",
+    "3d/kinematic_character/models/mushroom.glb": "722ec69ac8beddaa597326bf287faa4cff7d7a98",
+    "3d/kinematic_character/models/mushroom.glb.import": "85e4b1a99f9b5a712db9fe8c7b7b3e699bf535be",
+    "3d/kinematic_character/models/white_cube_material.tres": "ec0e7714d3aea45f44d75ae546c77341003d6ff3",
+    "3d/kinematic_character/models/white_wood.png": "a570227e8361583fb6d700053fc4e572332b9f26",
+    "3d/kinematic_character/models/white_wood.png.import": "c102b940c8e95e1d5061d358c1cd786c4990b68c",
+    "3d/kinematic_character/player/cubio.gd": "1d4399bac8b8b4f28da7f633cdb8ec9dbe2c055e",
+    "3d/kinematic_character/player/cubio.gd.uid": "6d301e6b601be3dd44f46fbd1222d916b7e40d09",
+    "3d/kinematic_character/player/cubio.tscn": "f4c066fc293bc802b6ce8722a5e5934175b9ff30",
+    "3d/kinematic_character/player/follow_camera.gd": "ca1e57bfc7c60ed2485300dbd3d136a9953f7edd",
+    "3d/kinematic_character/player/follow_camera.gd.uid": "e05cfa7dd7b826b99fe84c64b1b407357a5d8a8d",
+    "3d/kinematic_character/project.godot": "a5fd6fc019e7fa7b991076b8e5f22a367610103a",
+    "LICENSE.md": "05519693673e35cc80bba699e69af3de1d9886d7"
+  }
+}

@@ -1,0 +1,8 @@
+config_version=5
+[application]
+config/name="Ray Lab"
+run/main_scene="res://world.tscn"
+[physics]
+common/physics_ticks_per_second=60
+[rendering]
+renderer/rendering_method="gl_compatibility"

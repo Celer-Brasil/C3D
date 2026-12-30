@@ -1,0 +1,10 @@
+--- a/scenes/ball.gd
++++ b/scenes/ball.gd
+@@ -71,6 +71,7 @@
+ 
+ func _on_timer_timeout() -> void:
+ 	reset()
++	GameManager.pins.ball = self
+ 	GameManager.pins.reset_pins()
+ 
+ 

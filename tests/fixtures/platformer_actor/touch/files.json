@@ -1,0 +1,16 @@
+{
+  "revision": "64e8cd6dd1495acf1dfa1461d632b9b18abeab0e",
+  "prefix": "3d/platformer/",
+  "files": {
+    "3d/platformer/touch_screen_ui.gd": "6a1468a11154c822d62184e46817110a58c704b4",
+    "3d/platformer/touch_screen_ui.gd.uid": "47bb9d1b39bcb1f9ccf584afa88db51ad24a532e",
+    "3d/platformer/touch_screen_ui/touch_screen_ui.tscn": "30aa281a78a58dac166f2ad4c0f576fc6d77a89c",
+    "3d/platformer/touch_screen_ui/virtual_joystick/textures/joystick_base_outline.png": "7cae462a42a4cea25b231f28587b41b03775128c",
+    "3d/platformer/touch_screen_ui/virtual_joystick/textures/joystick_base_outline.png.import": "0a1abf633533260b88afed359abb401bee00dcd6",
+    "3d/platformer/touch_screen_ui/virtual_joystick/textures/joystick_tip_arrows.png": "b4caa99b3cba63497743fd2911e6d912b2f48b9e",
+    "3d/platformer/touch_screen_ui/virtual_joystick/textures/joystick_tip_arrows.png.import": "36f637f05ad229105acfd98c95f50ec33fbd1d9b",
+    "3d/platformer/touch_screen_ui/virtual_joystick/virtual_joystick.gd": "c3f2aebc8a5680192fdd14734786464ff11a9e55",
+    "3d/platformer/touch_screen_ui/virtual_joystick/virtual_joystick.gd.uid": "3d2654c4422ac39195b4e57d828a220b70af350e",
+    "3d/platformer/touch_screen_ui/virtual_joystick/virtual_joystick_scene.tscn": "752f9eebb358929635d97c5c934922f4cedccf99"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "revision": "64e8cd6dd1495acf1dfa1461d632b9b18abeab0e",
+  "prefix": "3d/platformer/",
+  "files": {
+    "3d/platformer/enemy/enemy.gd": "727b31b3531f20d49a02b3b193e2a9b7c3afa770",
+    "3d/platformer/enemy/enemy.gd.uid": "0776ef2054b79a9efb2276b531c26e39687df0eb",
+    "3d/platformer/enemy/enemy.glb": "66ff36254bac51ff343f8d1215a605ee846c51e1",
+    "3d/platformer/enemy/enemy.glb.import": "805c2c3b21916a960e76b6fb9b68f99ae3d97240",
+    "3d/platformer/enemy/enemy.tscn": "10402dbb6ceee90076787ff4678b94f9d5181ad4",
+    "3d/platformer/enemy/robot_walk.wav": "c31085e58dd875b3d3a9dac05dcdfc27e432f7a1",
+    "3d/platformer/enemy/robot_walk.wav.import": "b876b0ec691f54ea68cb3e48325a0023e5694794",
+    "3d/platformer/enemy/sound_explode.wav": "229c85399c6d936b0fa24803053ec0674c721b3e",
+    "3d/platformer/enemy/sound_explode.wav.import": "929299662f0f947129e8c0798d55ba0219c26792",
+    "3d/platformer/enemy/sound_hit.wav": "4fb3b1381294981b06c76f8bd248ceb9d4610b79",
+    "3d/platformer/enemy/sound_hit.wav.import": "0a3d81c1b0349fc890c4798337fab39ed83175ba",
+    "3d/platformer/particle_material.tres": "aaef937935e5eefa12be73068288249bec12a817"
+  }
+}
