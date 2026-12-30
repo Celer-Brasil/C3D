@@ -1,0 +1,483 @@
+// Handle zero is a safe empty value. Nothing reachable from a node moves
+// during a tick. Compact live arrays between frames, preserving aliases.
+#if WITH_SPACE
+constexpr int MAX_STR = 256, STRING_BYTES = 112, MAX_ARRAYS = 256, MAX_VALUES = COMPACT_RUNTIME ? 384 : 1536;
+#else
+constexpr int MAX_STR = 512, STRING_BYTES = 112, MAX_ARRAYS = 1800, MAX_VALUES = 24576;
+#endif
+#if WITH_SPACE || WITH_FLOW
+constexpr int LONG_BYTES = 6144, LONG_COUNT = COMPACT_RUNTIME ? 2 : 8;
+char large[LONG_COUNT][LONG_BYTES];
+bool longUsed[LONG_COUNT];
+#endif
+char strings[MAX_STR][STRING_BYTES];
+bool used[MAX_STR];
+#if WITH_SPACE
+// Repeated NodePaths and InputMap actions previously walked 112-byte
+// slots in PSRAM. Index short strings, keeping their V handles stable.
+static uint16_t firstString[256], nextString[MAX_STR], freeString;
+static unsigned stringBucket(const char *s) {
+    unsigned h=0;
+    while (*s) h=h*33u+uint8_t(*s++);
+    return h&255;
+}
+#endif
+const char *str(const V &v) {
+#if WITH_SPACE || WITH_FLOW
+    if (v.t == STR && v.i < 0)
+        return large[-v.i - 1];
+#endif
+    return strings[v.t == STR ? v.i : 0];
+}
+V text(const char *s) {
+    if (!*s)
+        return {STR};
+#if WITH_SPACE || WITH_FLOW
+    int len = 0;
+    while (s[len] && len < STRING_BYTES)
+        ++len;
+    if (len == STRING_BYTES) {
+        int empty = -1;
+        for (int i = 0; i < LONG_COUNT; i++) {
+            if (same(large[i], s))
+                return {STR, -1 - i};
+            if (!large[i][0])
+                empty = i;
+        }
+        if (empty < 0) {
+            fail(4);
+            return {};
+        }
+        int j = 0;
+        while (s[j] && j < LONG_BYTES - 1) {
+            large[empty][j] = s[j];
+            ++j;
+        }
+        large[empty][j] = 0;
+        if (s[j])
+            fail(5);
+        return {STR, -1 - empty};
+    }
+#endif
+#if WITH_SPACE
+    unsigned bucket=stringBucket(s);
+    for (int i=firstString[bucket]; i; i=nextString[i])
+        if (same(s, strings[i]))
+            return {STR,i};
+    if (!freeString) freeString=1;
+    while (freeString<MAX_STR && strings[freeString][0]) ++freeString;
+    int vacant=freeString==MAX_STR ? 0 : freeString;
+#else
+    int vacant = 0;
+    for (int i = 1; i < MAX_STR; i++) {
+        if (!strings[i][0]) {
+            if (!vacant)
+                vacant = i;
+            continue;
+        }
+        if (same(s, strings[i]))
+            return {STR, i};
+    }
+#endif
+    if (!vacant) {
+        fail(4);
+        return {};
+    }
+    int j = 0;
+    while (s[j] && j < STRING_BYTES - 1) {
+        strings[vacant][j] = s[j];
+        ++j;
+    }
+    strings[vacant][j] = 0;
+    if (s[j])
+        fail(5);
+#if WITH_SPACE
+    nextString[vacant]=firstString[bucket];
+    firstString[bucket]=vacant;
+#endif
+    return {STR, vacant};
+}
+template <int N> struct TextBuffer {
+    char b[N];
+    int n;
+    void add(char c) {
+        if (n < N - 1) {
+            b[n++] = c;
+            b[n] = 0;
+        } else
+            fail(5);
+    }
+    void put(const char *s) {
+        while (*s)
+            add(*s++);
+    }
+    void digits(int value, int width = 0) {
+        uint32_t x = value;
+        if (value < 0) {
+            x = 0u - x;
+            add('-');
+        }
+        char tmp[12];
+        int count = 0;
+        do {
+            tmp[count++] = char('0' + x % 10);
+            x /= 10;
+        } while (x);
+        for (int i = count; i < width; i++)
+            add('0');
+        while (count)
+            add(tmp[--count]);
+    }
+    void format(V v, int width = 0) {
+        if (v.t == STR)
+            put(str(v));
+        else if (v.t == BOOL)
+            put(v.i ? "true" : "false");
+        else
+            digits(v.num(), width);
+    }
+};
+using Buffer = TextBuffer<STRING_BYTES>;
+struct List {
+    int offset, count, cap;
+    bool marked;
+};
+List lists[MAX_ARRAYS];
+V heap[2][MAX_VALUES];
+int bank, cursor, handle;
+bool listValue(V v) {
+#if WITH_RAY_QUERIES
+    if (v.t == RAY_QUERY)
+        return true;
+#endif
+    return v.t == ARRAY || v.t == DICT || v.t == FUNCTION || v.t == RECTANGLE;
+}
+List &list(V v) {
+    if (!listValue(v) || v.i <= 0 || v.i >= MAX_ARRAYS) {
+        fail(6);
+        return lists[0];
+    }
+    return lists[v.i];
+}
+int length(V v) {
+    return v.t == INT ? v.i : list(v).count;
+}
+V at(V v, int i) {
+#if WITH_BASIS
+    if (v.t == BASIS)
+        return axisOf(v, i);
+#endif
+    auto &l = list(v);
+    if (i < 0)
+        i += l.count;
+    if (i < 0 || i >= l.count) {
+        fail(7);
+        return {};
+    }
+    return heap[bank][l.offset + i];
+}
+void setAt(V v, int i, V value) {
+    auto &l = list(v);
+    if (i < 0)
+        i += l.count;
+    if (i < 0 || i >= l.count) {
+        fail(7);
+        return;
+    }
+    heap[bank][l.offset + i] = value;
+}
+V array(int type = ARRAY) {
+    while (++handle < MAX_ARRAYS && lists[handle].marked) {
+    }
+    if (handle >= MAX_ARRAYS) {
+        fail(8);
+        return {};
+    }
+    lists[handle] = {0, 0, 0, true};
+    return {type, handle};
+}
+void append(V v, V x) {
+    auto &l = list(v);
+    if (error)
+        return;
+    if (l.count == l.cap) {
+        int n = l.cap ? l.cap * 2 : 8;
+        if (n > MAX_VALUES - cursor) {
+            fail(9);
+            return;
+        }
+        for (int i = 0; i < l.count; i++)
+            heap[bank][cursor + i] = heap[bank][l.offset + i];
+        l.offset = cursor;
+        cursor += n;
+        l.cap = n;
+    }
+    heap[bank][l.offset + l.count++] = x;
+}
+void mark(const V &v, int depth = 0) {
+    if (v.t == STR) {
+#if WITH_SPACE || WITH_FLOW
+        if (v.i < 0) {
+            longUsed[-1 - v.i] = true;
+            return;
+        }
+#endif
+        used[v.i] = true;
+        return;
+    }
+    if (!listValue(v))
+        return;
+    if (depth > 24) {
+        fail(10);
+        return;
+    }
+    auto &l = list(v);
+    if (l.marked)
+        return;
+    l.marked = true;
+    int dst = cursor;
+    cursor += l.count;
+    for (int j = 0; j < l.count; j++) {
+        V x = heap[bank][l.offset + j];
+        heap[!bank][dst + j] = x;
+        mark(x, depth + 1);
+    }
+    l.offset = dst;
+    l.cap = l.count;
+}
+void collect() {
+    for (auto &l : lists)
+        l.marked = false;
+    for (bool &u : used)
+        u = false;
+#if WITH_SPACE || WITH_FLOW
+    for (bool &u : longUsed)
+        u = false;
+#endif
+    cursor = handle = 0;
+#if WITH_FRAMES
+    for (auto &task : suspended)
+        if (task.id)
+            for (int i = 0; i < task.width; ++i)
+                mark(task.frame[i]);
+#endif
+#if WITH_SPARSE_FIELDS
+    // Each allocated property belongs to one live node. Released slots
+    // are nil. Scan the packed pool in order instead of following indices
+    // through all MAX_NODES * PROP_COUNT cells in external RAM.
+    for (int i = 1; i <= fieldHigh; ++i)
+        mark(fieldValues[i]);
+#endif
+    for (int i = 1; i <= high; i++)
+        if (nodes[i].def) {
+#if !WITH_SPARSE_FIELDS
+            for (const auto &v : nodes[i].v)
+                mark(v);
+#endif
+            mark(nodes[i].animation);
+        }
+#if WITH_SPACE || WITH_FLOW
+    for (int i = 0; i < LONG_COUNT; i++)
+        if (!longUsed[i])
+            large[i][0] = 0;
+#endif
+    bank = !bank;
+#if WITH_SPACE
+    freeString=1;
+    for (auto &head : firstString) {
+        auto *link=&head;
+        while (*link) {
+            int i=*link;
+            if (used[i]) {
+                link=&nextString[i];
+            } else {
+                *link=nextString[i];
+                strings[i][0]=0;
+            }
+        }
+    }
+#else
+    for (int i = 1; i < MAX_STR; i++)
+        if (!used[i])
+            strings[i][0] = 0;
+#endif
+}
+V closure(int me, int key, V item, int n) {
+    V fn = array(FUNCTION);
+    fn.y = me;
+    append(fn, integer(key));
+    if (n)
+        append(fn, item);
+    return fn;
+}
+V cast(const V &v, int t) {
+    if (v.t == t)
+        return v;
+    switch (t) {
+    case REAL:
+        return number(v.real());
+    case INT:
+        return integer(v.num());
+    case BOOL:
+        return boolean(truth(v));
+    case STR: {
+        Buffer b{};
+        if (v.t)
+            b.format(v);
+        return text(b.b);
+    }
+    case IVEC:
+    case VEC:
+        return vec(v.x, v.y, t);
+    default:
+        return v;
+    }
+}
+V binary(int op, const V &left, const V &right) {
+    V a = left, b = right;
+#if WITH_BASIS
+    if (op == Mul && a.t == BASIS)
+        return composeBasis(a, b);
+#endif
+    switch (op) {
+    case Eq:
+        return boolean(equal(a, b));
+    case Ne:
+        return boolean(!equal(a, b));
+    case And:
+        return boolean(truth(a) && truth(b));
+    case Or:
+        return boolean(truth(a) || truth(b));
+    case In:
+        for (int i = 0; i < length(b); i += b.t == DICT ? 2 : 1)
+            if (equal(at(b, i), a))
+                return boolean(true);
+        return boolean(false);
+    }
+    if (a.t == STR) {
+#if WITH_SPACE || WITH_FLOW
+        static TextBuffer<LONG_BYTES> buf;
+        buf.n = 0;
+        buf.b[0] = 0;
+#else
+        Buffer buf{};
+#endif
+        if (op == Add) {
+            buf.put(str(a));
+            buf.put(str(b));
+            return text(buf.b);
+        }
+        if (op == Mod) {
+            int j = 0;
+            for (auto s = str(a); *s; s++) {
+                if (*s != '%') {
+                    buf.add(*s);
+                    continue;
+                }
+                ++s;
+                if (*s == '%') {
+                    buf.add('%');
+                    continue;
+                }
+                int width = 0;
+                while (*s >= '0' && *s <= '9') {
+                    width = lo(100, width * 10 + *s - '0');
+                    s++;
+                }
+                if (*s != 's' && *s != 'd') {
+                    fail(14);
+                    return {};
+                }
+                buf.format(b.t == ARRAY ? at(b, j++) : b, width);
+            }
+            return text(buf.b);
+        }
+    }
+#if WITH_SPACE
+    if (a.t == VEC3 || b.t == VEC3) {
+        if (a.t != VEC3)
+            a = vec3(a.real(), a.real(), a.real());
+        if (b.t != VEC3)
+            b = vec3(b.real(), b.real(), b.real());
+        if (op == Add)
+            return vec3(a.x + b.x, a.y + b.y, a.z + b.z);
+        if (op == Sub)
+            return vec3(a.x - b.x, a.y - b.y, a.z - b.z);
+        if (op == Mul)
+            return vec3(a.x * b.x, a.y * b.y, a.z * b.z);
+        if (op == Div && b.x && b.y && b.z)
+            return vec3(a.x / b.x, a.y / b.y, a.z / b.z);
+        fail(15);
+        return {};
+    }
+#endif
+    if (a.vector() || b.vector()) {
+        int t = a.vector() ? a.t : b.t;
+        float x = a.vector() ? a.x : a.real(), y = a.vector() ? a.y : a.real();
+        float u = b.vector() ? b.x : b.real(), v = b.vector() ? b.y : b.real();
+        if (op == Add)
+            return vec(x + u, y + v, t);
+        if (op == Sub)
+            return vec(x - u, y - v, t);
+        if (op == Mul)
+            return vec(x * u, y * v, t);
+        if (op == Div && u && v)
+            return vec(x / u, y / v, t);
+        fail(15);
+        return {};
+    }
+    if (a.t == INT && b.t == INT) {
+        switch (op) {
+        case Add:
+            return integer(a.i + b.i);
+        case Sub:
+            return integer(a.i - b.i);
+        case Mul:
+            return integer(a.i * b.i);
+        case Div:
+        case Mod:
+            if (b.i && !(a.i == (-2147483647 - 1) && b.i == -1))
+                return integer(op == Div ? a.i / b.i : a.i % b.i);
+            fail(16);
+            return {};
+        }
+    }
+    float x = a.real(), y = b.real();
+    switch (op) {
+    case Lt:
+        return boolean(x < y);
+    case Le:
+        return boolean(x <= y);
+    case Gt:
+        return boolean(x > y);
+    case Ge:
+        return boolean(x >= y);
+    case Add:
+        return number(x + y);
+    case Sub:
+        return number(x - y);
+    case Mul:
+        return number(x * y);
+    case Div:
+        if (y)
+            return number(x / y);
+        break;
+    }
+    fail(17);
+    return {};
+}
+uint32_t randomWord() {
+    uint64_t v = uint64_t(seed) * 16807;
+    seed = (v & 2147483647u) + (v >> 31);
+    if (seed >= 2147483647u)
+        seed -= 2147483647u;
+    return seed;
+}
+int pick(int n) {
+    if (n <= 0) {
+        fail(18);
+        return 0;
+    }
+    uint64_t x = uint64_t(randomWord()) * unsigned(n);
+    return int((x >> 31) + (((x & 2147483647u) + (x >> 31)) >= 2147483647u));
+}
