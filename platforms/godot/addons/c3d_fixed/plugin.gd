@@ -1,6 +1,9 @@
 @tool
 extends EditorPlugin
 
+const RIG_STUDIO := "C3D - Esqueleto e animações"
+var rig_studio: AcceptDialog
+
 const DEVICE := "C3D - Executar na Guition S31"
 const BUILD := "C3D - Compilar para CelerOS"
 const BAKE := "C3D - Renderizar fundos desta sala"
@@ -20,7 +23,15 @@ var sounds: EditorInspectorPlugin
 var platform: EditorExportPlatformExtension
 
 
+func _open_rig_studio() -> void:
+	if not rig_studio:
+		rig_studio = preload("rig_studio.gd").new()
+		EditorInterface.get_base_control().add_child(rig_studio)
+	rig_studio.open_studio()
+
+
 func _enter_tree() -> void:
+	add_tool_menu_item(RIG_STUDIO, _open_rig_studio)
 	if ProjectSettings.get_setting("c3d_fixed/s31_export",false):
 		platform = preload("s31.gd").new()
 		if ProjectSettings.has_setting("c3d_fixed/device_manifest"):
@@ -62,6 +73,10 @@ func _busy() -> bool:
 
 
 func _exit_tree() -> void:
+	remove_tool_menu_item(RIG_STUDIO)
+	if rig_studio:
+		rig_studio.queue_free()
+		rig_studio = null
 	if device:
 		remove_tool_menu_item(DEVICE)
 		platform.open_device = Callable()

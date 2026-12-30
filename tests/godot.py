@@ -137,7 +137,8 @@ class ExportTest(unittest.TestCase):
     def test_s31_zip(self):
         import zipfile
         from platforms.godot.archive import archive
-        for shared in ("s31.gd", "path_track.gd"):
+        for shared in ("s31.gd", "path_track.gd", "retarget.gd", "rig_builder.gd",
+                       "rig_map.gd", "rig_view.gd", "rig_studio.gd"):
             fixed = ROOT/"platforms/godot/addons/c3d_fixed"/shared
             self.assertEqual(fixed.read_bytes(), (ROOT/"examples/godot/addons/c3d"/shared).read_bytes())
         with tempfile.TemporaryDirectory() as temp:
