@@ -1,0 +1,44 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Root" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+script = ExtResource("1")
+
+[node name="Grid" type="GridContainer" parent="."]
+offset_left = 25.0
+offset_top = 36.0
+offset_right = 365.0
+offset_bottom = 196.0
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="First" type="Button" parent="Grid"]
+custom_minimum_size = Vector2(80, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "A"
+
+[node name="Second" type="Button" parent="Grid"]
+custom_minimum_size = Vector2(70, 40)
+layout_mode = 2
+text = "B"
+
+[node name="Third" type="Button" parent="Grid"]
+custom_minimum_size = Vector2(100, 48)
+layout_mode = 2
+text = "C"
+
+[node name="Slider" type="HSlider" parent="."]
+offset_left = 32.0
+offset_top = 260.0
+offset_right = 160.0
+offset_bottom = 285.0
+min_value = 1.0
+max_value = 11.0
+step = 2.0
+value = 3.0

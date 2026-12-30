@@ -44,6 +44,8 @@ if(BUILD_TESTING)
     add_test(NAME water COMMAND c3d_water "${assets}/models.bin")
     add_test(NAME assets COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/assets.py")
     add_test(NAME godot COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/godot.py")
+    add_test(NAME godot_canvas COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/godot_canvas.py")
+    add_test(NAME godot_events COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/godot_events.py")
     add_executable(c3d_textures tests/textures.cpp)
     target_link_libraries(c3d_textures PRIVATE C3D::c3d)
     add_test(NAME textures COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/textures.py"

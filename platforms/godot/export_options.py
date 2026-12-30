@@ -1,0 +1,65 @@
+"""Portable project options. Tool paths and device addresses stay on the host."""
+
+import json
+from pathlib import Path
+
+FILENAME = "c3d.export.json"
+LIMITS = {"instances": range(1, 33), "nodes": range(1, 641), "bullet_kib": range(512, 1537), "scale": (2, 4, 6, 8)}
+CHOICES = {
+    "runtime": ("default", "physics2d", "app1"),
+    "android_renderer": ("", "mobile", "gl_compatibility"),
+}
+TUNING = {
+    "nodes": "C3D_APP_NODES",
+    "instances": "C3D_APP_INSTANCES",
+    "recycle": "C3D_APP_RECYCLE",
+    "bullet_kib": "C3D_APP_BULLET_KIB",
+    "scale": "C3D_APP_SCALE",
+    "fast_paint": "C3D_APP_FAST_PAINT",
+    "profile": "C3D_PROFILE",
+    "compact_runtime": "C3D_APP_COMPACT",
+    "sd_assets": "C3D_APP_SD_ASSETS",
+}
+
+
+def load(project, override=None):
+    path = Path(project) / FILENAME
+    if override is None:
+        if not path.exists():
+            return {}
+        override = path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(override)
+    except ValueError as exc:
+        raise ValueError(f"{FILENAME}: JSON inválido ({exc})") from exc
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
+        raise ValueError(f"{FILENAME}: esperado objeto com version=1")
+    unknown = data.keys() - {"version", "touch", *TUNING, *CHOICES}
+    if unknown:
+        raise ValueError(f"{FILENAME}: opções desconhecidas: {', '.join(sorted(unknown))}")
+    for key, choices in CHOICES.items():
+        if key in data and data[key] not in choices:
+            raise ValueError(f"{FILENAME}: {key} inválido")
+    for key, values in LIMITS.items():
+        if key in data and (type(data[key]) is not int or data[key] not in values):
+            raise ValueError(f"{FILENAME}: {key} fora dos limites ({data[key]!r})")
+    for key in ("fast_paint", "profile", "recycle", "compact_runtime", "sd_assets"):
+        if key in data and not isinstance(data[key], bool):
+            raise ValueError(f"{FILENAME}: {key} deve ser booleano")
+    touch = data.get("touch", "")
+    if not isinstance(touch, str) or "\0" in touch or (touch and touch.count(":") != 1):
+        raise ValueError(f"{FILENAME}: touch requer ações no formato ESQUERDA:DIREITA")
+    return data
+
+
+def configure(env, data):
+    """Apply defaults only to the CelerOS build, preserving explicit CI overrides."""
+    if data.get("runtime") == "app1":
+        env.setdefault("C3D_NATIVE_APP", "1")
+    elif data.get("runtime") == "physics2d":
+        env.setdefault("C3D_PHYSICS_2D", "native")
+    if data.get("touch"):
+        env.setdefault("C3D_TOUCH", data["touch"])
+    for key, variable in TUNING.items():
+        if key in data:
+            env.setdefault(variable, str(int(data[key])))
