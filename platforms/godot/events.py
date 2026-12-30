@@ -18,6 +18,10 @@ class Events:
         self.hud = {h["path"]: (i, h) for i, h in enumerate(data.get("hud", []))}
         self.audio = {a["path"]: i for i, a in enumerate(data.get("audio", []))}
         self.destinations = data.get("destinations", {})
+        self.input_used = False
+        self.tap = False
+        self.singletons = {}
+        self.actions = data.get("actions", {})
         self.links = data.get("links", [])
         self.timer_names = {path: f"vars.timer{i}" for i, path in enumerate(self.timers)}
         self.signals = {}

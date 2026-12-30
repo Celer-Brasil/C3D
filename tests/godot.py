@@ -107,6 +107,32 @@ ip2 wifi CELEROS 1|guition-s31|68 (pareado)"""
             with self.assertRaisesRegex(ValueError, "main.js"):
                 self.board.transfer(self.app, install=False)
 
+    def test_deploy(self):
+        self.responses[("sd-check",)] = ("SD OK: 16 bytes relidos, CRC32 12345678\n"
+                                         "SD OK: 8209 bytes relidos, CRC32 11223344")
+        (self.app / "models.bin").write_bytes(b"C3M1")
+        key = ("apps", "install", "--sd", "--run", str(self.app))
+        self.responses[key] = "instalado: /sd/apps/Jogo (3 arquivos, 3 verificados)\nabrindo: Jogo"
+        sdk = Path("sdk")
+        with patch.object(device, "executable", return_value=["ctl"]) as executable, \
+                patch.object(device, "run", side_effect=self.respond) as run:
+            for wrong in [dict(self.info, board="cyd"), dict(self.info, api=61), dict(self.info, sd=False)]:
+                self.responses[("info",)] = json.dumps(wrong)
+                with self.assertRaises(ValueError):
+                    deploy(sdk, "sim", self.app)
+            self.responses[("info",)] = json.dumps(self.info)
+            folder = ("ls", self.board.folder)
+            previous = self.responses[folder]
+            self.responses[folder] = previous + "\nsave.dat"
+            with self.assertRaisesRegex(ValueError, "save.dat"):
+                deploy(sdk, "sim", self.app)
+            self.responses[folder] = previous
+            deploy(sdk, "sim", self.app)
+            executable.assert_called_with(sdk)
+            self.assertIn(("sd-check",), [call.args[1:] for call in run.call_args_list])
+            installs = [call.args[1:] for call in run.call_args_list if call.args[1] == "apps"]
+            self.assertEqual(installs, [key])
+
     def test_install(self):
         self.responses[("ls", "/sd/apps")] = ""
         receipt = "instalado: /sd/apps/Jogo (2 arquivos, 2 verificados)\nabrindo: Jogo"
@@ -122,6 +148,54 @@ ip2 wifi CELEROS 1|guition-s31|68 (pareado)"""
                 self.assertIn("2 arquivos verificados",
                               self.board.transfer(self.app, install=True, allow_oversize=oversize))
 
+    def test_native_to_script(self):
+        import hashlib
+
+        self.manifest["packageName"] = "local.c3d.jogo"
+        (self.app/"app.json").write_text(json.dumps(self.manifest))
+        (self.app/"scenes.js").write_text("module.exports={};")
+        previous = self.manifest | {"requires": ["native"]}
+        self.responses[("ls", self.board.folder)] += "\nworld.bin\nscenes.js"
+        self.responses[("cat", self.board.folder+"/app.json")] = json.dumps(previous)
+
+        def read(command, *args, **kwargs):
+            if args[:3] == ("apps", "pull", "Jogo"):
+                remote = Path(args[-1])
+                remote.mkdir()
+                data = dict(native2d=True, world_sha256=hashlib.sha256(b"CLRN").hexdigest())
+                (remote/"scenes.js").write_text("module.exports="+json.dumps(data)+";\n")
+                (remote/"world.bin").write_bytes(blob)
+                return "baixado: /sd/apps/Jogo -> temporario"
+            if args[:2] == ("apps", "install"):
+                return "instalado: /sd/apps/Jogo (3 arquivos, 3 verificados)\nabrindo: Jogo"
+            return self.respond(command, *args)
+
+        with patch.object(device, "run", read):
+            blob = b"alterado"
+            with self.assertRaisesRegex(ValueError, "world.bin"):
+                self.board.transfer(self.app, install=True)
+            blob = b"CLRN"
+            self.assertIn("3 arquivos verificados", self.board.transfer(self.app, install=True))
+
+    def test_install_under_native_folder(self):
+        staged = []
+        def inspect(command, *args, **kwargs):
+            if args[:2] != ("apps", "install"):
+                return self.respond(command, *args)
+            folder = Path(args[-1])
+            self.assertNotIn("native", folder.parts)
+            self.assertEqual(folder.name, self.board.name)
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()},
+                             {p.name: p.read_bytes() for p in self.app.iterdir()})
+            staged.append(folder)
+            return "instalado: /sd/apps/Jogo (2 arquivos, 2 verificados)\nabrindo: Jogo"
+
+        nested = self.app.parent/"native"/self.board.name
+        shutil.copytree(self.app, nested)
+        with patch.object(device, "run", inspect):
+            self.board.transfer(nested, install=True)
+        self.assertFalse(staged[0].exists())
+
     def test_cli_error(self):
         failure = subprocess.CompletedProcess([], 1, "privado", "privado")
         with patch.object(subprocess, "run", return_value=failure):
@@ -134,6 +208,32 @@ ip2 wifi CELEROS 1|guition-s31|68 (pareado)"""
 
 
 class ExportTest(unittest.TestCase):
+    def test_model_block(self):
+        from platforms.godot.build import compress_models
+        raw = bytes(range(251)) * 1100 + b"trailer"
+        block = compress_models(raw)
+        self.assertLess(len(block), len(raw))
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = Path(tmp) / "block"
+            subprocess.run(["c++", "-std=c++17", "-I", ROOT, "-o", compiler, "-x", "c++", "-"],
+                           input=r"""
+#include <cstdint>
+#include <cassert>
+#include <cstdio>
+#include "core/lz4.inc"
+int main() {
+    static uint8_t packed[300000], raw[251*1100+7];
+    const unsigned n = std::fread(packed, 1, sizeof(packed), stdin);
+    assert(!unpackBlock(packed,n-1,raw,sizeof(raw)));
+    assert(!unpackBlock(packed,n,raw,sizeof(raw)-1));
+    const uint8_t bad[] = {0,0,0,0};
+    assert(!unpackBlock(bad,sizeof(bad),raw,sizeof(raw)));
+    assert(unpackBlock(packed,n,raw,sizeof(raw)));
+    std::fwrite(raw,1,sizeof(raw),stdout);
+}
+""", text=True, check=True)
+            self.assertEqual(subprocess.check_output([compiler], input=block), raw)
+
     def test_s31_zip(self):
         import zipfile
         from platforms.godot.archive import archive
@@ -352,6 +452,8 @@ if(a.valor(7)!==17 || b.valor(7)!==22 || a.inicio()!==3 || a.dobro || typeof gd_
         self.assertEqual(options["distance"], 5)
         self.assertAlmostEqual(options["focal"], 300 / 1024)
         self.assertAlmostEqual(abs(options["yaw"]), 180)
+        with self.assertRaisesRegex(ValueError, "c3d_deadzone"):
+            level(dict(grade(), cameras=[dict(CAMERA, deadzone=.4)]), "", {})
         horizontal = camera_options([dict(CAMERA, vertical=False)], [OBJ])
         self.assertAlmostEqual(horizontal["focal"], 0.5)
         for cameras in [[], [CAMERA, CAMERA], [dict(CAMERA, valid=False)],
@@ -401,6 +503,139 @@ if(a.valor(7)!==17 || b.valor(7)!==22 || a.inicio()!==3 || a.dobro || typeof gd_
         parts = list(particle_batches(dict(OBJ, particles=dict(items=items))))
         self.assertEqual([len(convert(p).bones) for p in parts], [24,24,5])
         self.assertEqual([p for b in parts for p in b["particles"]["items"]], items)
+
+    def test_projected_ocean(self):
+        with self.assertRaisesRegex(ValueError, "c3d_ocean"):
+            level(dict(grade(), ocean=True), "", {})
+        with self.assertRaisesRegex(ValueError, "c3d_storm"):
+            level(dict(grade(), events=dict(storm="Tempo.invalido")), "", {})
+        self.native_test("#define C3D_OCEAN\n" + compile_scene([OBJ]), """
+int main() {
+    static c3d::State s{};
+    s.w=512; s.h=300; s.zoom=371; s.pixelScale=2; s.valid=1;
+    s.eye={-5,0,11}; s.target={0,0,0}; aim(s);
+    for (int actors=0; actors<=5000; ++actors) {
+        s.visible=actors;
+        assert(prepareOcean(s,75));
+        int sum=actors;
+        for (int j=0; j<75; ++j)
+            sum+=s.ocean.segments[j]+s.ocean.segments[j+1];
+        assert(sum==10000);
+    }
+    int changed=0;
+    uint32_t before[512]{};
+    for (int frame=0; frame<2; ++frame) {
+        s.ocean.storm=float(frame);
+        s.visible=1151;
+        advanceOcean(s,.2f);
+        assert(prepareOcean(s,75));
+        int total=s.visible;
+        for (int j=0; j<75; ++j) {
+            auto& work=s.work[(j/kOceanGroup)%2];
+            for (auto& row:work.px) for (auto& pixel:row) pixel=0;
+            paintOcean(s,work,j,j*4,j*4+4);
+            total+=s.ocean.painted[j];
+            for (auto& row:work.px) {
+                for (int x=0; x<512; ++x) assert(row[x]>>16);
+                assert(!row[512]);
+            }
+            if (j==50) for (int x=0; x<512; ++x) {
+                if (frame==0) before[x]=work.px[0][x]>>16;
+                else changed+=before[x]!=(work.px[0][x]>>16);
+            }
+        }
+        assert(total==10000);
+    }
+    assert(changed>400);
+    // Mesmo local, rumos opostos. A altura coincide e os dois momentos invertem.
+    s.visibleMask = s.ocean.hulls = 3;
+    s.ocean.active = true;
+    s.object[1].yaw = 32768;
+    for (int i=0; i<2; ++i) s.ocean.hull[i] = {.68f,.39f,{},{}};
+    float lift=0, pitch=0, roll=0;
+    for (int i=0; i<400; ++i) {
+        advanceOcean(s,i%60==0 ? .2f : .02f);
+        auto a = s.ocean.hull[0].pose, b = s.ocean.hull[1].pose;
+        assert(size(a.x-b.x)<1e-5f && size(a.y+b.y)<1e-5f && size(a.z+b.z)<1e-5f);
+        assert(size(a.x)<.25f && size(a.y)<.4f && size(a.z)<.5f);
+        lift=max(lift,size(a.x)); pitch=max(pitch,size(a.y)); roll=max(roll,size(a.z));
+    }
+    assert(lift>.05f && pitch>.04f && roll>.04f);
+    assert(s.object[0].pos.z==0 && s.object[1].pos.z==0);
+}
+""")
+
+    def test_visibility_budget(self):
+        scene = grade()
+        tiles = scene["regions"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            app = folder / "Grade"
+            app.mkdir()
+            (folder / "behaviors.inc").write_text(package(scene, app))
+            self.assertEqual(int.from_bytes((app / "models.bin").read_bytes()[4:8], "little"), 1)
+            binary = folder / "preview"
+            subprocess.run(["c++", "-std=c++17", "-O2", "-I", folder, ROOT / "platforms/godot/preview.cpp",
+                            "-o", binary], check=True)
+            env = dict(os.environ, NODE_PATH=str(app))
+            env.pop("C3D_TOUCH_TRACE", None)
+            commands = subprocess.check_output(["node", ROOT / "platforms/godot/preview.js", app], env=env)
+            result = subprocess.check_output([binary, app / "models.bin", folder / "grade.ppm", "0"],
+                                             input=commands, env=env)
+            self.assertIn(b"5000 triangulos rasterizados, 0 descartes", result)
+            # Dois buffers retidos. Mover a camera depois de reutilizar a
+            # projecao deve dar a mesma imagem de uma pintura desde o inicio.
+            still = (folder/"grade.ppm").read_bytes()
+            orbit = b"9 200\n13 0\n-1 20 0\n"
+            moved = folder / "orbita.ppm"
+            subprocess.run([binary, app/"models.bin", moved, "0"], check=True,
+                           input=commands+orbit, env=env, stdout=subprocess.PIPE)
+            self.assertNotEqual(still, moved.read_bytes())
+            resumed = folder / "retida.ppm"
+            result = subprocess.check_output([binary, app/"models.bin", resumed, "0"],
+                input=commands+b"-1 20 0\n"*7+orbit, env=dict(env, C3D_BENCH="1", C3D_VERIFY_RETAINED="1"))
+            self.assertIn(b"5000 triangulos rasterizados, 0 descartes", result)
+            self.assertIn(b"C3D_PROFILE mode=retained samples=8", result)
+            self.assertEqual(moved.read_bytes(), resumed.read_bytes())
+            env.pop("C3D_VERIFY_RETAINED", None)
+            for mode, expected in (("retained", "retained"), ("1", "full")):
+                result = subprocess.check_output([binary, app/"models.bin", resumed, "0"],
+                    input=commands+b"-1 20 0\n"*7+orbit, env=dict(env, C3D_BENCH=mode))
+                line = next(r for r in result.decode().splitlines() if r.startswith("C3D_PROFILE "))
+                stats = dict(pair.split("=") for pair in line.split()[1:])
+                self.assertEqual((stats["mode"], stats["samples"]), (expected, "8"))
+                times = [float(stats[k]) for k in ("p50_ms", "p95_ms", "p99_ms")]
+                self.assertEqual(times, sorted(times))
+                self.assertGreater(float(stats["paint_ms"]), 0)
+                self.assertEqual(moved.read_bytes(), resumed.read_bytes())
+        with self.assertRaisesRegex(ValueError, "5001 triangulos simultaneos"):
+            level(dict(scene, objects=[OBJ]), "", {})
+        with self.assertRaisesRegex(ValueError, "25 objetos simultaneos"):
+            level(dict(scene, regions=[dict(tiles[0], surfaces=[TRIANGLE])]*25), "", {})
+
+    def test_astar(self):
+        self.native_test(compile_scene([OBJ]), """
+int main() {
+    GDAStar graph{};
+    assert(graph.get_closest_point({}) == -1);
+    graph.add_point(0, {0,0,0});
+    graph.add_point(1, {0,0,3});
+    graph.add_point(2, {2,0,0});
+    graph.add_point(3, {1,0,1});
+    graph.add_point(31, {8,0,3});
+    graph.connect_points(0, 1);
+    graph.connect_points(1, 2);
+    graph.connect_points(0, 3);
+    graph.connect_points(3, 2);
+    graph.connect_points(31, 2, false);
+    auto via = graph.get_point_path(0, 2);
+    assert(via.size() == 3 && via.at(1).x == 1 && via.at(-1).x == 2);
+    assert(graph.get_point_path(0, 31).is_empty());
+    assert(graph.get_point_path(31, 0).size() == 4);
+    assert(graph.get_point_path(2, 2).size() == 1);
+    assert(graph.get_closest_point({1,0,0}) == 0);
+}
+""")
 
     def test_limits(self):
         for surface in [dict(TRIANGLE, indices=[0, 1, 3]), dict(TRIANGLE, points=[[16, 0, 0]] * 3),
@@ -571,6 +806,43 @@ int main() {
             compile_scene([actor, dict(mesh, script=dict(mesh["script"], source=mesh["script"]["source"].replace(
                 "Vector3(1, 2, 3)", "Vector2.ZERO")))], events)
 
+    def test_controller_loops(self):
+        source = """extends Area3D
+@onready var target: MeshInstance3D = $Target
+func _ready() -> void:
+    var sum := 0
+    for i in range(6, 0, -1):
+        if i == 5:
+            continue
+        if i == 3:
+            break
+        sum += i
+    var v := Vector2.ZERO
+    for j in 2:
+        v.x += j
+    target.visible = sum == 10 and v == Vector2.RIGHT
+
+func _process(_dt: float) -> void:
+    var k := Input.get_action_strength("right") if Input.is_action_pressed("right") else 0.0
+    if k > 0.5:
+        target.hide()
+"""
+        def compile_area(code):
+            area = dict(path="A", controller="Area3D", script=dict(file="area.gd", params={}, source=code))
+            return compile_scene([dict(OBJ, path="A/Target")], dict(controllers=[area], actions={"right": "right"}))
+        self.native_test(compile_area(source), """
+int main() {
+    Host h(8, 8);
+    auto* mem = h.memory.data();
+    state(mem).visibleMask = 0;
+    assert(core_step(mem, 20, 0) && state(mem).slotVisible(0));
+    assert(core_step(mem, 20, 32767) && !state(mem).slotVisible(0));
+}
+""")
+        for expr in ["range(0, 5, 0)", "range(1025)", "range(sum)"]:
+            with self.assertRaisesRegex(ValueError, "area.gd:5:"):
+                compile_area(source.replace("range(6, 0, -1)", expr))
+
     def test_contacts(self):
         actor = dict(path="Root/P", radius=0.25, height=0.5, at=[0, 0, 0], mask=2,
                      script=dict(file="p.gd", params={}, source="""
@@ -614,6 +886,37 @@ int main() {
             compile_script(dict(script=dict(file="x.gd", params={},
                 source='func _ready():\n    get_tree().change_scene_to_file("res://ausente.tscn")')), 0)
 
+    def test_moving_hud(self):
+        box = dict(path="HUD/Marker", kind="ColorRect", color=0xffffffff,
+                   visible=True, rect=[14, 9, 17, 12], origin=[10, 8], position=[4, 1])
+        source = """extends MeshInstance3D
+@onready var marker: ColorRect = $"../HUD/Marker"
+func _process(_delta: float) -> void:
+    marker.position = marker.position + Vector2(-1, 2)
+"""
+        obj = dict(OBJ, script=dict(file="map.gd", params={}, source=source))
+        code = compile_scene([obj], dict(hud=[box]))
+        self.assertIn("vars.hudPos0, 10.0f, 8.0f", " ".join(hud_code([box])))
+        with self.assertRaisesRegex(ValueError, "sem filhos"):
+            hud_code([box, dict(box, path="HUD/Marker/Child")])
+        self.native_test(code, """
+int main() {
+    Host host(1024, 600);
+    assert(core_step(host.memory.data(), 20, 0));
+    auto& pos = state(host.memory.data()).scripts.hudPos0;
+    assert(pos.x == 3 && pos.y == 3);
+    std::vector<uint16_t> pixels(1024*600 + 2, 0);
+    CelerScreen screen{};
+    screen.px = pixels.data()+1;
+    screen.stride = 1024;
+    gdMovingBox(screen, {-12, -10, 0}, 10, 8, 3, 3, 1, [](int,int,int,int){});
+    gdMovingBox(screen, {1023, 599, 0}, 0, 0, 3, 3, 1, [](int,int,int,int){});
+    gdMovingBox(screen, {1e30f, 0, 0}, 0, 0, 3, 3, 1, [](int,int,int,int){});
+    for (int i = 0; i < int(pixels.size()); ++i)
+        assert(pixels[i] == (i == 1 || i == 1024*600));
+}
+""")
+
     def native_test(self, code, body):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -639,21 +942,6 @@ int main() {
             self.assertEqual(run.returncode,0,run.stdout)
             self.assertNotIn("ERROR:",run.stdout)
             self.assertIn("OK: gamepad",run.stdout)
-
-    def test_deploy(self):
-        sdk, app = Path("sdk"), Path("Patio")
-        cmd = [sys.executable, sdk / "tools/celerctl.py", "-p", "/dev/example"]
-        info = dict(board="guition-s31", api=68, sd=True)
-        with patch("subprocess.check_output") as probe, patch("subprocess.run") as install:
-            for wrong in [dict(info, board="cyd"), dict(info, api=61), dict(info, sd=False)]:
-                probe.return_value = json.dumps(wrong)
-                with self.assertRaises(ValueError):
-                    deploy(sdk, cmd[-1], app)
-                install.assert_not_called()
-            probe.return_value = json.dumps(info)
-            deploy(sdk, cmd[-1], app)
-            probe.assert_called_with(cmd + ["info"], timeout=20)
-            install.assert_called_once_with(cmd + ["apps", "install", "--sd", "--run", app], check=True)
 
     @unittest.skipUnless(GODOT, "Godot opcional")
     def test_scene(self):

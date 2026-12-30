@@ -40,6 +40,29 @@ def sounds(clips, out, files):
     return names
 
 
+def profiles(sky):
+    # Suporte convexo por faixa de altura. O custo no aparelho independe
+    # do numero de vertices da malha fonte.
+    for slot, surfaces, water in sky["profiles"]:
+        samples = [(p, c) for s in surfaces for p, c in
+                   zip(s["points"], s.get("colors") or [s["color"]] * len(s["points"]))]
+        points = np.array([p for p, _ in samples])
+        colors = np.array([[(c >> n) & 255 for n in (16, 8, 0)] for _, c in samples])
+        z = points[:, 2]
+        bands = np.minimum(1, ((z-z.min()) * 2 / max(float(np.ptp(z)), .001)).astype(int))
+        for band in range(2):
+            ids = np.flatnonzero(bands == band)
+            if not len(ids):
+                continue
+            layer = points[ids]
+            indices = [int(np.argmax(layer[:, 0]*x + layer[:, 1]*y))
+                       for x, y in [(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)]]
+            vertices = ", ".join("{" + ",".join(f"{v:.6f}f" for v in layer[i]) + "}" for i in indices)
+            r, g, b = map(int, colors[ids].mean(axis=0))
+            tint = (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
+            yield f"{{{slot},{int(water)},{tint},{{{vertices}}}}}"
+
+
 def rgb565(rgba):
     if rgba & 255 != 255:
         raise ValueError("Use cores opacas no HUD")
@@ -84,26 +107,57 @@ def text_runs(text, item):
 
 
 def hud_code(items):
-    lines = []
+    lines, opaque = [], []
     for i, item in enumerate(items):
         if item["kind"] == "Control":
             continue
-        visible = " && ".join(f"vars.show{k}" for k, parent in enumerate(items)
-                              if k == i or item["path"].startswith(parent["path"] + "/"))
+        parents = [k for k, parent in enumerate(items)
+                   if k == i or item["path"].startswith(parent["path"] + "/")]
+        visible = " && ".join(f"vars.show{k}" for k in parents)
         x, y, right, bottom = map(int, item["rect"])
         if not (0 <= x < right <= 1024 and 0 <= y < bottom <= 600):
             raise ValueError(item["path"] + ": mantenha o HUD dentro de 1024 x 600")
         color = rgb565(int(item["color"]))
+        if not item.get("moving"):
+            visible += f" && hud.touched({x},{y},{right},{bottom})"
         lines.append("if (" + visible + ") {")
-        if item["kind"] == "ColorRect":
-            lines.append(f"gdBox(screen, {x}, {y}, {right}, {bottom}, {color});")
+        # Um fundo opaco permanente ja apaga o elemento a cada composicao.
+        toggle = any(items[k].get("toggle") for k in parents)
+        covered = any(l <= x and t <= y and r >= right and b >= bottom for l, t, r, b in opaque)
+        if not covered and not item.get("moving") and (item.get("numeric") or item.get("options") or toggle):
+            lines.append(f"hud.mark({x}, {y}, {right}, {bottom});")
+        if item.get("moving"):
+            if any(child["path"].startswith(item["path"] + "/") for child in items):
+                raise ValueError(item["path"] + ": mova somente ColorRect sem filhos")
+            ox, oy = map(float, item.get("origin", [0, 0]))
+            lines.append(f"gdMovingBox(screen, vars.hudPos{i}, {ox}f, {oy}f, {right-x}, {bottom-y}, {color}, "
+                         "[&](int l,int t,int r,int b){hud.mark(l,t,r,b);});")
+        elif item["kind"] == "ColorRect":
+            if not toggle and all(items[k]["visible"] for k in parents):
+                opaque.append((x, y, right, bottom))
+                lines.append(f"hud.protect({x}, {y}, {right}, {bottom});")
+            lines.append(f"hud.box({x}, {y}, {right}, {bottom}, {color});")
         else:
+            if item.get("numeric"):
+                glyph = dict(item, rect=[0, 0, right-x, bottom-y], align=0, valign=0)
+                spans, offsets = [], [0]
+                for char in "0123456789-":
+                    spans.extend(text_runs(char, glyph))
+                    offsets.append(len(spans))
+                advance = 1 + max(((r >> 11) & 1023) + (r & 2047) for r in spans)
+                height = 1 + max(r >> 21 for r in spans)
+                top = y + (bottom-y-height)*item["valign"]//2
+                lines.append(f"if (vars.text{i} == -1) {{ static const uint32_t glyphs[] = {{"
+                             + ",".join(map(str, spans)) + "}; static const int offsets[] = {"
+                             + ",".join(map(str, offsets)) + "};"
+                             + f" gdInteger(hud, vars.count{i}, glyphs, offsets, {x}, {right}, {top}, "
+                             + f"{advance}, {height}, {int(item['align'])}, {color}); }}")
             for index, text in enumerate(item.get("options", [item["text"]])):
                 runs = text_runs(text, item)
                 if runs:
                     data = ",".join(map(str, runs))
                     lines.append(f"if (vars.text{i} == {index}) {{ static const uint32_t spans[] = {{{data}}};"
-                                 f" gdText(screen, spans, {len(runs)}, {color}); }}")
+                                 f" gdText(hud, spans, {len(runs)}, {color}); }}")
         lines.append("}")
     return lines
 
@@ -133,11 +187,28 @@ def particle_code(levels):
     return lines + ["default: return false; } }"]
 
 
-def native(levels, commands):
+def warm_level(levels):
+    # O terreno e as folhas partilham uma unica reserva entre todas as cenas.
+    users = [i for i, (p, _, _, cache, _) in enumerate(levels) if p.sway or cache[2]]
+    if len(users) == 1 and users[0] != 0:
+        i = users[0]
+        program, _, follow, cache, _ = levels[i]
+        if program.dense and cache[2] and follow is None:
+            return i
+    return None
+
+
+def native(levels, commands, large=False):
+    warm = warm_level(levels)
     declarations, draw, step = [], [], []
-    capacity = max(cache[1] for _, _, _, cache, _ in levels)
+    shared = levels[0][0].shared
+    # O cache e opcional. Malhas adicionais usam iluminacao dinamica.
+    capacity = min(12288, max(cache[1] for _, _, _, cache, _ in levels))
     for i, (program, hud, follow, cache, _) in enumerate(levels):
-        declarations.extend(["struct {", *program.fields, f"}} level{i};"])
+        if program.shared != shared:
+            raise ValueError("Autoload deve ser igual em todas as cenas")
+        extra = ["float lagX, lagY;"] if program.deadzone else []
+        declarations.extend(["struct {", *program.fields, *extra, f"}} level{i};"])
         case = f"case {i}: {{ [[maybe_unused]] auto& vars = s.scripts.level{i};"
         draw.extend([case, *hud_code(hud), "break; }"])
         table = ",".join(str(int(v)) for v in commands[i])
@@ -145,30 +216,97 @@ def native(levels, commands):
                      f"static const int32_t commands[] = {{{table}}};",
                      "for (unsigned k=0; k<sizeof(commands)/sizeof(commands[0]); k+=2)",
                      "    if (!core_set(scratch, commands[k], commands[k+1])) return 0;"])
+        if program.deadzone:
+            step.append("vars.lagX = vars.lagY = 0;")
+        if program.atmosphere:
+            sky = program.atmosphere
+            shapes = list(profiles(sky))
+            if shapes:
+                step.append("static const Atmosphere::Profile profiles[] = {" + ",".join(shapes) + "};")
+                step.append(f"s.weather.profiles = profiles; s.weather.layers = {len(shapes)};")
+            step.append(f"s.weather.ground = {float(sky.get('ground', 0))}f;")
+            step.append(f"s.weather.aimed = {int(bool(sky.get('target')))};")
+            step.append(f"s.weather.flat = {int(sky['flat_sea'])};")
+            step.extend(["s.weather.active = true;", f"s.weather.lamp = {sky['slot']};",
+                         f"s.weather.speed = {float(sky['speed'])}f;", f"s.weather.slope = {float(sky['slope'])}f;",
+                         f"s.weather.amount = {int(sky['amount'])};", f"s.weather.color = swap({rgb565(sky['color'])});"])
+        if program.ocean:
+            step.append("s.ocean.active = true;")
+            for slot, (length, width) in program.buoyancy.items():
+                step.append(f"s.ocean.hulls |= ObjectMask(1) << {slot}; s.ocean.support[{slot}] = {slot+1};")
+                step.append(f"s.ocean.hull[{slot}] = {{{float(length)}f, {float(width)}f, {{}}, {{}}}};")
+        if program.sway:
+            step.append(f"s.sway.mask = {program.sway}u; s.sway.follow = {follow if follow is not None else -1};")
         if cache[2]:
             step.append(f"s.layerMask = {cache[2]}u;")
         if cache[1]:
             step.append(f"cacheStatic(s, {cache[0]}u);")
+        if i == warm:
+            step.extend(["if (ms == -1) return primeLayer(scratch, axes);",
+                         "s.layerReady = s.sway.ready = s.scripts.cached;"])
         step.append("}")
         if follow is not None:
             step.append(f"const Vec before = s.object[{int(follow)}].pos;")
         step.extend(program.steps)
         if follow is not None:
-            step.extend([f"const Vec delta = s.object[{int(follow)}].pos - before;",
-                         "s.eye = s.eye + delta; s.target = s.target + delta;"])
+            step.append(f"Vec delta = s.object[{int(follow)}].pos - before;")
+            if program.deadzone:
+                # Ignorar oscilacoes leves. Se o corpo saltar para outra ilha,
+                # recentrar sem arrastar o deslocamento anterior da camera.
+                step.extend([f"constexpr float margin = {program.deadzone}f;",
+                             "bool jump = dot(delta, delta) > 9.0f;",
+                             "auto track = [=](float d, float& lag) {",
+                             "    const float offset = lag + d;",
+                             "    if (jump) lag = 0.0f;",
+                             "    else if (size(d) > 1.25f*dt) lag -= clamp(lag, -dt, dt);",
+                             "    else lag = clamp(offset, -margin, margin);",
+                             "    return offset - lag;",
+                             "};",
+                             "delta.x = track(delta.x, vars.lagX);",
+                             "delta.y = track(delta.y, vars.lagY);"])
+            step.append("s.eye = s.eye + delta; s.target = s.target + delta;")
+        step.extend(program.regions)
         step.append("break; }")
     return "\n".join([
         "#ifdef C3D_DECLARE_STATE", "#define C3D_SCRIPT_STATE C3DScriptState",
+        *(["#define C3D_MAX_TRIANGLES 5000"] if large else []),
+        *(["#define C3D_STATIC_GEOMETRY"] if all(scene[0].static_geometry for scene in levels) else []),
         *(["#define C3D_STATIC_LAYER"] if any(scene[3][2] for scene in levels) else []),
         *([f"#define C3D_LIGHT_CACHE_VERTS {capacity}"] if capacity else []),
-        "struct C3DScriptState { bool ready; int level, next;", *declarations, "};",
+        *(["#define C3D_SWAY"] if any(scene[0].sway for scene in levels) else []),
+        *(["#define C3D_ATMOSPHERE"] if any(scene[0].atmosphere for scene in levels) else []),
+        *(["#define C3D_OCEAN"] if any(scene[0].ocean for scene in levels) else []),
+        *(["#define C3D_DENSE_SWAY"] if any(scene[0].dense for scene in levels) else []),
+        *(["#define C3D_WARM_LAYER"] if warm is not None else []),
+        "#define C3D_RETAIN_HUD",
+        "struct C3DScriptState { bool ready; int level, next, refresh;",
+        *(["bool cached;"] if warm is not None else []), *shared, *declarations, "};",
         *particle_code(levels),
+        "#ifdef C3D_CANVAS_OFFSET", '#include "canvas.h"', "#endif",
         "#define C3D_OVERLAY gdOverlay",
-        "template<class State> static inline void gdOverlay(const State& s, CelerScreen& screen) {",
+        "template<class State> static inline void gdOverlay(State& s, CelerScreen& screen) {",
         "if (!s.scripts.ready || !screen.px || screen.w != 1024 || screen.h != 600) return;",
-        "switch (s.scripts.level) {", *draw, "} }",
+        "[[maybe_unused]] GDOverlay<State> hud(s,screen);",
+        "switch (s.scripts.level) {", *draw, "}",
+        "#ifdef C3D_CANVAS_OFFSET", "gdCanvas.paint(hud);", "#endif", "}",
         "#else",
-        "if (!s.scripts.ready) { s.scripts.level = s.scripts.next = 0; }",
+        "#ifdef C3D_CANVAS_OFFSET",
+        "if (ms == -7) {",
+        "#ifdef C3D_POSE_DAMAGE",
+        "    if (!s.packet && s.layerReady) s.valid=0;",
+        "    s.packet=true;",
+        "#endif",
+        "    return gdCanvas.apply(scratch,axes,[&](int k,int v){",
+        "#ifdef C3D_POSE_DAMAGE",
+        "        if ((k&255)==33) { s.changed[0]|=ObjectMask(1)<<(k>>8); s.changed[1]|=ObjectMask(1)<<(k>>8); }",
+        "#endif",
+        "        core_set(scratch,k,v);",
+        "    });",
+        "}",
+        "if (ms <= -2) return gdCanvas.set(scratch,ms,axes);", "#endif",
+        "const bool boot = !s.scripts.ready;",
+        "if (boot) { s.scripts.level = s.scripts.next = 0; }",
+        *([f"if (boot && ms == -1) s.scripts.level = {warm};"] if warm is not None else []),
         "else if (s.scripts.next) {",
         "    const int next = s.scripts.next - 1;",
         "    core_set(scratch, SetReset, 0);",

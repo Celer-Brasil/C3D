@@ -57,8 +57,8 @@ func shape(node: CollisionShape3D, world: Transform3D, path: String) -> void:
 		var radius: float = node.shape.radius
 		var height: float = node.shape.height if node.shape is CapsuleShape3D else 2 * radius
 		actors[body] = {"center": center, "radius": radius, "height": height, "slot": -1}
-		if radius < 0.05 or radius > 2 or maxf(absf(center.x), absf(center.z)) + radius >= 31.99:
-			errors.append(path + ": raio de 0.05 a 2 m e personagem dentro de +/-32 m.")
+		if radius < 0.05 or radius > 2 or maxf(absf(center.x), absf(center.z)) + radius >= 127.99:
+			errors.append(path + ": raio de 0.05 a 2 m e personagem dentro de +/-128 m.")
 	else:
 		errors.append(path + ": corpo fisico nao suportado.")
 

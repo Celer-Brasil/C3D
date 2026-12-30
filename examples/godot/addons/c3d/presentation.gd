@@ -45,4 +45,6 @@ func _control(node: Control, path: String) -> void:
 			"align": node.horizontal_alignment, "valign": node.vertical_alignment})
 	elif node is ColorRect:
 		item.color = node.color.to_rgba32()
+		item.origin = [parent.position.x, parent.position.y]
+		item.position = [start.x - parent.position.x, start.y - parent.position.y]
 	hud.append(item)

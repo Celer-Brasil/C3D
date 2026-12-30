@@ -1,4 +1,5 @@
 """Ponte do editor para o celerctl instalado. Nenhum token pertence ao projeto."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -93,9 +94,28 @@ class Device:
             raise ValueError(f"Conflito de nome em {parent}/{name}. Nada alterado.")
         return bool(matches)
 
+    def _pull(self, remote):
+        log = run(self.command, "apps","pull",self.name,str(remote),timeout=900)
+        if not any(line.startswith("baixado: "+self.folder+" -> ") for line in log.splitlines()):
+            raise ValueError("Nao foi possivel confirmar a leitura da pasta do microSD.")
+
+    def _generated_world(self):
+        # Ao voltar para JS, só permitir a poda do módulo identificado pela
+        # exportação anterior. Um arquivo homônimo ou alterado bloqueia a troca.
+        with tempfile.TemporaryDirectory(prefix="c3d-modulo-") as tmp:
+            remote = Path(tmp)/self.name
+            self._pull(remote)
+            source = (remote/"scenes.js").read_text()
+            if not source.startswith("module.exports=") or not source.endswith(";\n"):
+                return False
+            data = json.loads(source[len("module.exports="):-2])
+            digest = hashlib.sha256((remote/"world.bin").read_bytes()).hexdigest()
+            return isinstance(data, dict) and data.get("native2d") is True and data.get("world_sha256")==digest
+
     def transfer(self, app, install, *, allow_oversize=False):
         files = {f.name for f in app.iterdir() if f.is_file() and not f.is_symlink()}
-        if (app.is_symlink() or app.name != self.name or not {"app.json","main.js"} <= files or
+        entry = self.manifest.get("main", "main.js")
+        if (app.is_symlink() or app.name != self.name or not {"app.json", entry} <= files or
                 len(files)!=len(list(app.iterdir())) or json.loads((app/"app.json").read_text())!=self.manifest):
             raise ValueError("Confira o pacote completo gerado para a S31.")
         # A compilacao pode levar tempo. Revalidar antes da primeira escrita.
@@ -105,29 +125,41 @@ class Device:
         if self._directory("/sd", "apps") and self._directory("/sd/apps", self.name):
             entries = set(run(self.command,"ls",self.folder).splitlines())
             extra = entries - files
-            if extra:
-                raise ValueError("Pasta com arquivos fora do pacote. Nada removido: "+", ".join(sorted(extra)[:4]))
             if entries and "app.json" not in entries:
                 raise ValueError("Pasta sem manifesto. Confira o destino no microSD.")
             if "app.json" in entries:
                 previous = json.loads(run(self.command, "cat", self.folder+"/app.json"))
                 if not isinstance(previous, dict) or previous.get("packageName") != self.manifest["packageName"]:
                     raise ValueError("Outro pacote ocupa a pasta da S31. Nada alterado.")
+                if (install and extra=={"world.bin"} and "scenes.js" in entries and
+                        "native" in previous.get("requires", []) and "native" not in self.manifest.get("requires", []) and
+                        self.manifest["packageName"].startswith("local.c3d.") and self._generated_world()):
+                    extra.clear()
+            if extra:
+                raise ValueError("Pasta com arquivos fora do pacote. Nada removido: "+", ".join(sorted(extra)[:4]))
         elif not install:
             raise ValueError("O aplicativo ainda nao esta instalado no microSD.")
         if install:
             # Somente projetos validados para microSD que excedem os limites da Loja.
             flags = ["--pula-lint"] if allow_oversize else []
-            log = run(self.command, "apps", "install", "--sd", *flags, "--run", str(app), timeout=900)
+            # celerctl filtra componentes do caminho INTEIRO, inclusive as
+            # pastas acima do app. Uma lista vazia faria a poda da cópia boa.
+            ignored = {".dev", "_dev", "native", ".git"}
+            with tempfile.TemporaryDirectory(prefix="c3d-pacote-") as tmp:
+                source = app
+                if ignored.intersection(app.parts) or ignored.intersection(app.resolve().parts):
+                    source = Path(tmp) / self.name
+                    if ignored.intersection(source.resolve().parts):
+                        raise ValueError("Use TMPDIR fora de native, _dev, .dev ou .git.")
+                    shutil.copytree(app, source)
+                log = run(self.command, "apps", "install", "--sd", *flags, "--run", str(source), timeout=900)
             confirmation = f"instalado: {self.folder} ({len(files)} arquivos, {len(files)} verificados)"
             if confirmation not in log.splitlines() or "abrindo: "+self.name not in log.splitlines():
                 raise ValueError("O celerctl nao confirmou todos os arquivos e o pedido de abertura. Confira a instalacao.")
             return f"{len(files)} arquivos verificados. Abertura solicitada na S31."
         with tempfile.TemporaryDirectory(prefix="c3d-leitura-") as tmp:
             remote = Path(tmp)/self.name
-            log = run(self.command, "apps","pull",self.name,str(remote),timeout=900)
-            if not any(line.startswith("baixado: "+self.folder+" -> ") for line in log.splitlines()):
-                raise ValueError("Nao foi possivel confirmar a leitura da pasta do microSD.")
+            self._pull(remote)
             changed = files ^ {f.name for f in remote.iterdir()}
             changed.update(name for name in files if not (remote/name).is_file() or
                            (remote/name).read_bytes()!=(app/name).read_bytes())

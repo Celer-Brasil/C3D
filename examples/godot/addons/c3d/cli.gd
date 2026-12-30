@@ -5,6 +5,9 @@ const Exporter = preload("exporter.gd")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
+	var check := args.has("--check")
+	if check:
+		args.remove_at(args.find("--check"))
 	var preview := args.has("--preview")
 	if preview:
 		args.remove_at(args.find("--preview"))
@@ -20,8 +23,8 @@ func _initialize() -> void:
 			port = value.strip_edges()
 		args.remove_at(idx)
 		args.remove_at(idx)
-	if args.size() > 1 or (idx >= 0 and not preview and port.is_empty()) or ms < 0:
-		push_error("Uso: -- [res://cena.tscn] [--preview [--ms N] | --deploy PORTA]")
+	if (check and (preview or idx >= 0)) or args.size() > 1 or (idx >= 0 and not preview and port.is_empty()) or ms < 0:
+		push_error("Uso: -- [res://cena.tscn] [--check | --preview [--ms N] | --deploy PORTA]")
 		quit(2)
 		return
 	var path: String = ProjectSettings.get_setting("application/run/main_scene", "") if args.is_empty() else args[0]
@@ -38,6 +41,6 @@ func _initialize() -> void:
 		push_error("C3D: cena ou dependencias indisponiveis. Execute godot --headless --import no projeto.")
 		quit(1)
 		return
-	var ok := Exporter.new().build(root, preview, port, ms)
+	var ok := Exporter.new().build(root, preview, port, ms, "", false, check)
 	root.free()
 	quit(0 if ok else 1)

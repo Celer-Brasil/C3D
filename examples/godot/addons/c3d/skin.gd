@@ -12,6 +12,7 @@ var mapping: Array[int] = []
 var to_rest: Array[Transform3D] = []
 var axes: Basis
 var mixed := 0
+var source_ids: Array[int] = []
 
 
 func prepare(mesh: MeshInstance3D, world: Transform3D) -> String:
@@ -19,33 +20,61 @@ func prepare(mesh: MeshInstance3D, world: Transform3D) -> String:
 	if not rig or mesh.get_parent() != rig or mesh.top_level or not mesh.transform.is_equal_approx(Transform3D.IDENTITY):
 		return "centralize a malha sob o Skeleton3D indicado por skeleton."
 	var count := rig.get_bone_count()
-	if count < 1 or count > 24:
-		return "use de 1 a 24 ossos por esqueleto."
+	skin = mesh.skin if mesh.skin else rig.create_skin_from_rest_transforms()
+	var used := {}
+	var prune := OS.get_cmdline_user_args().has("--native-app")
+	if prune:
+		# Retain all positively weighted joints and their ancestors. Blender
+		# controllers without vertex weights need no space in the palette.
+		for k in mesh.mesh.get_surface_count():
+			var arrays := mesh.mesh.surface_get_arrays(k)
+			var ids = arrays[Mesh.ARRAY_BONES]
+			var weights = arrays[Mesh.ARRAY_WEIGHTS]
+			if ids == null or weights == null or ids.size() != weights.size():
+				return "pesos de Skin inconsistentes."
+			for j in ids.size():
+				if weights[j] <= 0:
+					continue
+				var bind: int = ids[j]
+				if bind < 0 or bind >= skin.get_bind_count():
+					return "indice fora da Skin."
+				var label := skin.get_bind_name(bind)
+				var i := rig.find_bone(label) if label != &"" else skin.get_bind_bone(bind)
+				if i < 0 or i >= count:
+					return "vinculo de Skin sem osso correspondente."
+				while i >= 0 and not used.has(i):
+					used[i] = true
+					i = rig.get_bone_parent(i)
+	for i in count:
+		if not prune or used.has(i):
+			source_ids.append(i)
+	if source_ids.is_empty() or source_ids.size() > 24:
+		return "use de 1 a 24 ossos por esqueleto apos remover controles sem peso."
 	axes = AXES * world.basis
 	var scale := axes.get_scale()
 	if not scale.is_equal_approx(Vector3.ONE * scale.x) or axes.determinant() <= 0:
 		return "use escala uniforme positiva no esqueleto."
-	for i in count:
+	for i in source_ids:
 		var parent := rig.get_bone_parent(i)
-		if parent >= i or (i > 0 and parent < 0) or not rig.is_bone_enabled(i):
+		if parent >= i or (not bones.is_empty() and parent < 0) or not rig.is_bone_enabled(i):
 			return "use uma raiz, ossos ativos e pais antes dos filhos."
 		var rest := rig.get_bone_global_rest(i)
-		if not rest.basis.is_equal_approx(rest.basis.orthonormalized()) or rest.basis.determinant() < 0:
+		var rigid := rest.basis.orthonormalized()
+		if (not rest.basis.is_equal_approx(rigid) and (not prune or (rest.basis.x - rigid.x).length() > 0.0001 or (rest.basis.y - rigid.y).length() > 0.0001 or (rest.basis.z - rigid.z).length() > 0.0001)) or rest.basis.determinant() < 0:
 			return "remova a escala do repouso dos ossos."
 		var pivot := axes * rest.origin
 		var offset := pivot
 		if parent >= 0:
 			offset -= axes * rig.get_bone_global_rest(parent).origin
 		bases.append(axes * rest.basis)
-		bones.append({"name": str(rig.get_bone_name(i)), "parent": parent,
+		bones.append({"name": str(rig.get_bone_name(i)), "parent": source_ids.find(parent),
 			"offset": [offset.x, offset.y, offset.z], "pivot": [pivot.x, pivot.y, pivot.z]})
-	skin = mesh.skin if mesh.skin else rig.create_skin_from_rest_transforms()
 	for i in skin.get_bind_count():
 		var label := skin.get_bind_name(i)
 		var bone := rig.find_bone(label) if label != &"" else skin.get_bind_bone(i)
 		if bone < 0 or bone >= count:
 			return "vinculo de Skin sem osso correspondente."
-		mapping.append(bone)
+		mapping.append(source_ids.find(bone))
 		to_rest.append(rig.get_bone_global_rest(bone) * skin.get_bind_pose(i))
 	return ""
 

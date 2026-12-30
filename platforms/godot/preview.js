@@ -4,15 +4,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const app = process.argv[2];
 const trace = process.env.C3D_TOUCH_TRACE ? JSON.parse(fs.readFileSync(process.env.C3D_TOUCH_TRACE, "utf8")) : [];
-assert.ok(Array.isArray(trace) && trace.length <= 3000);
-if (trace.length) assert.ok(require("models").levels[0].actor >= 0, "A trilha requer CharacterBody3D");
+assert.ok(Array.isArray(trace) && trace.length <= 10000);
+if (trace.length) assert.ok(require("models").levels[0].control, "A trilha requer CharacterBody3D ou acoes de movimento");
 let frames = 0, freed = false, exited = false;
+let started = false;
 global.System = {
     appDir: () => app,
     getInfo: () => ({board: "guition-s31", hasNative: true}),
     delay() {}, setNativeCanvas() {}, keepAwake() {}, fillScreen() {},
-    millis: () => frames * 20,
+    millis() {
+        // No replay, o primeiro gesto ocupa um passo de 20 ms como no Godot.
+        if (!started) { started = true; return 0; }
+        return (frames + (trace.length ? 1 : 0)) * 20;
+    },
     getTouches() {
+        if (frames === trace.length + 2 && require("models").levels[0].control)
+            return [{id: 1}, {id: 2}];
         const point = frames === trace.length + 1 ? [0, 0] : trace[frames];
         return point ? [{id: 1, x: point[0], y: point[1]}] : [];
     },
@@ -20,7 +27,7 @@ global.System = {
         assert.equal(kb, require("models").levels[0].kb || 1024);
         return 1;
     },
-    nativeLoadFile() { return fs.statSync(path.join(app, "models.bin")).size; },
+    nativeLoadFile(h, offset, file) { return fs.statSync(file).size; },
     nativeCall(h, fn, key, value) {
         if (fn === 5) {
             if (frames === 0 || frames < trace.length) console.log(-1, key, value | 0);
@@ -40,5 +47,5 @@ global.System = {
     exitApp() { exited = true; },
     print(message) { throw Error(message); }
 };
-require(path.join(app, "main.js"));
+require(process.argv[3] || path.join(app, "main.js"));
 assert.ok(frames === trace.length + 2 && freed && exited);
