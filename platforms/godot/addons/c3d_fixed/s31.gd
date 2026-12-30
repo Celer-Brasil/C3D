@@ -68,6 +68,7 @@ func _get_export_options() -> Array[Dictionary]:
 	var options: Array[Dictionary] = [{"name":"c3d/compress_zip","type":TYPE_BOOL,"default_value":true}]
 	options.append({"name":"architectures/riscv32","type":TYPE_BOOL,"default_value":true,"usage":PROPERTY_USAGE_STORAGE})
 	if scene_builder.is_valid():
+		options.append({"name":"c3d/native_app","type":TYPE_BOOL,"default_value":false})
 		options.append({"name":"c3d/scene","type":TYPE_STRING,"hint":PROPERTY_HINT_FILE,"hint_string":"*.tscn","default_value":""})
 	elif ProjectSettings.has_setting("c3d_fixed/device_preview"):
 		options.append({"name":"c3d/preview_scene","type":TYPE_STRING,"hint":PROPERTY_HINT_FILE,"hint_string":"*.tscn","default_value":""})
@@ -114,7 +115,7 @@ func _export_project(preset: EditorExportPreset, debug: bool, path: String, _fla
 		var scene := str(preset.get("c3d/scene"))
 		if scene.is_empty():
 			scene = ProjectSettings.get_setting("application/run/main_scene","")
-		if scene_builder.call(scene,destino,preset.get("c3d/compress_zip")==false):
+		if scene_builder.call(scene,destino,preset.get("c3d/compress_zip")==false,preset.get("c3d/native_app")==true):
 			return OK
 		add_message(EXPORT_MESSAGE_ERROR,"C3D","Confira a cena inicial e a saida do compilador.")
 		return ERR_CANT_CREATE

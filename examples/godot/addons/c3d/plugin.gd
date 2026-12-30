@@ -6,9 +6,19 @@ var rig_studio: AcceptDialog
 
 var platform: EditorExportPlatformExtension
 const Exporter = preload("exporter.gd")
+const CHECK := "C3D - Verificar compatibilidade"
 const BUILD := "C3D - Compilar para CelerOS"
 const PREVIEW := "C3D - Prévia no PC"
 const DEPLOY := "C3D - Compilar, instalar e executar"
+const BATCH := "C3D - Exportar para PC, Android e CelerOS"
+var batch: AcceptDialog
+
+
+func _open_batch() -> void:
+	if not batch:
+		batch = preload("batch_export.gd").new()
+		EditorInterface.get_base_control().add_child(batch)
+	batch.call("open")
 
 
 func _open_rig_studio() -> void:
@@ -31,9 +41,11 @@ func _enter_tree() -> void:
 	platform = preload("s31.gd").new()
 	platform.scene_builder = _build_archive
 	add_export_platform(platform)
+	add_tool_menu_item(CHECK, _check)
 	add_tool_menu_item(BUILD, _export.bind(false))
 	add_tool_menu_item(PREVIEW, _export.bind(true))
 	add_tool_menu_item(DEPLOY, _deploy)
+	add_tool_menu_item(BATCH, _open_batch)
 
 
 func _exit_tree() -> void:
@@ -44,12 +56,17 @@ func _exit_tree() -> void:
 	remove_export_platform(platform)
 	platform.scene_builder = Callable()
 	platform = null
+	remove_tool_menu_item(CHECK)
 	remove_tool_menu_item(BUILD)
 	remove_tool_menu_item(PREVIEW)
 	remove_tool_menu_item(DEPLOY)
+	remove_tool_menu_item(BATCH)
+	if batch:
+		batch.queue_free()
+		batch = null
 
 
-func _build_archive(path: String, destination: String, store: bool) -> bool:
+func _build_archive(path: String, destination: String, store: bool, native_app := false) -> bool:
 	if not ResourceLoader.exists(path,"PackedScene"):
 		return false
 	var monitor := Exporter.ErrorMonitor.new()
@@ -59,9 +76,31 @@ func _build_archive(path: String, destination: String, store: bool) -> bool:
 	OS.remove_logger(monitor)
 	if not root:
 		return false
-	var ok := not monitor.failed and Exporter.new().build(root,false,"",0,destination,store)
+	var ok := not monitor.failed and Exporter.new().build(root,false,"",0,destination,store,false,native_app)
 	root.free()
 	return ok
+
+
+func _check() -> void:
+	var root := EditorInterface.get_edited_scene_root()
+	if not root:
+		push_error("C3D: abra uma cena primeiro.")
+		return
+	var exporter := Exporter.new()
+	var ok := exporter.build(root, false, "", 0, "", false, true)
+	var dialog := AcceptDialog.new()
+	dialog.title = "C3D  ·  " + ("Conversão validada" if ok else "Falha na conversão")
+	var details := TextEdit.new()
+	details.editable = false
+	details.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	details.text = exporter.report if exporter.report else "\n".join(exporter.errors)
+	if details.text.is_empty():
+		details.text = "Consulte a saída do Godot."
+	dialog.add_child(details)
+	dialog.close_requested.connect(dialog.queue_free)
+	dialog.confirmed.connect(dialog.queue_free)
+	EditorInterface.get_base_control().add_child(dialog)
+	dialog.popup_centered_clamped(Vector2i(740, 340))
 
 
 func _export(preview: bool) -> void:
@@ -99,7 +138,8 @@ func _deploy() -> void:
 	dialog.ok_button_text = "Instalar e executar"
 	var fields := VBoxContainer.new()
 	var label := Label.new()
-	label.text = "Guition S31 com CLRN. Substitui /sd/apps/%s e encerra o app atual.\nInforme a porta USB ou o IP pareado." % root.name
+	var app := Exporter.app_name(root, Exporter.uses_app1(Exporter.project_options()))
+	label.text = "Guition S31. Substitui /sd/apps/%s e encerra o app atual.\nInforme a porta USB ou o IP pareado." % app
 	var port := LineEdit.new()
 	port.placeholder_text = "/dev/ttyACM0"
 	port.text = OS.get_environment("CELER_PORT")
@@ -110,7 +150,7 @@ func _deploy() -> void:
 	dialog.confirmed.connect(func() -> void:
 		var target := port.text.strip_edges()
 		dialog.queue_free()
-		if target.is_empty() or not is_instance_valid(root) or root != EditorInterface.get_edited_scene_root():
+		if target.is_empty() or not is_instance_valid(root) or root != EditorInterface.get_edited_scene_root() or app != Exporter.app_name(root, Exporter.uses_app1(Exporter.project_options())):
 			push_error("C3D: confira a cena e a porta da S31.")
 			return
 		Exporter.new().build(root, false, target)
