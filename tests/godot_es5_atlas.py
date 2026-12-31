@@ -43,7 +43,11 @@ class SkylineTest(unittest.TestCase):
 
     def test_image_wider_than_the_atlas(self):
         build2d.skyline([Image.new("RGBA", (1306, 10))], 1310)
-        for width in (1307, 1400):
+        # a imagem da largura toda encosta na borda direita (a margem de 4 px
+        # so separa vizinhos): o Maré Alta tem uma faixa de 1024 px com z = 1
+        full = build2d.skyline([Image.new("RGBA", (1310, 10))], 1310)
+        self.assertEqual(full, [[0, 0, 1310, 10]])
+        for width in (1311, 1400):
             with self.assertRaises(ValueError):
                 build2d.skyline([Image.new("RGBA", (width, 10))], 1310)
 

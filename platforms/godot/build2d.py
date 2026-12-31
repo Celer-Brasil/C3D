@@ -377,7 +377,11 @@ def skyline(images, limit):
     edges = [(0, 0, limit)]
     for index in sorted(range(len(images)), key=lambda i: (-images[i].height, -images[i].width)):
         im = images[index]
-        w = im.width + 4
+        if im.width > limit:
+            raise ValueError("Atlas 2D maior que 1024 × 1024")
+        # A margem de 4 px só separa vizinhos: a imagem da largura toda
+        # (limite) encosta na borda direita sem estourar o atlas.
+        w = min(im.width + 4, limit)
         best = None
         for i, (sx, sy, _) in enumerate(edges):
             if sx + w > limit:
@@ -709,6 +713,7 @@ def atlas(data, app, sources=""):
         themed(root, clear)
     cutoff = 4 if data.get("app1") else 128  # first nonzero 5-bit blend weight
     data["key"] = transparent_key(images, cutoff)
+    import os as _os
     rects = skyline(images, math.floor(1024 / z))
     width = max((x + w for x, y, w, h in rects), default=1)
     height = max(1, max((y + h for x, y, w, h in rects), default=1))
