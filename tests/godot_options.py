@@ -46,6 +46,12 @@ class ExportOptionsTest(unittest.TestCase):
         options.configure(env, data)
         self.assertEqual(env["C3D_APP_COMPACT"], "0")
 
+    def test_wheel_visual_contact_is_opt_in(self):
+        data = options.load(".", '{"version":1,"runtime":"app1","wheel_visual_contact":true}')
+        env = {}
+        options.configure(env, data)
+        self.assertEqual(env, {"C3D_NATIVE_APP":"1", "C3D_APP_WHEEL_FIT":"1"})
+
     def test_sd_resources_are_opt_in(self):
         data = options.load(".", '{"version":1,"runtime":"app1","sd_assets":true}')
         env = {}
@@ -55,13 +61,23 @@ class ExportOptionsTest(unittest.TestCase):
         options.configure(env, data)
         self.assertEqual(env["C3D_APP_SD_ASSETS"], "0")
 
+    def test_independent_source_and_post_clip_limits(self):
+        data = options.load(".", '{"version":1,"triangle_budget":12000,"raster_triangles":6600}')
+        env = {}
+        options.configure(env, data)
+        self.assertEqual(env, {"C3D_APP_TRIANGLES": "12000", "C3D_APP_RASTER_TRIANGLES": "6600"})
+        limits = options.load(".", '{"version":1,"triangle_budget":16000,"raster_triangles":16000}')
+        self.assertEqual(limits["triangle_budget"], limits["raster_triangles"])
+
     def test_no_tool_paths_and_strict_types(self):
         for key, value in [
             ("GDNC", "/usr/bin/false"), ("C3D_ROOT", "/tmp"), ("version", True), ("version", 2),
-            ("runtime", "js"), ("touch", "jump"), ("touch", 3), ("fast_paint", 1), ("compact_runtime", 1), ("sd_assets", "1"),
-            ("android_renderer", "desktop"), ("nodes", True), ("nodes", 0), ("nodes", 641),
+            ("runtime", "js"), ("touch", "jump"), ("touch", 3), ("fast_paint", 1), ("wheel_visual_contact", 1), ("compact_runtime", 1), ("sd_assets", "1"),
+            ("android_renderer", "desktop"), ("nodes", True), ("nodes", 0), ("nodes", 769),
             ("instances", 0), ("instances", 33), ("instances", True), ("recycle", 1),
             ("scale", 3), ("scale", 4.5), ("bullet_kib", 511), ("bullet_kib", 1537),
+            ("triangle_budget", 4998), ("triangle_budget", 5001), ("triangle_budget", 16002),
+            ("raster_triangles", 1022), ("raster_triangles", 6601), ("raster_triangles", 16002),
         ]:
             with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, options.FILENAME):
                 options.load(".", json.dumps({"version": 1, key: value}))

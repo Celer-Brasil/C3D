@@ -12,6 +12,8 @@ const PREVIEW := "C3D - Prévia no PC"
 const DEPLOY := "C3D - Compilar, instalar e executar"
 const BATCH := "C3D - Exportar para PC, Android e CelerOS"
 var batch: AcceptDialog
+# Busca da S31 ao alcance para o dialogo de deploy, fora da thread do editor.
+var detector: Thread
 
 
 func _open_batch() -> void:
@@ -64,6 +66,9 @@ func _exit_tree() -> void:
 	if batch:
 		batch.queue_free()
 		batch = null
+	if detector and detector.is_started():
+		detector.wait_to_finish()
+		detector = null
 
 
 func _build_archive(path: String, destination: String, store: bool, native_app := false) -> bool:
@@ -89,7 +94,9 @@ func _check() -> void:
 	var exporter := Exporter.new()
 	var ok := exporter.build(root, false, "", 0, "", false, true)
 	var dialog := AcceptDialog.new()
-	dialog.title = "C3D  ·  " + ("Conversão validada" if ok else "Falha na conversão")
+	# Perdas na S31 nao impedem exportar, mas precisam aparecer junto do resultado.
+	var losses := exporter.warnings.size()
+	dialog.title = "C3D  ·  " + ("Conversão validada" if ok else "Falha na conversão") + ("  ·  %d perdas na S31" % losses if losses else "")
 	var details := TextEdit.new()
 	details.editable = false
 	details.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -141,8 +148,13 @@ func _deploy() -> void:
 	var app := Exporter.app_name(root, Exporter.uses_app1(Exporter.project_options()))
 	label.text = "Guition S31. Substitui /sd/apps/%s e encerra o app atual.\nInforme a porta USB ou o IP pareado." % app
 	var port := LineEdit.new()
-	port.placeholder_text = "/dev/ttyACM0"
+	port.placeholder_text = "/dev/ttyACM0 ou IP pareado"
 	port.text = OS.get_environment("CELER_PORT")
+	if port.text.is_empty():
+		# Preencher com a unica S31 ao alcance, sem travar o editor esperando o celerctl.
+		detector = Thread.new()
+		detector.start(Exporter.detect_devices)
+		_fill_port.call_deferred(port, dialog)
 	fields.add_child(label)
 	fields.add_child(port)
 	dialog.add_child(fields)
@@ -158,3 +170,16 @@ func _deploy() -> void:
 	EditorInterface.get_base_control().add_child(dialog)
 	dialog.popup_centered()
 	port.grab_focus()
+
+
+func _fill_port(port: LineEdit, dialog: ConfirmationDialog) -> void:
+	while detector and detector.is_alive():
+		# O celerctl responde em poucos segundos; consultar de novo no proximo quadro.
+		await get_tree().process_frame
+		if not is_instance_valid(dialog):
+			return
+	var ports: PackedStringArray = detector.wait_to_finish() if detector else PackedStringArray()
+	detector = null
+	# So a placa unica. Com varias, ou com o campo ja preenchido a mao, nao escolher por ele.
+	if is_instance_valid(port) and port.text.is_empty() and ports.size() == 1:
+		port.text = ports[0]

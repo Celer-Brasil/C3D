@@ -8,11 +8,44 @@ static int64_t micros() {
     return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 static void logLine(const char *s) { fprintf(stderr, "%s\n", s); }
-#ifdef C3D_SD_ASSETS
+#if defined(C3D_SD_ASSETS) || WITH_AUDIO
 #include "host_asset.h"
 #endif
-#if defined(C3D_TEST) && defined(CELER_APP_TOUCH_V1)
+#if WITH_AUDIO
+#include "celer_audio_bank.h"
+static CelerAppFrameAudio soundApi;
+static CelerAppFrameTouches &touchApi = soundApi.touch;
+static std::vector<uint8_t> soundData;
+static unsigned soundSamples, soundNonzero, queuedSamples;
+static const uint8_t *readSounds(void *, uint32_t size, uint32_t expected) {
+    if (size > celer_audio::limit) return nullptr;
+    if (soundData.empty()) {
+        soundData.resize(size);
+        if (!celer_audio::read(modulePath, size, soundData.data(), [](const char *) { return true; })) {
+            soundData.clear();
+            return nullptr;
+        }
+        uint32_t crc = ~0u;
+        for (uint8_t v : soundData) {
+            crc ^= v;
+            for (int i = 0; i < 8; ++i)
+                crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+        }
+        if (~crc != expected) { soundData.clear(); return nullptr; }
+    }
+    return soundData.data();
+}
+static int hostPcm(void *, const int16_t *samples, int count) {
+    if (count < 0) { queuedSamples = 0; return 0; }
+    for (int i=0; i<count; ++i) if (samples[i]) ++soundNonzero;
+    soundSamples += count;
+    queuedSamples += count;
+    return queuedSamples * 1000 / 11025;
+}
+#elif defined(C3D_TEST) && defined(CELER_APP_TOUCH_V1)
 static CelerAppFrameTouches touchApi;
+#endif
+#if WITH_AUDIO || (defined(C3D_TEST) && defined(CELER_APP_TOUCH_V1))
 static CelerAppFrameAssets &assetsApi = touchApi.assets;
 static CelerAppFrameJobs &extended = assetsApi.jobs;
 static CelerAppFrame &frame = extended.base;
@@ -36,6 +69,14 @@ static void stepHost(int ms, int x = -1, int y = -1) {
     if (frame.bytes < sizeof(assetsApi)) frame.bytes = sizeof(assetsApi);
     assetsApi.assetAbi = CELER_APP_ASSETS_V1;
     assetsApi.loadAsset = readAsset;
+#endif
+#if WITH_AUDIO
+    frame.bytes = sizeof(soundApi);
+    soundApi.audioAbi = CELER_APP_AUDIO_V1;
+    soundApi.soundBank = readSounds;
+    soundApi.pcm = hostPcm;
+    unsigned consumed = ms * 11025 / 1000;
+    queuedSamples -= consumed > queuedSamples ? queuedSamples : consumed;
 #endif
     int rc = app::core_app(&frame);
 #ifdef C3D_SD_ASSETS
@@ -68,7 +109,7 @@ static void capture(const char *path) {
 }
 #ifndef C3D_TEST
 int main(int argc, char **argv) {
-#ifdef C3D_SD_ASSETS
+#if defined(C3D_SD_ASSETS) || WITH_AUDIO
     if (argc > 3) modulePath = argv[3];
 #endif
     frame.abi = CELER_APP_V1;

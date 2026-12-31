@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="Compat2D"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=512
+window/size/viewport_height=300
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

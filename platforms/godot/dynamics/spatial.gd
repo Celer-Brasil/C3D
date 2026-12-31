@@ -18,19 +18,32 @@ func world(n: Node3D) -> Transform3D:
 		t = n.transform * t
 	return t
 
-func shape(node: CollisionShape3D, path: String, static_grid := false) -> Dictionary:
-	var t := node.transform
+func shape(node: CollisionShape3D, path: String, static_grid := false, stretch := Basis.IDENTITY) -> Dictionary:
+	var t := Transform3D(stretch, Vector3.ZERO) * node.transform
 	var scale := t.basis.get_scale().abs()
 	var s := node.shape
 	var d := {"p": vec(t.origin), "r": vec(t.basis.orthonormalized().get_euler())}
 	if s is SeparationRayShape3D:
 		d.separation = true
 	elif s is BoxShape3D:
-		d.kind = 1
-		d.half = vec(s.size * scale * 0.5)
-	elif not scale.is_equal_approx(Vector3.ONE):
-		errors.append(path + ": defina o tamanho na forma, sem escala")
+		var axes := t.basis.orthonormalized()
+		if (axes * Basis.from_scale(scale)).is_equal_approx(t.basis):
+			d.kind = 1
+			d.half = vec(s.size * scale * 0.5)
+		elif OS.get_cmdline_user_args().has("--native-app"):
+			# An oblique box is a parallelepiped, not a larger axis-aligned box.
+			d.kind = 5
+			d.half = [1,1,1]
+			d.r = [0,0,0]
+			d.vertices = []
+			for i in 8:
+				var corner := Vector3(1 if i&1 else -1, 1 if i&2 else -1, 1 if i&4 else -1)
+				d.vertices.append(vec(t.basis * (corner * s.size * 0.5)))
+		else:
+			errors.append(path + ": caixa com cisalhamento requer APP1")
 	elif s is ConvexPolygonShape3D or s is ConcavePolygonShape3D:
+		if not scale.is_equal_approx(Vector3.ONE) and (not OS.get_cmdline_user_args().has("--native-app") or t.basis.determinant() <= 0):
+			errors.append(path + ": malha com escala requer APP1 e orientação positiva")
 		var convex := s is ConvexPolygonShape3D
 		var points: PackedVector3Array = s.points if convex else s.get_faces()
 		if not convex and not static_grid and node.get_parent().get_class() != "StaticBody3D":
@@ -44,8 +57,13 @@ func shape(node: CollisionShape3D, path: String, static_grid := false) -> Dictio
 			d.backface_collision = s.backface_collision
 		d.half = [1,1,1]
 		d.vertices = []
+		var residual := t.basis.orthonormalized().transposed() * t.basis
+		if residual.is_equal_approx(Basis.IDENTITY):
+			residual = Basis.IDENTITY
 		for p in points:
-			d.vertices.append(vec(p))
+			d.vertices.append(vec(residual * p))
+	elif not scale.is_equal_approx(Vector3.ONE):
+		errors.append(path + ": defina o tamanho na forma, sem escala")
 	elif s is HeightMapShape3D:
 		var w: int = s.map_width
 		var h: int = s.map_depth
@@ -53,6 +71,8 @@ func shape(node: CollisionShape3D, path: String, static_grid := false) -> Dictio
 			errors.append(path + ": use HeightMapShape3D em StaticBody3D com até 682 células")
 			return d
 		d.heightmap = true
+		# Jolt builds a triangle mesh for small or non-square height maps.
+		d.heightmap_mesh = w != h or w < 4
 		var heights: PackedFloat32Array = s.map_data
 		d.kind = 6
 		d.half = [1,1,1]
@@ -93,6 +113,15 @@ func joint(n: Joint3D, d: Dictionary) -> void:
 	d.priority = n.solver_priority
 	if (not n.node_a.is_empty() and not n.get_node_or_null(n.node_a)) or (not n.node_b.is_empty() and not n.get_node_or_null(n.node_b)):
 		errors.append(d.path + ": corpo da junta não encontrado")
+	if OS.get_cmdline_user_args().has("--native-app"):
+		d.frames = []
+		for path in [n.node_a, n.node_b]:
+			var endpoint := n.get_node_or_null(path) as PhysicsBody3D
+			if not endpoint:
+				errors.append(d.path + ": APP1 exige dois corpos para a junta")
+				return
+			var frame := world(endpoint).orthonormalized().affine_inverse() * world(n).orthonormalized()
+			d.frames.append(vec(frame.origin) + vec(frame.basis.get_euler()))
 	d.params = []
 	if n is Generic6DOFJoint3D:
 		d.flags = []
@@ -154,6 +183,49 @@ func joint(n: Joint3D, d: Dictionary) -> void:
 	else:
 		errors.append(d.path + ": junta sem suporte")
 
+# Imported procedural textures may have no rendering RID during headless export.
+# Sample the original gradient in normalized texel coordinates before downsampling.
+static func image16(texture: Texture2D) -> Image:
+	var img: Image
+	if texture is GradientTexture2D:
+		var g := texture as GradientTexture2D
+		if not g.gradient:
+			return null
+		var w := mini(g.width, 256)
+		var h := mini(g.height, 256)
+		img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+		var axis := g.fill_to - g.fill_from
+		var extent := maxf(absf(axis.x), absf(axis.y))
+		for y in h:
+			for x in w:
+				var p := Vector2(float(x)/maxi(w-1,1), float(y)/maxi(h-1,1)) - g.fill_from
+				var t := 0.0
+				if extent > 0.0:
+					match g.fill:
+						GradientTexture2D.FILL_LINEAR: t = p.dot(axis)/axis.length_squared()
+						GradientTexture2D.FILL_RADIAL: t = p.length()/axis.length()
+						GradientTexture2D.FILL_SQUARE: t = maxf(absf(p.x), absf(p.y))/extent
+				match g.repeat:
+					GradientTexture2D.REPEAT: t = fposmod(t, 1.0)
+					GradientTexture2D.REPEAT_MIRROR: t = 1.0 - absf(fposmod(t, 2.0)-1.0)
+					_: t = clampf(t,0,1)
+				img.set_pixel(x,y,g.gradient.sample(t))
+	else:
+		img = texture.get_image()
+		if not img or img.is_empty() or (img.is_compressed() and img.decompress() != OK):
+			return null
+	img.resize(16,16,Image.INTERPOLATE_BILINEAR)
+	return img
+
+static func is_billboard(n: MeshInstance3D) -> bool:
+	var mat := n.get_active_material(0) as StandardMaterial3D
+	return mat and mat.billboard_mode == BaseMaterial3D.BILLBOARD_ENABLED
+
+static func visibility(n: GeometryInstance3D) -> Array:
+	var fade := n.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return [n.visibility_range_begin, n.visibility_range_end, n.visibility_range_begin_margin if fade else 0.0,
+		n.visibility_range_end_margin if fade else 0.0]
+
 func collect(n: Node3D, item: Dictionary) -> void:
 	var t := world(n)
 	var d := {"p": vec(t.origin), "r": vec(t.basis.orthonormalized().get_euler()), "dim": 3, "path": item.path}
@@ -161,7 +233,7 @@ func collect(n: Node3D, item: Dictionary) -> void:
 	item.visible = n.visible
 	item.position = d.p
 	item.rotation = d.r
-	if OS.get_cmdline_user_args().has("--native-app") and n.get_class() in ["Node3D","Camera3D","Marker3D","Label3D"]:
+	if OS.get_cmdline_user_args().has("--native-app") and n.get_class() in ["Node3D","Camera3D","SpringArm3D","Marker3D","ReflectionProbe","Label3D","Decal","AudioListener3D","AudioStreamPlayer3D"]:
 		if not n.scale.is_equal_approx(Vector3.ONE) and n.scale.is_equal_approx(Vector3.ONE * n.scale.x):
 			item.uniform_scale = n.scale.x
 		item.local_position = vec(n.position)
@@ -169,7 +241,19 @@ func collect(n: Node3D, item: Dictionary) -> void:
 		item.top_level = n.top_level
 	var gravity: Vector3 = ProjectSettings.get_setting("physics/3d/default_gravity_vector")
 	d.gravity = vec(gravity * float(ProjectSettings.get_setting("physics/3d/default_gravity")))
-	if n is GridMap and OS.get_cmdline_user_args().has("--native-app"):
+	if n is CSGShape3D and OS.get_cmdline_user_args().has("--native-app"):
+		# CSG booleans and path extrusion need a SceneTree. Defer the bake
+		# until the layout viewport has processed the complete hierarchy.
+		if n.use_collision and not n.get_parent() is CSGShape3D:
+			d.kind = 0
+			d.shapes = []
+			d.meshes = []
+			item.body3 = d
+			item.collision_layer = n.collision_layer
+			item.collision_mask = n.collision_mask
+	elif n is Path3D and OS.get_cmdline_user_args().has("--native-app"):
+		pass # The curve is consumed by its CSGPolygon3D during the bake.
+	elif n is GridMap and OS.get_cmdline_user_args().has("--native-app"):
 		grid_map(n,item,t,d)
 	elif n is Joint3D:
 		joint(n,d)
@@ -223,8 +307,13 @@ func collect(n: Node3D, item: Dictionary) -> void:
 		item.mount_rotation = vec(n.rotation)
 		if n.shape:
 			item.shape = primitive(n.shape)
-			if not item.shape:
-				errors.append(item.path + ": SpringArm3D requer uma primitiva convexa")
+			if OS.get_cmdline_user_args().has("--native-app") and (item.shape or n.shape is ConvexPolygonShape3D):
+				var probe := CollisionShape3D.new()
+				probe.shape = n.shape
+				item.arm_cast = shape(probe,item.path)
+				probe.free()
+			elif not item.shape:
+				errors.append(item.path + ": SpringArm3D requer uma forma convexa")
 		item.follow = []
 		for c in n.get_children():
 			if c is Node3D and not c.top_level:
@@ -255,13 +344,17 @@ func collect(n: Node3D, item: Dictionary) -> void:
 	elif n is CollisionObject3D:
 		var scale := t.basis.get_scale()
 		var bake := 1.0
+		var stretch := Basis.IDENTITY
 		if not scale.is_equal_approx(Vector3.ONE):
-			# The static renderer already includes ancestor scale. Bake the
-			# same similarity transform into local offsets and shape geometry.
-			if n.get_class() == "StaticBody3D" and OS.get_cmdline_user_args().has("--native-app") and scale.x > 0 and t.basis.is_equal_approx(t.basis.orthonormalized().scaled(Vector3.ONE * scale.x)):
-				bake = scale.x
+			# Keep a rigid frame for Bullet. Bake ancestor scale and shear
+			# into the local geometry, including rotated child offsets.
+			if (n.get_class() == "StaticBody3D" or n is Area3D) and OS.get_cmdline_user_args().has("--native-app") and t.basis.determinant() > 0:
+				stretch = t.basis.orthonormalized().transposed() * t.basis
+				if stretch.is_equal_approx(Basis.from_scale(Vector3.ONE * scale.x)):
+					bake = scale.x
+					stretch = Basis.IDENTITY
 			else:
-				errors.append(item.path + ": use escala unitária no corpo ou uniforme positiva no StaticBody3D")
+				errors.append(item.path + ": use escala unitária no corpo ou positiva em StaticBody3D e Area3D")
 		item.ray_pickable = n.input_ray_pickable
 		item.capture_input_on_drag = n.get_capture_input_on_drag()
 		item.disable_mode = n.disable_mode
@@ -276,7 +369,7 @@ func collect(n: Node3D, item: Dictionary) -> void:
 		d.meshes = []
 		for child in n.get_children():
 			if child is CollisionShape3D and child.shape:
-				var desc := shape(child,item.path)
+				var desc := shape(child,item.path,false,stretch)
 				if bake != 1.0:
 					for point in [desc.p] + desc.get("vertices", []):
 						for axis in 3:
@@ -300,7 +393,7 @@ func collect(n: Node3D, item: Dictionary) -> void:
 					for j in range(3):
 						var p: Vector2 = polygon[indices[index+j]]
 						for sign_z in [-0.5,0.5]:
-							points.append(vec((child.transform * Vector3(p.x,p.y,child.depth*sign_z)) * bake))
+							points.append(vec(stretch * (child.transform * Vector3(p.x,p.y,child.depth*sign_z)) * bake))
 					d.shapes.append({"kind":5,"p":[0,0,0],"half":[1,1,1],"vertices":points})
 		# A static joint anchor can exist without collision geometry.
 		if d.shapes.is_empty() and not n is StaticBody3D:
@@ -384,8 +477,8 @@ func collect(n: Node3D, item: Dictionary) -> void:
 		item.body3 = d
 		nodes[n] = d
 	elif n is Label3D and OS.get_cmdline_user_args().has("--native-app"):
-		if not n.no_depth_test or n.autowrap_mode or not n.scale.is_equal_approx(Vector3.ONE * n.scale.x):
-			errors.append(item.path + ": Label3D requer no_depth_test, escala uniforme e texto sem quebra automática")
+		if n.autowrap_mode or not n.scale.is_equal_approx(Vector3.ONE * n.scale.x):
+			errors.append(item.path + ": Label3D requer escala uniforme e texto sem quebra automática")
 		if n.billboard not in [BaseMaterial3D.BILLBOARD_DISABLED, BaseMaterial3D.BILLBOARD_ENABLED]:
 			errors.append(item.path + ": use billboard desativado ou voltado para a câmera em Label3D")
 		var linear: bool = n.texture_filter in [
@@ -393,16 +486,38 @@ func collect(n: Node3D, item: Dictionary) -> void:
 			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
 			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
 		]
+		item.overlay_depth = not n.no_depth_test
+		item.overlay_range = visibility(n)
 		item.label3 = [n.pixel_size, n.offset.x, n.offset.y, n.double_sided, n.billboard, n.fixed_size, linear]
+	elif n is Decal and OS.get_cmdline_user_args().has("--native-app"):
+		if not n.texture_albedo or n.texture_normal or n.texture_orm or n.texture_emission or n.distance_fade_enabled or n.normal_fade > 0:
+			errors.append(item.path + ": Decal requer textura de albedo sem outros mapas, fade por distância ou normal")
+			return
+		if not t.basis.get_scale().is_equal_approx(n.scale) or n.scale[n.scale.min_axis_index()] <= 0:
+			errors.append(item.path + ": Decal requer escala positiva e ancestrais sem escala")
+			return
+		var img := image16(n.texture_albedo)
+		if not img:
+			errors.append(item.path + ": textura do Decal ilegível")
+			return
+		var pixels := []
+		for y in 16:
+			for x in 16:
+				var c: Color = img.get_pixel(x,y) * n.modulate
+				c.a *= n.albedo_mix
+				pixels.append(c.to_rgba32())
+		item.decal = {"size":vec(n.size * n.scale), "pixels":pixels, "mask":n.cull_mask,
+			"upper":n.upper_fade, "lower":n.lower_fade}
 	elif n is CPUParticles3D and OS.get_cmdline_user_args().has("--native-app"):
 		var trail: bool = not n.one_shot
-		if n.amount > 64 or (not trail and n.explosiveness < 0.99):
-			errors.append(item.path + ": use rajada única ou rastro de até 64 partículas")
+		if (trail and n.amount > 128) or (not trail and (n.amount > 64 or n.explosiveness < 0.99)):
+			errors.append(item.path + ": use rajada única de até 64 partículas ou rastro de até 128")
 		if trail and (not n.get_parent() is RigidBody3D or n.local_coords or n.top_level or
 				n.emission_shape != CPUParticles3D.EMISSION_SHAPE_POINT or n.explosiveness != 0 or
-				n.randomness != 0 or n.lifetime_randomness != 0 or n.initial_velocity_max != 0 or
+				n.randomness != 0 or n.lifetime_randomness != 0 or n.initial_velocity_min < 0 or
+				n.damping_min < 0 or n.damping_curve or
 				n.preprocess != 0 or n.speed_scale != 1):
-			errors.append(item.path + ": rastro requer corpo rígido, emissão uniforme pontual no espaço global e velocidade inicial zero")
+			errors.append(item.path + ": rastro requer corpo rígido, emissão uniforme pontual global, velocidade e amortecimento não negativos sem curvas")
 			return
 		item.emitting = n.emitting
 		var plane := n.mesh as PlaneMesh
@@ -443,11 +558,44 @@ func collect(n: Node3D, item: Dictionary) -> void:
 			"randomness":n.lifetime_randomness,
 			"mask":mask,"sizes":sizes,"colors":colors,
 			"additive":mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD}
+		if trail and n.initial_velocity_max > 0:
+			item.particles.direction = vec((n.basis * n.direction).normalized())
+			item.particles.motion = [n.damping_min, n.damping_max, deg_to_rad(n.angle_min), deg_to_rad(n.angle_max)]
+	elif n is MeshInstance3D and n.mesh is QuadMesh and OS.get_cmdline_user_args().has("--native-app") and is_billboard(n):
+		var mat := n.get_active_material(0) as StandardMaterial3D
+		if mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA or mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED or mat.blend_mode not in [BaseMaterial3D.BLEND_MODE_ADD, BaseMaterial3D.BLEND_MODE_MIX] or mat.fixed_size or n.mesh.center_offset != Vector3.ZERO:
+			errors.append(item.path + ": billboard requer QuadMesh centrado com alpha, sem iluminação, tamanho em metros e mistura Mix ou Add")
+			return
+		var img := image16(mat.albedo_texture) if mat.albedo_texture else null
+		if mat.albedo_texture and not img:
+			errors.append(item.path + ": textura do billboard ilegível")
+			return
+		var pixels := []
+		for y in 16:
+			for x in 16:
+				var c: Color = img.get_pixel(x,y) if img else Color.WHITE
+				pixels.append((c * mat.albedo_color).to_rgba32())
+		item.local_position = vec(n.position)
+		item.local_rotation = vec(n.rotation)
+		item.top_level = n.top_level
+		item.transparency = n.transparency
+		item.overlay_depth = not mat.no_depth_test
+		item.overlay_range = visibility(n)
+		item.billboard3 = {"pixels":pixels, "add":mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD,
+			"width":n.mesh.size.x * absf(n.scale.x), "height":n.mesh.size.y * absf(n.scale.y),
+			"fade":mat.proximity_fade_distance if mat.proximity_fade_enabled else 0.0}
 	elif n is MeshInstance3D and n.visible and n.mesh:
+		if OS.get_cmdline_user_args().has("--native-app") and n.get_meta("c3d_ocean", false):
+			item.c3d_ocean = true
+			renderer.ocean = true
+			return
 		var parent := n.get_parent()
 		while parent is Node3D and not nodes.has(parent):
 			parent = parent.get_parent()
 		var dynamic: bool = nodes.has(parent) and (nodes[parent].kind in [1,2] or parent is RigidBody3D)
+		var is_sway: bool = OS.get_cmdline_user_args().has("--native-app") and n.get_meta("c3d_sway", false)
+		var live_mesh: bool = (OS.get_cmdline_user_args().has("--native-app") and not item.get("mesh_motion", false)
+				and not n.skin and (n.get_script() != null or (dynamic and parent is CharacterBody3D and n.get_parent() == parent)))
 		var model := t
 		if item.get("mesh_motion", false):
 			if dynamic or n.skin or n.rotation_order != EULER_ORDER_YXZ:
@@ -459,14 +607,39 @@ func collect(n: Node3D, item: Dictionary) -> void:
 			item.local_position = vec(n.position)
 			item.local_rotation = vec(n.rotation)
 			item.top_level = n.top_level
+		elif live_mesh:
+			model = Transform3D(Basis.from_scale(n.scale), Vector3.ZERO)
+			item.live_mesh = true
+			item.local_position = vec(n.position)
+			item.local_rotation = vec(n.rotation)
+			item.top_level = n.top_level
 		elif dynamic:
 			model = world(parent).affine_inverse() * t
 			item.mesh_pivot = vec(model.origin)
+			if OS.get_cmdline_user_args().has("--native-app") and not n.top_level:
+				# Rendering uses the body's baked pivot. Script reads still
+				# need the mesh transform relative to its immediate parent.
+				item.local_position = vec(n.position)
+				item.local_rotation = vec(n.rotation)
+				item.attached_mesh = true
 		var slot: int = renderer.objects.size()
 		renderer._mesh(n,model,item.path)
 		if renderer.objects.size() > slot:
 			item.mesh_slot = slot
-			if not dynamic and n.mesh.get_surface_count() == 1 and OS.get_cmdline_user_args().has("--native-app"):
+			if n.layers != 1:
+				renderer.objects[slot].layers = n.layers
+			if n.mesh.get_surface_count() == 1 and OS.get_cmdline_user_args().has("--native-app"):
+				var metal := n.get_active_material(0) as BaseMaterial3D
+				if metal and metal.metallic > 0 and not metal.albedo_texture and not metal.metallic_texture and not metal.roughness_texture and metal.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+					var emission := metal.emission * metal.emission_energy_multiplier if metal.emission_enabled else Color.BLACK
+					renderer.objects[slot].metal = [metal.metallic,metal.roughness,metal.albedo_color.clamp().to_rgba32() >> 8,emission.clamp().to_rgba32() >> 8]
+			if is_sway:
+				item.c3d_sway = true
+			if live_mesh and not dynamic:
+				var obj_live: Dictionary = renderer.objects[slot]
+				obj_live.rigid = true
+				obj_live.at = renderer._xyz(t.origin)
+			if not dynamic and not live_mesh and n.mesh.get_surface_count() == 1 and OS.get_cmdline_user_args().has("--native-app"):
 				var finish := n.get_active_material(0) as BaseMaterial3D
 				if (finish
 						and finish.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL
@@ -497,22 +670,34 @@ func collect(n: Node3D, item: Dictionary) -> void:
 				if material is BaseMaterial3D and material.clearcoat_enabled:
 					obj.coat = [material.clearcoat, material.clearcoat_roughness]
 			obj.at = renderer._xyz(t.origin)
-			var offset: Array = renderer._xyz(model.origin)
-			for surface in obj.surfaces:
-				for point in surface.points:
-					for i in 3:
-						point[i] += offset[i]
+			if not live_mesh:
+				var offset: Array = renderer._xyz(model.origin)
+				for surface in obj.surfaces:
+					for point in surface.points:
+						for i in 3:
+							point[i] += offset[i]
 			nodes[parent].meshes.append(slot)
-	elif n is AudioStreamPlayer3D:
+	elif n is AudioStreamPlayer3D or n is AudioListener3D:
 		pass
-	elif n is Camera3D and (n.get_script() or n.get_parent() is SpringArm3D) and not n.get_child_count():
+	elif n is Camera3D and (n.get_script() or n.get_parent() is SpringArm3D or (OS.get_cmdline_user_args().has("--native-app") and (not is_zero_approx(t.basis.x.y) or t.basis.y.y <= 0 or absf(t.basis.z.normalized().y) > sin(deg_to_rad(85.0)))) or (OS.get_cmdline_user_args().has("--native-app") and (n.get_parent() is CollisionObject3D or n.has_meta("c3d_deadzone")))) and not n.get_child_count():
 		# The tree compiler owns this script, the rasterizer only needs the lens.
 		var lens := n.duplicate(0) as Camera3D
 		lens.set_script(null)
+		if lens.has_meta("c3d_deadzone"):
+			lens.remove_meta("c3d_deadzone")
 		renderer._visit(lens, t * n.transform.affine_inverse(), item.path)
 		lens.free()
 		renderer.cameras.back().script = true
+		if OS.get_cmdline_user_args().has("--native-app") and n.projection == Camera3D.PROJECTION_PERSPECTIVE and is_zero_approx(n.h_offset) and is_zero_approx(n.v_offset):
+			# APP1 supplies the full orthonormal frame before the first draw.
+			# Only the focal length is needed by the legacy orbit initializer.
+			renderer.cameras.back().valid = true
+			if absf(t.basis.z.normalized().y) > sin(deg_to_rad(85.0)):
+				renderer.cameras.back().forward = [1,0,0]
 		item.live_camera = true
+		item.near = n.near
+		item.fov = n.fov
+		item.keep_width = n.keep_aspect == Camera3D.KEEP_WIDTH
 	elif n is Camera3D or n is Light3D:
 		var live: bool = n is Light3D and OS.get_cmdline_user_args().has("--native-app") and OS.get_environment("C3D_APP_LIGHTS") != "0"
 		if n.get_child_count() != 0 or (n.get_script() and not live):
@@ -529,11 +714,19 @@ func collect(n: Node3D, item: Dictionary) -> void:
 				copy.free()
 			else:
 				renderer._visit(n, t * n.transform.affine_inverse(), item.path)
+			if n is Camera3D and OS.get_cmdline_user_args().has("--native-app"):
+				item.fixed_camera = true
+				item.fov = n.fov
+				item.keep_width = n.keep_aspect == Camera3D.KEEP_WIDTH
 			if n is Light3D and renderer.lights.size() > previous:
 				item.light_slot = previous
 				var light: Dictionary = renderer.lights.back()
 				light.shadow = n.shadow_enabled
 				if n is SpotLight3D:
+					if n.get_parent() is RigidBody3D and not n.top_level:
+						item.body_lamp = true
+						item.position = vec(n.position)
+						item.rotation = vec(n.rotation)
 					light.range = n.spot_range
 					light.attenuation = n.spot_attenuation
 					light.angle_attenuation = n.spot_angle_attenuation
@@ -583,15 +776,100 @@ func collect(n: Node3D, item: Dictionary) -> void:
 			item.polygon.append([point.x,point.y])
 		item.debug_color = n.debug_color.to_html()
 		item.debug_fill = n.debug_fill
+	elif n is ReflectionProbe and OS.get_cmdline_user_args().has("--native-app"):
+		var ancestor: Node = n
+		while ancestor and (not ancestor is Node3D or ancestor.visible):
+			ancestor = ancestor.get_parent()
+		if not ancestor:
+			if n.update_mode == ReflectionProbe.UPDATE_ALWAYS:
+				push_warning(item.path + ": ReflectionProbe dinâmica será capturada apenas na exportação")
+			var axes := t.basis.orthonormalized()
+			item.probe = {"at":vec(t.origin), "half":vec(n.size * 0.5), "offset":vec(n.origin_offset),
+				"axes":[vec(axes.x),vec(axes.y),vec(axes.z)], "distance":n.max_distance, "box":n.box_projection,
+				"intensity":n.intensity, "blend":n.blend_distance, "interior":n.interior,
+				"mask":n.cull_mask, "receivers":n.get("reflection_mask") if "reflection_mask" in n else 0xfffff}
 	elif n.get_class() == "Node3D" or n is Marker3D:
 		pass
 	else:
 		errors.append(item.path + ": nó 3D sem suporte " + n.get_class())
 
+func bake_csg(n: CSGShape3D, item: Dictionary) -> void:
+	if not n.is_root_shape():
+		return # The root already includes all additions, unions and cuts.
+	var t := world(n)
+	var parent := n.get_parent()
+	while parent is Node3D and not nodes.has(parent):
+		parent = parent.get_parent()
+	var moving: bool = nodes.has(parent) and nodes[parent].kind in [1,2]
+	if n.use_collision:
+		if t.basis.determinant() <= 0:
+			errors.append(item.path + ": colisão CSG exige orientação positiva")
+			return
+		if moving:
+			# CSG owns a static shape in Godot. For a moving platform use
+			# the parent kinematic body and keep the primitive in local space.
+			if not (n is CSGBox3D and parent is AnimatableBody3D and not n.flip_faces
+					and parent.collision_layer == n.collision_layer and parent.collision_mask == n.collision_mask
+					and not n.get_children().any(func(c): return c is CSGShape3D)):
+				errors.append(item.path + ": colisão CSG móvel requer uma caixa simples com as camadas da plataforma")
+				return
+			var box := BoxShape3D.new()
+			box.size = n.size
+			var child := CollisionShape3D.new()
+			child.transform = world(parent).affine_inverse() * t
+			child.shape = box
+			nodes[parent].shapes.append(shape(child,item.path))
+			child.free()
+			item.erase("body3")
+		else:
+			var collision := n.bake_collision_shape()
+			if not collision:
+				errors.append(item.path + ": não foi possível gerar a colisão CSG")
+				return
+			var stretch := t.basis.orthonormalized().transposed() * t.basis
+			var points := []
+			for vertex in collision.get_faces():
+				points.append(vec(stretch * vertex))
+			if not points.is_empty():
+				item.body3.shapes.append({"kind":6, "p":[0,0,0], "r":[0,0,0], "half":[1,1,1],
+					"backface_collision":collision.backface_collision, "vertices":points})
+	if not n.visible:
+		return
+	var proxy := MeshInstance3D.new()
+	proxy.mesh = n.bake_static_mesh()
+	proxy.material_override = n.material_override
+	var model: Transform3D = world(parent).affine_inverse() * t if moving else t
+	var slot: int = renderer.objects.size()
+	if proxy.mesh:
+		renderer._mesh(proxy,model,item.path,Color.WHITE,true)
+	else:
+		errors.append(item.path + ": não foi possível gerar a malha CSG")
+	proxy.free()
+	if renderer.objects.size() == slot:
+		return
+	renderer.meshes.pop_back()
+	renderer.transforms.pop_back()
+	item.mesh_slot = slot
+	var obj: Dictionary = renderer.objects[slot]
+	obj.layers = n.layers
+	if moving:
+		obj.rigid = true
+		obj.at = renderer._xyz(t.origin)
+		var offset: Array = renderer._xyz(model.origin)
+		for surface in obj.surfaces:
+			for point in surface.points:
+				for i in 3:
+					point[i] += offset[i]
+		nodes[parent].meshes.append(slot)
+
+
 func result() -> Dictionary:
 	errors.append_array(renderer.errors)
-	return {"objects":renderer.objects, "lights":renderer.lights, "cameras":renderer.cameras,
+	var out := {"objects":renderer.objects, "lights":renderer.lights, "cameras":renderer.cameras,
 		"textures":renderer.textures, "environment":renderer.surroundings}
+	if renderer.ocean:
+		out.ocean = true
+	return out
 
 func primitive(s: Shape3D) -> Dictionary:
 	if s is BoxShape3D:

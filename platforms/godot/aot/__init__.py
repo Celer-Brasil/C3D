@@ -12,8 +12,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import lights
-from .ir import METHODS, SPACE_METHODS, Emitter, Script, quote
+from . import audio, lights
+from .ir import METHODS, MATH_METHODS, SPACE_METHODS, Emitter, Script, quote
 from .prototypes import Prototypes
 
 HERE = Path(__file__).resolve().parent
@@ -21,7 +21,9 @@ KINDS = """Node Node2D Sprite2D Control Timer TextureButton HSlider Button Check
 Panel PanelContainer ScrollContainer GridContainer TextureRect MarginContainer VBoxContainer HBoxContainer CenterContainer
 SubViewportContainer SubViewport AnimationPlayer Camera2D Area2D CollisionShape2D""".split()
 SPATIAL_KINDS = """Node3D GridMap StaticBody3D RigidBody3D VehicleBody3D VehicleWheel3D Area3D CollisionShape3D MeshInstance3D
-Camera3D Marker3D Skeleton3D RayCast3D ShapeCast3D WorldEnvironment SpotLight3D DirectionalLight3D OmniLight3D""".split()
+Camera3D SpringArm3D Marker3D Skeleton3D RayCast3D ShapeCast3D WorldEnvironment ReflectionProbe SpotLight3D DirectionalLight3D OmniLight3D
+PinJoint3D HingeJoint3D SliderJoint3D ConeTwistJoint3D Generic6DOFJoint3D
+Path3D CSGBox3D CSGSphere3D CSGCylinder3D CSGTorus3D CSGPolygon3D CSGMesh3D CSGCombiner3D AnimatableBody3D""".split()
 SPACE_UI = "AnimationTree AudioStreamPlayer AudioStreamPlayer3D".split()
 SPACE_PROPS = """z rotation mass freeze sleeping linear_velocity angular_velocity enabled target_position
 playing transform origin basis global_position global_transform top_level""".split()
@@ -29,6 +31,19 @@ PROPS = """name position size visible disabled button_pressed texture_normal tex
 wait_time time_left paused value min_value max_value step x y pressed button_index toggle_mode action_mode""".split()
 SIGNALS = "gui_input pressed toggled value_changed timeout area_entered area_exited button_down button_up".split()
 HOOKS = "_ready @implicit_ready @implicit_new _process _physics_process".split()
+
+
+def named_accessors(source, members):
+    """GDNC lists inline accessors as @field_setter but named ones as normal functions."""
+    for line in source.splitlines():
+        match = re.match(r"^(?:@\w+(?:\([^)]*\))?\s+)*var\s+(\w+)\b([^#]*)", line)
+        if not match or match[1] not in members:
+            continue
+        tail = match[2].rsplit(":", 1)[-1]
+        if not re.fullmatch(r"\s*(?:get|set)\s*=\s*\w+\s*(?:,\s*(?:get|set)\s*=\s*\w+\s*)?", tail):
+            continue
+        for kind, method in re.findall(r"\b(get|set)\s*=\s*(\w+)", tail):
+            yield match[1], kind, method
 
 
 def extract(project, paths, work):
@@ -93,7 +108,7 @@ def needs_basis_snapshot(ir):
         if (
             "type=Transform3D " in line or "=Transform3D(" in line
             or "global_transform" in line
-            or ".get_transform " in line
+            or "get_camera_transform " in line or ".get_transform " in line
             or ".set_transform " in line
             or "global_position" in line
             or "top_level" in line
@@ -115,16 +130,19 @@ def spatial_capacity(data):
     """Count the static floor. Dynamically created nodes still need headroom."""
     automatic = "C3D_APP_NODES" not in os.environ
     capacity = int(os.environ.get("C3D_APP_NODES", "192"))
-    if not 1 <= capacity <= 640:
-        raise ValueError("C3D_APP_NODES deve estar entre 1 e 640")
+    if not 1 <= capacity <= 768:
+        raise ValueError("C3D_APP_NODES deve estar entre 1 e 768")
 
     def count(n):
         return 1 + sum(count(child) for child in n.get("children", ()))
 
     # Dynamic rigid templates can all coexist with the largest level. Reserve
     # their children too when scaling beyond the legacy default automatically.
+    # PackedScene.instantiate builds the replacement before add_child chooses
+    # the oldest live body. Its old subtree is freed at the deferred flush.
+    replacement = int(os.environ.get("C3D_APP_RECYCLE") == "1")
     instances = sum(
-        count(root) * len(root["shifts"]) for root in data["scenes"].values()
+        count(root) * (len(root["shifts"]) + replacement) for root in data["scenes"].values()
         if root.get("rigid_template") and "shifts" in root
     )
     if data.get("composition"):
@@ -132,12 +150,12 @@ def spatial_capacity(data):
             count(n) for n in data["scenes"].values() if not n.get("rigid_template")
         )
         if automatic:
-            capacity = min(640, max(capacity, minimum + instances))
+            capacity = min(768, max(capacity, minimum + instances))
     for path, scene in data["scenes"].items():
         minimum = len(data["globals"]) + count(scene)
         if automatic and not scene.get("rigid_template"):
             minimum += instances
-            capacity = min(640, max(capacity, minimum))
+            capacity = min(768, max(capacity, minimum))
         if minimum > capacity:
             raise ValueError(f"{path}: precisa de {minimum} nós, C3D_APP_NODES={capacity}")
     return capacity
@@ -158,7 +176,8 @@ class Project:
         # Direct transform.basis.x/y/z reads need only the object's rotation.
         # A basis copied into a variable, composed or written back must instead
         # carry its own snapshot. Avoid three extra floats per Variant otherwise.
-        self.basis = self.spatial and any(
+        self.audio = self.spatial and bool(data.get("sounds"))
+        self.basis = self.audio or self.spatial and any(
             needs_basis_snapshot(ir) for ir in dumps.values()
         )
         if data.get("box2d"):
@@ -210,10 +229,74 @@ class Project:
             for child in n.get("children", ()):
                 yield from walk(child)
 
+        multi_camera = self.spatial and len(data.get("renderer", {}).get("cameras", [])) > 1
+        if multi_camera:
+            for root in roots:
+                for n in walk(root):
+                    if n.get("fixed_camera"):
+                        n["live_camera"] = True
+            self.basis = True
+        self.live_meshes = self.spatial and any(n.get("live_mesh") for root in roots for n in walk(root))
+        if self.live_meshes:
+            self.basis = True
+        self.ocean = self.spatial and any(n.get("c3d_ocean") for root in roots for n in walk(root))
+        self.sway = self.spatial and any(n.get("c3d_sway") for root in roots for n in walk(root))
+        self.atmosphere = self.spatial and any("c3d_atmosphere" in n for root in roots for n in walk(root))
+        self.astar = self.spatial and any("AStar3D" in ir for ir in dumps.values())
+        self.spring_arms = self.spatial and any(has_kind(n, "SpringArm3D") for n in roots)
+        self.live_fov = self.spatial and (self.spring_arms or multi_camera or any(" name=fov " in ir for ir in dumps.values()))
+        if self.live_fov:
+            self.fields.append("fov")
+        if self.spatial:
+            self.node_types.append("AudioListener3D")
+        if self.audio:
+            self.fields.extend(["stream", "pitch_scale", "volume_db"])
+        self.sky = self.spatial and bool(data.get("sky_materials"))
+        if self.sky:
+            self.fields.extend(["environment", "sky", "sky_material", "fog_light_color", "sdfgi_enabled"])
+        self.rotation_degrees = self.spatial and any(" name=rotation_degrees " in ir for ir in dumps.values())
+        if self.rotation_degrees:
+            self.fields.append("rotation_degrees")
+        self.live_sun = self.lamps and (self.rotation_degrees or any(
+            " name=light_color " in ir for ir in dumps.values()
+        ))
+        if self.live_sun:
+            self.fields.append("light_color")
+            data["renderer"]["live_sun"] = True
+
         tracks = {
             track[2] for root in roots for n in walk(root)
             for clip in n.get("clips", {}).values() for track in clip["tracks"]
         }
+        # A Label can start upright and receive its first rotation in _ready.
+        # Don't pull glyph transforms into a 3D game that only rotates bodies.
+        def writes_label_angle(ir):
+            return (re.search(r"set_named target=\S+:Label name=rotation ", ir)
+                    or (" extends Label\n" in ir and "set_member name=rotation " in ir)
+                    or (not self.spatial and " name=rotation " in ir))
+
+        self.label_rotation = data.get("label_rotation", False) or (
+            any(n["type"] == "Label" for root in roots for n in walk(root))
+            and any(writes_label_angle(ir) for ir in dumps.values())
+        )
+        if self.label_rotation:
+            if not self.spatial:
+                self.fields.append("rotation")
+            self.fields.append("pivot_offset_ratio")
+        self.forces = self.spatial and any(
+            any(field in ir for ir in dumps.values()) or
+            any(any(n.get(field, ())) for root in roots for n in walk(root) if n.get("spatial"))
+            for field in ("constant_force", "constant_torque")
+        )
+        if self.forces:
+            self.fields.extend(["constant_force", "constant_torque"])
+        probes = sum(n["type"] == "ReflectionProbe" for root in roots for n in walk(root))
+        if probes:
+            self.basis = True
+        self.billboards = any("billboard3" in n for root in roots for n in walk(root))
+        if self.billboards:
+            self.basis = True
+            self.fields.append("transparency")
         self.mesh_scale = self.spatial and "mesh_scale" in tracks
         if self.mesh_scale:
             self.fields.append("mesh_scale")
@@ -232,6 +315,8 @@ class Project:
             character(scene) for scene in data["scenes"].values()
         )
         self.methods = METHODS | (SPACE_METHODS if self.spatial else set())
+        if self.audio:
+            self.methods.update("get_bus_index get_bus_volume_linear set_bus_volume_linear set_bus_mute is_bus_mute".split())
         self.vehicles = self.spatial and any(has_kind(n, "VehicleBody3D") for n in roots)
         if self.vehicles:
             self.basis = True
@@ -250,6 +335,36 @@ class Project:
             for fn in script.functions
             for _, _, fields in fn.lines
         }
+        # 2D scalar and Vector2 math lives in math.h without libm. Link the
+        # whole switch once any routine is used so every M_ case compiles.
+        self.math = not self.spatial and bool(calls & MATH_METHODS)
+        if self.math:
+            self.methods.update(MATH_METHODS)
+        mode_methods = {"get_process_mode", "set_process_mode", "can_process"}
+        mode_access = any("process_mode" in ir for ir in dumps.values())
+        modes = {n.get("process_mode", 0) for root in roots for n in walk(root)}
+        collisions = self.spatial or any(has_kind(n, 'Area2D') for n in roots)
+        self.physics_modes = collisions and (
+            4 in modes or mode_access or any("disable_mode" in ir for ir in dumps.values()))
+        if self.physics_modes:
+            self.fields.append("disable_mode")
+            self.methods.update(("set_disable_mode", "get_disable_mode"))
+        self.process_modes = bool(calls & mode_methods or modes - {0} or mode_access or self.physics_modes)
+        if self.process_modes:
+            self.methods.update(mode_methods)
+        callbacks = set("""set_process is_processing set_physics_process is_physics_processing
+            set_process_input is_processing_input set_process_unhandled_input is_processing_unhandled_input""".split())
+        self.process_flags = bool(calls & callbacks)
+        if self.process_flags:
+            self.methods.update(callbacks)
+        self.methods.update(("set_pause", "is_paused", "set_paused", "get_current_scene"))
+        self.gradients = {}
+        self.methods.add("sample")
+        self.dynamic_ink = "add_theme_color_override" in calls or bool({"font_ink", "outline_ink"} & tracks)
+        if self.dynamic_ink:
+            self.fields.extend(["font_ink", "outline_ink"])
+            self.methods.add("add_theme_color_override")
+        self.methods.update(calls & {"remap", "add_theme_color_override"})
         edges = {"is_action_just_pressed", "is_action_just_released"}
         self.action_edges = bool(calls & edges)
         if self.action_edges:
@@ -266,6 +381,12 @@ class Project:
         self.methods.add("is_touchscreen_available")
         if self.touch_buttons:
             self.methods.update(("is_pressed", "is_action_just_pressed", "is_action_just_released"))
+        if self.spring_arms:
+            self.basis = True
+            self.fields.extend(("spring_length", "margin", "collision_mask", "near"))
+            self.methods.update("get_hit_length set_length get_length set_margin get_margin "
+                                "set_collision_mask get_collision_mask add_excluded_object "
+                                "remove_excluded_object clear_excluded_objects".split())
         self.integration = self.spatial and any("_integrate_forces" in ir for ir in dumps.values())
         if self.integration:
             self.basis = True
@@ -275,6 +396,10 @@ class Project:
         if self.labels3:
             self.basis = True
             self.node_types.append("Label3D")
+        self.decals = self.spatial and any(has_kind(n, "Decal") for n in roots)
+        if self.decals:
+            self.basis = True
+            self.node_types.append("Decal")
         self.particles = self.spatial and any(has_kind(n,"CPUParticles3D") for n in roots)
         if self.particles:
             self.basis = True
@@ -289,13 +414,13 @@ class Project:
         if self.basis:
             self.methods.add("looking_at")
         self.actor_math = self.spatial and any(
-            re.search(r"(?:function|method)=(?:\w+\.)?(?:get_vector|cross|signf|absf|minf|acos|atan2|sin|cos|scaled|orthonormalized|set_linear_velocity|add_collision_exception_with|remove_collision_exception_with) ", ir)
+            re.search(r"(?:function|method)=(?:\w+\.)?(?:get_vector|cross|signf|absf|acos|atan2|sin|cos|scaled|orthonormalized|set_linear_velocity|add_collision_exception_with|remove_collision_exception_with) ", ir)
             for ir in dumps.values()
         )
-        if self.actor_math or self.labels3 or self.moving_copies:
+        if self.actor_math or self.labels3 or self.billboards or self.moving_copies:
             self.fields.append("uniform_scale")
         if self.actor_math:
-            self.methods.update("get_vector cross signf absf minf acos atan2 sin cos set_linear_velocity add_collision_exception_with remove_collision_exception_with".split())
+            self.methods.update("get_vector cross signf absf acos atan2 sin cos set_linear_velocity add_collision_exception_with remove_collision_exception_with".split())
             if self.basis:
                 self.methods.update(("scaled", "orthonormalized"))
         self.ray_queries = self.spatial and any(
@@ -305,7 +430,9 @@ class Project:
         if self.ray_queries:
             self.methods.update("get_world_3d get_space space_get_direct_state get_direct_space_state intersect_ray get_instance_id".split())
         if self.basis:
-            self.methods.update("set_as_top_level get_global_transform get_transform set_transform".split())
+            self.methods.update(("set_as_top_level", "is_set_as_top_level", "get_global_transform",
+                                 "set_global_transform", "get_transform", "set_transform",
+                                 "set_global_position"))
         self.validity = any("function=is_instance_valid " in ir for ir in dumps.values())
         if self.validity:
             self.methods.add("is_instance_valid")
@@ -399,27 +526,69 @@ class Project:
         )
         if self.touch_buttons:
             self.signals.append("released")
+        self.focus = any(re.search(r"\b(grab_focus|release_focus|has_focus|focus_entered|focus_exited)\b", ir)
+                         for ir in dumps.values())
+        self.deferred = any("call_deferred" in ir or "set_deferred" in ir for ir in dumps.values())
+        self.tweens = any(".create_tween " in ir or "method=Tween." in ir for ir in dumps.values())
+        self.methods.update(("get_nodes_in_group", "get_first_node_in_group", "is_in_group",
+                             "has_group", "get_node_count_in_group"))
+        if self.focus:
+            self.signals.extend(("focus_entered", "focus_exited"))
+            self.methods.update(("grab_focus", "release_focus", "has_focus"))
+        if self.deferred:
+            self.methods.add("call_deferred")
         self.data = data
         self.scenes = enum(data["scenes"])
         self.ids = enum(data["scripts"])
         self.functions = {fn.name for s in self.scripts for fn in s.functions}
-        self.screen_input = "_input" in self.functions
+        self.mouse_motion = any("InputEventMouseMotion" in ir for ir in dumps.values())
+        self.screen_input = bool({"_input", "_unhandled_input"} & self.functions)
         self.action_input = any("method=Input.action_" in ir for ir in dumps.values())
         self.canvas_transform = any("get_global_transform_with_canvas" in ir for ir in dumps.values())
+        self.meta = bool(calls & {"get_meta", "has_meta"})
+        self.shader_params = self.spatial and ("set_shader_parameter" in calls)
+        if self.shader_params:
+            self.fields.extend(k for k in ("mesh", "material") if k not in self.fields)
+        self.virtual_stick = None
+        if self.spatial and not self.touch_buttons and not self.screen_input and not data.get("touch"):
+            vec_re = re.compile(
+                r'method=Input\.get_vector args=\['
+                r'const\[\d+\]=&?"([^"]+)":String(?:Name)?,\s*'
+                r'const\[\d+\]=&?"([^"]+)":String(?:Name)?,\s*'
+                r'const\[\d+\]=&?"([^"]+)":String(?:Name)?,\s*'
+                r'const\[\d+\]=&?"([^"]+)":String(?:Name)?'
+            )
+            tap_re = re.compile(
+                r'method=Input\.is_action_just_pressed args=\[const\[\d+\]=&?"([^"]+)":String(?:Name)?\]'
+            )
+            vec_hit = next((m.groups() for ir in dumps.values() if (m := vec_re.search(ir))), None)
+            if vec_hit:
+                taps = {m.group(1) for ir in dumps.values() for m in tap_re.finditer(ir)}
+                tap_action = next(iter(taps)) if len(taps) == 1 else ""
+                self.virtual_stick = (*vec_hit, tap_action)
         if self.screen_input:
-            self.fields.append("index")
-            self.methods.add("set_input_as_handled")
+            self.fields.extend(k for k in ("index", "action", "strength", "relative") if k not in self.fields)
+            self.methods.update(("set_input_as_handled", "is_action", "is_action_released",
+                                 "is_echo", "is_pressed"))
         if self.action_input:
             self.methods.update(("action_press", "action_release", "is_action_just_pressed",
                                  "is_action_just_released", "get_vector", "get_axis"))
+        if self.canvas_transform or self.label_rotation:
+            self.fields.append("pivot_offset")
         if self.canvas_transform:
             self.methods.update(("get_global_transform_with_canvas", "get_scale"))
-            self.fields.append("pivot_offset")
             if not self.spatial:
                 self.fields.append("global_position")
         self.methods.update(("limit_length", "length_squared", "distance_to"))
         self.globals = enum(data["globals"].values())
         self.keys = enum(self.signals + HOOKS)
+        if self.focus:
+            self.key("grab_focus")
+            self.key("release_focus")
+        if self.process_modes:
+            self.fields.append("process_mode")
+        if any("name=current_scene " in ir for ir in dumps.values()):
+            self.fields.append("current_scene")
         self.props = enum(self.fields)
         self.kinds = set()
         self.defs = []
@@ -447,9 +616,28 @@ class Project:
     def key(self, name):
         return self.keys.setdefault(name, len(self.keys) + 1)
 
+    def known_resource(self, path):
+        """A resource the exporter packed, as val() resolves preload() constants."""
+        path = self.data.get("aliases", {}).get(path, path)
+        return (
+            path in self.data.get("sounds", {})
+            or path in self.scenes
+            or path in self.data.get("sky_materials", {})
+            or self.spatial and path in self.ids
+            or path in self.data["textures"]
+        )
+
     def literal(self, v):
         if v is None:
             return "V{}"
+        if isinstance(v, dict) and set(v) == {"gradient", "constant"}:
+            stops = tuple((float(x), int(c) & 0xffffffff) for x, c in v["gradient"])
+            if not stops or any(not math.isfinite(x) for x, _ in stops):
+                raise ValueError("Gradient requer pontos válidos")
+            slot = self.gradients.setdefault((stops, v["constant"]), len(self.gradients))
+            return f"V{{GRADIENT,{slot}}}"
+        if isinstance(v, dict) and set(v) == {"packed_scene"}:
+            return f"resource({self.scenes[v['packed_scene']]})"
         if isinstance(v, dict) and set(v) == {"abgr"}:
             return f"rgba8({int(v['abgr']) & 0xffffffff}u)"
         if isinstance(v, bool):
@@ -479,6 +667,11 @@ class Project:
         getters = []
         for i, s in enumerate(self.scripts, 1):
             dispatch.append(f"case {i}:switch(key){{")
+            for field, kind, method in named_accessors(self.data["scripts"][s.path], s.members.values()):
+                target = setters if kind == "set" else getters
+                if not any(fn.name == method for fn in s.functions):
+                    raise ValueError(f"{s.path}: acessor ausente {method}")
+                target.append(f"if(script=={i}&&p=={self.prop(field)})return {self.key(method)};")
             for j, fn in enumerate(s.functions):
                 k = self.key(fn.name)
                 if fn.params > 5:
@@ -511,13 +704,16 @@ class Project:
 
     def visit(self, n, parent):
         ty = n["type"]
+        # CheckButton é o toggle do CheckBox com o ícone de interruptor do tema.
+        if ty == "CheckButton":
+            n["type"] = ty = "CheckBox"
         if ty not in self.node_types:
             raise ValueError(f"APP1: nó {ty} em {n['path']}")
-        if (n.get("rotation") and not n.get("spatial")) or n.get("one_way_collision"):
+        if (n.get("rotation") and not n.get("spatial") and ty != "Label") or n.get("one_way_collision"):
             raise ValueError("APP1: transformação/colisão " + n["path"])
         if (
             self.basis
-            and (ty in ("Node3D", "Camera3D", "Marker3D", "Label3D") or n.get("mesh_motion"))
+            and (n.get("billboard3") or n.get("attached_mesh") or ty in ("Node3D", "ReflectionProbe", "Camera3D", "SpringArm3D", "Marker3D", "Label3D", "Decal", "AudioListener3D", "AudioStreamPlayer3D") or n.get("mesh_motion") or n.get("live_mesh"))
             and "local_position" in n
             and not n.get("top_level")
         ):
@@ -582,10 +778,15 @@ class Project:
                     flag = True
                 if self.particles and prop == "emitting":
                     flag = True
-                if prop in ("mesh_scale", "omni_range") and prop in self.fields:
+                if prop in ("mesh_scale", "omni_range", "transparency") and prop in self.fields:
                     flag = True
-                if (prop not in ("modulate", "self_modulate") and not flag and not vector) or not frames:
+                if prop == "rotation" and self.label_rotation and all(isinstance(k[1], (float, int)) for k in frames):
+                    flag = True
+                if (prop not in ("modulate", "self_modulate", "font_ink", "outline_ink") and not flag and not vector) or not frames:
                     raise ValueError(f"APP1: trilha {prop}")
+                if (clip["loop"] and len(other) > 1 and other[1] and not other[0] and
+                        len(frames) > 1 and frames[0][0] == 0 and frames[-1][0] < clip["length"]):
+                    frames = [*frames, [clip["length"], *frames[0][1:]]]
                 self.anim.append(
                     (i, name, target, clip, frames, prop, bool(other and other[0]))
                 )
@@ -714,8 +915,8 @@ class Project:
                 code.append(
                     f"if({'true' if k == 0 else 'time>=' + str(float(time)) + 'f'}){{"
                 )
-                color = prop in ("modulate", "self_modulate")
-                scalar = prop in ("mesh_scale", "omni_range")
+                color = prop in ("modulate", "self_modulate", "font_ink", "outline_ink")
+                scalar = prop in ("mesh_scale", "omni_range", "transparency") or (prop == "rotation" and not isinstance(value, list))
                 mix = "mixColor" if color else "mix3"
                 def literal(v):
                     return f"rgba8({int(v) & 0xffffffff}u)" if color else self.literal(v)
@@ -736,20 +937,18 @@ class Project:
                     elif easing == 0:
                         code.append("u=0;")
                     if scalar:
-                        expr = f"number({float(value)}f+({float(final)}f-{float(value)}f)*u)"
+                        expr = f"number({float(value)}f+({float(final)}f - {float(value)}f)*u)"
                     else:
                         expr = f"{mix}({expr},{literal(final)},u)"
                 code.append(f"nodes[n].v[P_{prop}]={expr};")
-                if self.spatial and prop in ("position", "rotation", "disabled"):
+                if self.spatial and not scalar and prop in ("position", "rotation", "disabled"):
                     target_id = "nodes[n].parent" if prop == "disabled" else "n"
                     code.append(f"requestBodySync({target_id});")
                 code.append("}")
                 if k:
                     code.append("else ")
             code.append("}")
-        code += ["}", "float strength(const char *s){"]
-        if self.touch_buttons:
-            code.append("if(touchStrength(s))return 1;")
+        code += ["}", "bool padStrength(const char *s){"]
         zones = {}
         for index, (name, *_) in enumerate(data.get("touch", [])):
             actions = [name] if name in data.get("actions", {}) else name.split("+")
@@ -758,7 +957,47 @@ class Project:
         for name, pads in zones.items():
             test = "||".join(f"touchZone(pads[{i}])" for i in pads)
             code.append(f"if(same(s,{quote(name)})&&({test}))return 1;")
+        code += ["return false;}", "float strength(const char *s){"]
+        if self.touch_buttons:
+            code.append("if(touchStrength(s))return 1;")
+        if zones:
+            code.append("if(padStrength(s))return 1;")
+        if self.virtual_stick:
+            code.append("if(float v=virtualStickStrength(s);v>0)return v;")
         code.append("return actionState[actionSlot(s)].value;}" if self.action_input else "return 0;}")
+        if self.atmosphere:
+            code.append("void updateAtmosphere(){")
+            for idx, record in enumerate(self.defs, 1):
+                atm = record.get("c3d_atmosphere")
+                if not atm:
+                    continue
+                def read_global(expr, is_vec=False):
+                    if not expr or "." not in expr:
+                        return "vec3()" if is_vec else "0.f"
+                    gname, prop = expr.split(".", 1)
+                    gpath = data["globals"].get(gname)
+                    if not gpath:
+                        return "vec3()" if is_vec else "0.f"
+                    gid = self.globals[gpath]
+                    pid = self.prop(prop)
+                    return f"nodes[globals[{gid}]].v[{pid}]" if is_vec else f"nodes[globals[{gid}]].v[{pid}].real()"
+                clk = read_global(atm.get("clock", ""))
+                rn = read_global(atm.get("rain", ""))
+                st = read_global(atm.get("strike", ""))
+                wn = read_global(atm.get("warning", ""))
+                tg = read_global(atm.get("target", ""), True)
+                code.append(
+                    f"if(int aid=byDef[{idx}];aid&&nodes[aid].inside&&truth(nodes[aid].v[P_visible])){{"
+                    f"V tgt={tg};"
+                    f"rasterAtmosphere(true,{clk},{rn},{st},{wn},tgt.x,tgt.y,tgt.z,"
+                    f"{int(atm.get('lamp_slot',0))},{float(atm.get('ground',0))}f,"
+                    f"{int(bool(atm.get('flat',False)))},"
+                    f"{int(atm.get('profile_start',0))},{int(atm.get('profile_count',0))},"
+                    f"{int(atm.get('amount',0))},{float(atm.get('speed',0))}f,"
+                    f"{float(atm.get('slope',0))}f,{int(atm.get('color565',0))}u);"
+                    f"return;}}"
+                )
+            code.append("rasterAtmosphere(false,0,0,0,0,0,0,0,0,0,false,0,0,0,0,0,0);}")
         if self.clip_queue:
             code.append("float clipEnd(int def,const char *s){")
             if shared:
@@ -816,7 +1055,9 @@ class Project:
                 "enum {" + ",".join(f"{kind}_{k}={v}" for k, v in names.items()) + "};"
             )
 
-        unique_names = any(n.get("unique") for n in self.defs)
+        unique_names = "owner" in self.props or any(n.get("unique") for n in self.defs)
+        memberships = [f"{{{i},{quote(group)}}}" for i, n in enumerate(self.defs, 1)
+                       for group in n.get("groups", [])]
         records = ["{},"]
         for n in self.defs:
             font = n.get("font") or {}
@@ -855,7 +1096,7 @@ class Project:
             for i in (13, 14):
                 if 0x80000000 <= vals[i] <= 0xFFFFFFFF:
                     vals[i] -= 1 << 32
-            vals[2:2] = [n.get("mesh_motion", False), n.get("autoplay_ref", 0)]
+            vals[2:2] = [n.get("mesh_motion", False) or n.get("attached_mesh", False) or n.get("live_mesh", False), n.get("autoplay_ref", 0)]
             vals.append(
                 n.get("type") in ("AnimationPlayer", "Timer")
                 and n.get("physics", False)
@@ -916,6 +1157,14 @@ class Project:
             defs.append("#define WITH_ENUM_KEYS 1\n"
                         "constexpr struct EnumKey {int script, group, key, value;} enumKeys[]={"
                         + ",".join(constants) + "};")
+        if self.gradients:
+            rows, points = [], []
+            for stops, constant in self.gradients:
+                rows.append(f"{{{len(points)},{len(stops)},{int(constant)}}}")
+                points.extend(f"{{{x}f,{color}u}}" for x, color in stops)
+            defs.extend(["#define WITH_GRADIENT 1",
+                         "constexpr struct GradientPoint {float at; unsigned color;} stops[]={" + ",".join(points) + "};",
+                         "constexpr struct Ramp {int first, count; bool constant;} ramps[]={" + ",".join(rows) + "};"])
         levels = sorted(set(self.canvas_order))
         if len(levels) > 1:
             ranks = {key: i for i, key in enumerate(levels)}
@@ -933,33 +1182,70 @@ class Project:
                         ",".join(areas) + "};")
             defs.append("constexpr uint16_t touchIndex[]={0," +
                         ",".join(str(n.get("touch_index",0)) for n in self.defs) + "};")
-        if self.spatial:
+        if self.process_modes:
+            defs.append("constexpr uint8_t processModes[]={0," + ",".join(
+                str(n.get("process_mode", 0)) for n in self.defs) + "};")
+        if self.spatial or self.process_flags:
             # Indexed by the same script number as dispatch(). A signal-only
             # script still receives init, ready and explicit invocations.
-            hooks = ("_process", "_physics_process", "_integrate_forces")
+            hooks = ("_process", "_physics_process", "_integrate_forces", "_input", "_unhandled_input")
             masks = [0]
             for script in self.scripts:
                 methods = {fn.name for fn in script.functions}
                 masks.append(sum(1 << i for i, name in enumerate(hooks) if name in methods))
             defs.append("constexpr uint8_t scriptTicks[]={" + ",".join(map(str, masks)) + "};")
+        if self.spatial:
+            if self.live_meshes:
+                defs.append("constexpr uint8_t liveMeshFlags[]={0," + ",".join(
+                    str(int(bool(n.get("live_mesh")))) for n in self.defs) + "};")
+            if self.ocean:
+                defs.append("constexpr uint8_t oceanFlags[]={0," + ",".join(
+                    str(int(bool(n.get("c3d_ocean")))) for n in self.defs) + "};")
+            if self.sway:
+                defs.append("constexpr uint8_t swayFlags[]={0," + ",".join(
+                    str(int(bool(n.get("c3d_sway")))) for n in self.defs) + "};")
+            if data.get("app_static_layer"):
+                defs.append("constexpr uint8_t staticLayerFlags[]={0," + ",".join(
+                    str(int(bool(n.get("static_layer")))) for n in self.defs) + "};")
+        if self.meta:
+            entries = []
+            for idx, n in enumerate(self.defs, 1):
+                for mkey, mval in n.get("meta", {}).items():
+                    if isinstance(mval, bool):
+                        entries.append(f"{{{idx},{quote(mkey)},1,{int(mval)},0,0,0,nullptr}}")
+                    elif isinstance(mval, int):
+                        entries.append(f"{{{idx},{quote(mkey)},2,{mval},0,0,0,nullptr}}")
+                    elif isinstance(mval, float):
+                        entries.append(f"{{{idx},{quote(mkey)},3,0,{mval}f,0,0,nullptr}}")
+                    elif isinstance(mval, str):
+                        entries.append(f"{{{idx},{quote(mkey)},4,0,0,0,0,{quote(mval)}}}")
+                    elif isinstance(mval, dict) and "vec2" in mval:
+                        vx, vy = mval["vec2"]
+                        entries.append(f"{{{idx},{quote(mkey)},5,0,{float(vx)}f,{float(vy)}f,0,nullptr}}")
+                    elif isinstance(mval, dict) and "vec3" in mval:
+                        vx, vy, vz = mval["vec3"]
+                        entries.append(f"{{{idx},{quote(mkey)},6,0,{float(vx)}f,{float(vy)}f,{float(vz)}f,nullptr}}")
+            defs.append("constexpr struct MetaEntry {int def; const char *key; int kind, i; float x, y, z; const char *s;} nodeMeta[]={"
+                        + ",".join(entries or ["{0,nullptr,0,0,0,0,0,nullptr}"]) + "};")
         seed = int(os.environ.get("C3D_AOT_SEED", "0"))
         if not 0 <= seed < 2147483647:
             raise ValueError("C3D_AOT_SEED")
-        if len(self.props) > (128 if self.spatial else 96) or len(self.defs) > (1024 if self.spatial else 256):
-            raise ValueError("APP1: limite de propriedades ou protótipos")
+        if len(self.props) > (255 if self.spatial else 96) or len(self.defs) > (1024 if self.spatial else 256):
+            raise ValueError(f"APP1: limite de propriedades ou protótipos ({len(self.props)}, {len(self.defs)})")
         # Include all scene prototypes, dynamically instantiated types and
         # autoloads. A Control under a 3D actor still needs normal layout.
         world_kinds = set(SPATIAL_KINDS + SPACE_UI) | {
-            "Node", "AnimationPlayer", "Timer", "Label3D", "CPUParticles3D", "CharacterBody3D"
+            "Node", "AnimationPlayer", "Timer", "Label3D", "CPUParticles3D", "CharacterBody3D", "Decal"
         }
-        if self.action_input or self.action_edges:
+        pad_events = bool(self.pad_actions) and self.screen_input
+        if self.action_input or self.action_edges or pad_events:
             actions = dict(data.get("actions", {}))
             for name in self.pad_actions:
                 actions.setdefault(name, [0.5])
             defs.append("constexpr struct Action {const char *name;float dead;} actionMap[]={"
                         + ",".join(f"{{{quote(name)},{float(values[0])}f}}" for name, values in actions.items())
                         + ("," if actions else "") + "{nullptr,0}};")
-            if self.action_edges and self.pad_actions:
+            if (self.action_edges or pad_events) and self.pad_actions:
                 slots = {name: i for i, name in enumerate(actions)}
                 defs.append("constexpr unsigned padActions[]={" +
                             ",".join(str(slots[name]) for name in self.pad_actions) + "};")
@@ -976,15 +1262,35 @@ class Project:
             defs.append(f"#define STATIC_RAYS {count}")
         code = [
             f"#define COMPACT_RUNTIME {int(self.spatial and os.getenv('C3D_APP_COMPACT') == '1')}",
+            *([ "#define APP_WIDE_MESHES 1" ] if data.get("wide_meshes") else []),
+            f"#define WITH_ASTAR {int(self.astar)}",
+            f"#define WITH_META {int(self.meta)}",
+            f"#define WITH_SHADER_PARAMS {int(self.shader_params)}",
+            f"#define WITH_LIVE_MESHES {int(self.live_meshes)}",
+            f"#define WITH_OCEAN {int(self.ocean)}",
+            f"#define WITH_SWAY {int(self.sway)}",
+            f"#define WITH_STATIC_LAYER {int(bool(data.get('app_static_layer')))}",
+            f"#define WITH_ATMOSPHERE {int(self.atmosphere)}",
+            f"#define WITH_VIRTUAL_STICK {int(bool(self.virtual_stick))}",
+            *([
+                f"#define STICK_NEG_X {quote(self.virtual_stick[0])}",
+                f"#define STICK_POS_X {quote(self.virtual_stick[1])}",
+                f"#define STICK_NEG_Y {quote(self.virtual_stick[2])}",
+                f"#define STICK_POS_Y {quote(self.virtual_stick[3])}",
+                f"#define STICK_TAP {quote(self.virtual_stick[4])}",
+            ] if self.virtual_stick else []),
             f"#define MAX_CALL_WIDTH {self.max_call_width}",
             f"#define WORLD_ONLY {int(world_only)}",
             f"#define INPUT_HOOK {self.keys.get('_input',0) if self.screen_input else 0}",
+            f"#define UNHANDLED_HOOK {self.keys.get('_unhandled_input',0) if self.screen_input else 0}",
+            f"#define WITH_PAD_EVENTS {int(pad_events)}",
             f"#define WITH_ACTION_EDGES {int(self.action_edges)}",
             f"#define WITH_PAD_EDGES {int(self.action_edges and bool(self.pad_actions))}",
             f"#define WITH_ACTION_INPUT {int(self.action_input)}",
             f"#define WITH_CANVAS_TRANSFORM {int(self.canvas_transform)}",
             f"#define WITH_TOUCH_BUTTONS {int(self.touch_buttons)}",
-            f"#define WITH_CONTACTS {int(self.screen_input or self.touch_buttons or bool(self.pad_actions))}",
+            f"#define WITH_MOUSE_MOTION {int(self.screen_input and self.mouse_motion)}",
+            f"#define WITH_CONTACTS {int(self.screen_input or self.touch_buttons or bool(self.pad_actions) or bool(self.virtual_stick))}",
             f"#define WITH_CANVAS_LAYERS {int(self.canvas_layers)}",
             f"#define WITH_PAINT_ORDER {int(len(levels)>1)}",
             f"#define WITH_MOVING_COPIES {int(self.moving_copies)}",
@@ -993,6 +1299,7 @@ class Project:
             f"#define WITH_SPARSE_FIELDS {int(self.spatial and (capacity > 192 or len(self.props) > 96))}",
             f"#define WITH_MODULATION {int(self.modulation)}",
             f"#define WITH_LAMPS {int(self.lamps)}",
+            f"#define WITH_LIVE_FOV {int(self.live_fov)}",
             f"#define WITH_OMNI_RANGE {int('omni_range' in self.fields)}",
             f"#define WITH_MESH_SCALE {int(self.mesh_scale)}",
             f"#define WITH_LAYOUT {int(self.layout)}",
@@ -1004,9 +1311,17 @@ class Project:
             f"#define WITH_TEXTURE_PROGRESS {int(self.texture_progress)}",
             f"#define WITH_PROGRESS_BAR {int(self.progress)}",
             f"#define WITH_SEPARATORS {int(bool(self.kinds & {'HSeparator', 'VSeparator'}))}",
+            f"#define WITH_SLIDER_SKINS {int(any('slider' in n for n in self.defs))}",
             f"#define WITH_SCROLL {int('ScrollContainer' in self.kinds)}",
+            f"#define WITH_PROCESS_MODES {int(self.process_modes)}",
+            f"#define WITH_PHYSICS_MODES {int(self.physics_modes)}",
+            f"#define WITH_PROCESS_FLAGS {int(self.process_flags)}",
+            f"#define WITH_CURRENT_SCENE {int('current_scene' in self.fields)}",
             f"#define WITH_FRAMES {int(self.frames)}",
             f"#define WITH_POST_DRAW {int(self.post_draw)}",
+            f"#define WITH_FOCUS {int(self.focus)}",
+            f"#define WITH_DEFERRED {int(self.deferred)}",
+            f"#define WITH_TWEENS {int(self.tweens)}",
             f"#define WITH_COMPOSITION {int(self.composition)}",
             f"#define WITH_POOL {int(any(n.get('rigid_template') for n in self.defs))}",
             f"#define WITH_CAST {int('ShapeCast3D' in self.kinds)}",
@@ -1017,7 +1332,13 @@ class Project:
             f"#define WITH_RAY_QUERIES {int(self.ray_queries)}",
             f"#define WITH_RAY_HITS {int(self.ray_hits)}",
             f"#define WITH_FORCE_RAY {int(self.force_ray)}",
+            f"#define WITH_BILLBOARDS {int(self.billboards)}",
             f"#define WITH_LABEL3 {int(self.labels3)}",
+            f"#define WITH_DECALS {int(self.decals)}",
+            f"#define WITH_AUDIO {int(self.audio)}",
+            f"#define WITH_SKY {int(self.sky)}",
+            f"#define WITH_ROTATION_DEGREES {int(self.rotation_degrees)}",
+            f"#define WITH_LIVE_SUN {int(self.live_sun)}",
             f"#define WITH_PARTICLES {int(self.particles)}",
             f"#define WITH_CLIP_QUEUE {int(self.clip_queue)}",
             f"#define WITH_INTEGRATE {int(self.integration)}",
@@ -1026,9 +1347,14 @@ class Project:
             f"#define WITH_TRANSFORM_CALLS {int(self.basis)}",
             f"#define WITH_VALIDITY {int(self.validity)}",
             f"#define WITH_ZERO_TEST {int(self.zero_test)}",
+            f"#define WITH_MATH {int(self.math)}",
             f"#define FRAME_RAYS {int(self.frame_rays())}",
             f"#define APP_PROFILE {int(self.spatial and os.environ.get('C3D_PROFILE') == '1')}",
             f"#define APP_DEFLATE {int(data.get('app_deflate', False))}",
+            f"#define WITH_CONSTANT_FORCES {int(self.forces)}",
+            f"#define WITH_LABEL_ROTATION {int(self.label_rotation)}",
+            f"#define WITH_DYNAMIC_INK {int(self.dynamic_ink)}",
+            f"#define WITH_REMAP {int('remap' in self.methods)}",
             f"#define WITH_SPACE {int(self.spatial)}",
             f"#define SPATIAL_NODE_CAPACITY {capacity}",
             f"#define WITH_AREAS {int('Area2D' in self.kinds)}",
@@ -1049,6 +1375,11 @@ class Project:
             decl("P", enum(self.fields)),
             decl("M", enum(sorted(self.methods))),
             decl("S", enum(self.signals)),
+            ("constexpr struct GroupEntry {int def; const char *name;} nodeGroups[]={"
+             + ",".join(memberships or ["{0,nullptr}"]) + "};"),
+            decl("F", {k:self.keys[k] for k in ("grab_focus", "release_focus")}) if self.focus else "",
+            ("constexpr bool focusable[]={false," + ",".join(
+                str(int(n.get("focusable", False))) for n in self.defs) + "};") if self.focus else "",
             decl(
                 "H",
                 dict(
@@ -1060,6 +1391,7 @@ class Project:
             ),
             '#include "types.h"',
             *defs,
+            audio.compile_audio(self) if self.audio else "",
             '#include "runtime.h"',
             '#include "space.h"' if self.spatial else "",
             body,
@@ -1071,7 +1403,6 @@ class Project:
 
 
 def compile_app(data, app, sdk, args, preview_path):
-    from struct import unpack_from
     from ..dynamics import build_native
 
     work = app.parent
@@ -1102,14 +1433,18 @@ def compile_app(data, app, sdk, args, preview_path):
         )
         objects = [HERE / "raster.cpp", *spatial.host_objects()]
         build_native.licenses(["bullet"], app)
-    source.write_text(project.generate(app / "atlas.png"))
     parts = []
+    if project.audio:
+        if "CELER_APP_AUDIO_V1" not in (tools / "common/celer_app.h").read_text():
+            raise ValueError("Atualize o SDK e o firmware CelerOS para o perfil de áudio AUD1.")
+        parts, data["sound_bank"] = audio.pack(args.project, data["sounds"], app)
+    source.write_text(project.generate(app / "atlas.png"))
     if (store := data.pop("sd_store", None)) is not None:
         for index, offset in enumerate(range(0, len(store), spatial.ASSET_PART)):
             part = app / ("assets1.bin" if index else "assets.bin")
             part.write_bytes(store[offset:offset + spatial.ASSET_PART])
             parts.append(part)
-        print(f"APP1 · microSD {len(store)} bytes em {len(parts)} arquivo(s)")
+        print(f"APP1 · microSD {len(store)} bytes em {(len(store)+spatial.ASSET_PART-1)//spatial.ASSET_PART} arquivo(s)")
     if directory := os.environ.get("C3D_AOT_INSPECT"):
         output = Path(directory)
         output.mkdir(parents=True, exist_ok=False)
@@ -1195,16 +1530,6 @@ def compile_app(data, app, sdk, args, preview_path):
             check=True,
             timeout=120,
         )
-    header = target.read_bytes()[:128]
-    # The CLRN loader rounds the image plus BSS allocation up to 64 B.
-    required = (sum(unpack_from("<II", header, 56)) + 63) & ~63
-    if required > 4 * 1024 * 1024:
-        raise ValueError("APP1: memória estática acima de 4 MiB")
-    image = unpack_from("<I", header, 8)[0]
-    total = target.stat().st_size
-    free = build_native.check_app_size(image, total)
-    print(f"APP1 · imagem {image:,} B · bloco contínuo {required:,} B".replace(",", "."))
-    print(f"APP1 · main.clrn {total:,} B · folga {free:,} B".replace(",", "."))
     (app / "atlas.png").unlink()
     print(
         f"APP1: {len(dumps)} scripts, {sum(len(s.functions) for s in project.scripts)} funções nativas"

@@ -3,7 +3,16 @@
 constexpr int SX = 1024, SY = 600;
 int ox, oy;
 #if WITH_SPACE
-uint8_t atlas[uiDataBytes];
+alignas(2) uint8_t atlas[uiDataBytes];
+inline int atlasIndex(int k) {
+    unsigned pos = unsigned(k) >> 1;
+#ifdef APP_ATLAS_PAGES
+    uint16_t page;
+    __builtin_memcpy(&page, atlas + 2*(pos >> 6), sizeof(page));
+    pos = APP_ATLAS_PAGES + 64*page + (pos & 63);
+#endif
+    return (atlas[pos] >> ((k & 1)*4)) & 15;
+}
 #else
 uint16_t atlas[AW * AH];
 #endif
@@ -85,6 +94,22 @@ void fill(int x, int y, int w, int h, int color) {
     int r = lo(x + w, dirty.r), end = lo(y + h, dirty.b);
     x = hi(x, dirty.x);
     y = hi(y, dirty.y);
+    if ((ink >> 16) >= 32) {
+        const uint16_t c = pixel(ink);
+        const uint32_t pair = uint32_t(c) | (uint32_t(c) << 16);
+        for (; y < end; y++) {
+            auto *dst = screen->pixels + y * screen->stride;
+            int i = x;
+            if (i < r && (reinterpret_cast<uintptr_t>(dst + i) & 3))
+                dst[i++] = c;
+            auto *p = reinterpret_cast<uint32_t __attribute__((may_alias)) *>(dst + i);
+            for (; i + 1 < r; i += 2)
+                *p++ = pair;
+            if (i < r)
+                dst[i] = c;
+        }
+        return;
+    }
     for (; y < end; y++) {
         auto *dst = screen->pixels + y * screen->stride;
         for (int i = x; i < r; i++)
@@ -117,7 +142,7 @@ void blit(int x, int y, int index, int u, int v, int w, int h) {
                 if (unsigned(u0) >= AW)
                     continue;
                 int k = v0 * AW + u0;
-                int c = colors[(atlas[k >> 1] >> ((k & 1) * 4)) & 15];
+                int c = colors[atlasIndex(k)];
                 compositeAtlas(dst[i], index, u0, v0, pixel(c));
             }
         }
@@ -134,7 +159,7 @@ void blit(int x, int y, int index, int u, int v, int w, int h) {
         auto *dst = screen->pixels + j * screen->stride;
         for (int i = left; i < right; i++) {
 #if WITH_SPACE
-            auto c = pixel(colors[(atlas[pos >> 1] >> ((pos & 1) * 4)) & 15]);
+            auto c = pixel(colors[atlasIndex(pos)]);
             ++pos;
 #else
             auto c = atlas[pos++];
@@ -161,9 +186,15 @@ void label(const char *s, int x, int y, int index, int cols, int rows, int first
         dx += w;
     }
 }
+#if WITH_LABEL_ROTATION
+#include "label_rotation.h"
+#endif
 #include "ui.h"
 #if WITH_PARTICLES
 #include "particles.h"
+#endif
+#if WITH_BILLBOARDS || WITH_LABEL3
+#include "overlay.h"
 #endif
 #if WITH_LABEL3
 #include "label3.h"
@@ -177,10 +208,16 @@ struct Item {
     float value;
     bool active;
     uint8_t wrap;
+#if WITH_DYNAMIC_INK
+    int ink, stroke;
+#endif
+#if WITH_LABEL_ROTATION
+    LabelPose pose;
+#endif
 #if WITH_MODULATION
     uint32_t tint;
 #endif
-#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS
+#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS || WITH_SLIDER_SKINS
     uint8_t texture;
 #endif
 #if WITH_PROGRESS_BAR
@@ -188,10 +225,10 @@ struct Item {
 #endif
 };
 Item last[MAX_NODES + 1];
-#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS || WITH_TEXTURE_PROGRESS
+#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS || WITH_TEXTURE_PROGRESS || WITH_SLIDER_SKINS
 uint16_t textureColumns[SX];
 #endif
-#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS
+#if WITH_TEXTURE_RECTS || WITH_NINE_PATCH || WITH_BUTTON_ICONS || WITH_SLIDER_SKINS
 #include "texture_rect.h"
 #endif
 #if WITH_BUTTON_ICONS
@@ -200,6 +237,10 @@ uint16_t textureColumns[SX];
 #if WITH_SCROLL
 #include "scrollbars.h"
 #endif
+// Start of a centered separator stroke. Odd widths snap like a hairline.
+inline int separatorOffset(int size, int thickness) {
+    return thickness & 1 ? (size + 1) / 2 - thickness / 2 : (size - thickness) / 2;
+}
 // Godot expands the style only. Layout, text and input keep the Control rect.
 inline Rect styleRect(Rect r, int style) {
 #ifdef WITH_STYLE_EXPANSION
@@ -265,6 +306,12 @@ Rect paintedBounds(const Item &item) {
     if (defs[item.def].kind == K_ProgressBar)
         includeStyle(u.style[1]);
 #endif
+#endif
+#if WITH_LABEL_ROTATION
+    if (item.caption && defs[item.def].kind == K_Label) {
+        int border = widgets[widgetIndex[item.def]].outline;
+        r = item.pose.bounds({r.x-border, r.y-border, r.r+border, r.b+border});
+    }
 #endif
     return r;
 }
@@ -405,6 +452,21 @@ void layout(int id, float px, float py, bool visible, uint32_t inherited = 0xfff
 #if WITH_MODULATION
     item.tint = cascadeColor(inherited, v[P_self_modulate].i);
 #endif
+#if WITH_DYNAMIC_INK
+    auto paintColor = [](const V &value, int fallback) {
+        if (value.t != COLOR) return fallback;
+        uint32_t c = value.i;
+        return int((((c >> 24) * 32 + 127) / 255 << 16) |
+                   ((c & 248) << 8) | ((c >> 5) & 2016) | ((c >> 19) & 31));
+    };
+    const auto &colors = n.v;
+    item.ink = state ? u.ink[state] : paintColor(colors[P_font_ink], u.ink[state]);
+    item.stroke = paintColor(colors[P_outline_ink], u.stroke);
+#endif
+#if WITH_LABEL_ROTATION
+    if (caption && d.kind == K_Label && v[P_rotation].real())
+        item.pose.set(item.box, v[P_pivot_offset], v[P_pivot_offset_ratio], v[P_rotation].real());
+#endif
 #if WITH_FLOW
     item.wrap = v[P_autowrap_mode].num();
 #endif
@@ -440,6 +502,12 @@ void layout(int id, float px, float py, bool visible, uint32_t inherited = 0xfff
 #endif
 #if WITH_TEXTURE_RECTS
         item.texture != old.texture ||
+#endif
+#if WITH_DYNAMIC_INK
+        item.ink != old.ink || item.stroke != old.stroke ||
+#endif
+#if WITH_LABEL_ROTATION
+        item.pose.changed(old.pose) ||
 #endif
         item.wrap != old.wrap || item.active != old.active || item.def != old.def || item.image != old.image ||
         item.state != old.state || item.caption != old.caption || item.value != old.value || x != old.box.x ||
@@ -483,6 +551,10 @@ int barTexel(int p, int size, int source, int first, int last) {
 void paint(int id) {
     const auto &d = def(id);
     const Item &it = last[id];
+#if WITH_MODULATION
+    // Invisible touch regions still participate in layout and hit testing.
+    if (!(it.tint >> 24)) return;
+#endif
     Rect r = it.box;
     Rect bounds = paintedBounds(it);
     if (bounds.r <= dirty.x || bounds.x >= dirty.r || bounds.b <= dirty.y || bounds.y >= dirty.b)
@@ -495,11 +567,13 @@ void paint(int id) {
     int state = it.state;
 #if WITH_SEPARATORS
     if (d.kind == K_HSeparator || d.kind == K_VSeparator) {
+        // Godot centra o traço do StyleBoxLine e arredonda para o pixel inteiro:
+        // um traço de 1 px num controle de 4 px fica na terceira linha.
         int t = hi(1, width(d.thickness));
         if (d.kind == K_HSeparator)
-            fill(x, y + (h - t) / 2, w, t, d.color);
+            fill(x, y + separatorOffset(h, t), w, t, d.color);
         else
-            fill(x + (w - t) / 2, y, t, h, d.color);
+            fill(x + separatorOffset(w, t), y, t, h, d.color);
         return;
     }
 #endif
@@ -542,7 +616,7 @@ void paint(int id) {
             TextBuffer<8> label{};
             label.digits(int(100 * it.value));
             label.add('%');
-            typography(id, r, label.b, d, u, 0);
+            typography(id, r, label.b, d, u, u.ink[0], u.stroke);
         }
         return;
     }
@@ -600,6 +674,30 @@ void paint(int id) {
     if (d.kind == K_HSlider) {
         auto &v = nodes[id].v;
         float min = v[P_min_value].real(), span = v[P_max_value].real() - min;
+#if WITH_SLIDER_SKINS
+        const auto &skin = sliderSkins[sliderIndex[it.def]];
+        if (skin.track || skin.grabber[0] >= 0) {
+            // Como o Slider do Godot: trilho com a altura mínima do estilo, área
+            // até o grabber e o ícone na posição do valor. Com o dedo, destacado.
+            bool lit = held(id) && hovered(id);
+            int grabber = skin.grabber[state == 2 ? 2 : lit ? 1 : 0];
+            int gw = grabber >= 0 ? width(images[grabber].w) : h, gh = grabber >= 0 ? width(images[grabber].h) : h;
+            int reach = span > 0 ? roundToInt((it.value - min) * (w - gw) / span) : 0;
+            int top = y + (h - skin.trackH) / 2, over = y + (h - skin.areaH) / 2;
+            if (skin.track)
+                flatBox({x, top, r.r, top + skin.trackH}, styles[skin.track]);
+            if ((lit ? skin.lit : skin.area) && reach + gw / 2 > 0)
+                flatBox({x, over, x + reach + gw / 2, over + skin.areaH}, styles[lit ? skin.lit : skin.area]);
+            if (grabber >= 0) {
+                Item icon = it;
+                icon.image = grabber;
+                icon.texture = SCALE;
+                icon.box = {x + reach, y + (h - gh) / 2, x + reach + gw, y + (h - gh) / 2 + gh};
+                textureRect(icon, id);
+            }
+            return;
+        }
+#endif
         int k = span > 0 ? roundToInt((it.value - min) * (w - h) / span) : 0;
         fill(x, y + h / 2 - 2, w, 4, 0x630c);
         fill(x + k, y, h, h, 0xdfff);
@@ -631,8 +729,18 @@ void paint(int id) {
         blit(x + (centered ? (w - width(im.w)) / 2 : 0), y + (centered ? (h - width(im.h)) / 2 : 0), it.image,
              0, 0, im.w, im.h);
     }
-    if (it.caption && u.face)
-        typography(id, r, str(nodes[id].v[P_text]), d, u, state);
+    if (it.caption && u.face) {
+#if WITH_DYNAMIC_INK
+        int ink = it.ink, stroke = it.stroke;
+#else
+        int ink = u.ink[state], stroke = u.stroke;
+#endif
+        typography(id, r, str(nodes[id].v[P_text]), d, u, ink, stroke
+#if WITH_LABEL_ROTATION
+                   , &it.pose
+#endif
+        );
+    }
     else if (it.caption && d.font >= 0) {
         auto s = str(nodes[id].v[P_text]);
         int len = 0;
@@ -705,7 +813,7 @@ void dragScroll(int x, int y) {
         scrollOwner = 0;
         for (int i = count - 1; i >= 0; --i) {
             int id = order[i];
-            if (!contains(clipped(id, last[id].box), x, y))
+            if (!canProcess(id) || !contains(clipped(id, last[id].box), x, y))
                 continue;
             if (def(id).kind == K_ScrollContainer) {
                 scrollOwner = id;
@@ -745,7 +853,7 @@ void dragScroll(int x, int y) {
             }
         }
     }
-    if (!scrollOwner || nodes[scrollOwner].gen != scrollGeneration)
+    if (!scrollOwner || nodes[scrollOwner].gen != scrollGeneration || !canProcess(scrollOwner))
         return;
     int dx = originX - x, dy = originY - y;
 #if WITH_SCROLL
@@ -770,6 +878,8 @@ void dragScroll(int x, int y) {
 }
 #endif
 void pointerInput(int x, int y) {
+    if (pressed && held(pressed) && !canProcess(pressed)) endPress(pressed);
+    if (hover && !canProcess(hover)) hover = 0;
 #if WITH_LAYOUT
     dragScroll(x, y);
 #endif
@@ -779,7 +889,7 @@ void pointerInput(int x, int y) {
             int id = order[i], kind = def(id).kind;
             if (!textButton(kind) && kind != K_HSlider && kind != K_TextureButton)
                 continue;
-            if (contains(clipped(id, last[id].box), x, y)) {
+            if (canProcess(id) && contains(clipped(id, last[id].box), x, y)) {
                 hover = id;
                 hoverGen = nodes[id].gen;
                 break;
@@ -808,7 +918,13 @@ void pointerInput(int x, int y) {
         if (def(id).kind == K_HSlider) {
             if (x >= 0) {
                 auto box = last[id].box;
-                int h = box.b - box.y, span = hi(1, box.r - box.x - h);
+                int h = box.b - box.y;
+#if WITH_SLIDER_SKINS
+                int grabber = sliderSkins[sliderIndex[id]].grabber[0];
+                if (grabber >= 0)
+                    h = width(images[grabber].w);
+#endif
+                int span = hi(1, box.r - box.x - h);
                 float t = float(clamp(x - box.x - h / 2, 0, span)) / span;
                 write(node(id), P_value,
                       number(v[P_min_value].real() + t * (v[P_max_value].real() - v[P_min_value].real())));
@@ -825,8 +941,11 @@ void pointerInput(int x, int y) {
         } else if (!truth(v[P_toggle_mode]))
             v[P_button_pressed] = boolean(hovered(id));
     }
-    if (x < 0)
-        pressed = 0;
+    if (x < 0) {
+        // Sem o dedo não há ponteiro: o alvo da soltura já foi lido acima, e o
+        // destaque interno acaba com ele em qualquer estado do botão.
+        pressed = hover = 0;
+    }
     wasDown = x >= 0;
 }
 #if WITH_CONTACTS
@@ -841,9 +960,11 @@ void step(float dt, bool physics) {
     for (int id = 1; id <= end && !error; id++) {
 #endif
         Node &n = nodes[id];
-        if (!n.inside || n.queued)
+        if (n.queued || !canProcess(id))
             continue;
-#if WITH_SPACE
+#if WITH_PROCESS_FLAGS
+        if (n.callbacks & (1u << physics))
+#elif WITH_SPACE
         if (scriptTicks[n.script] & (1u << physics))
 #else
         if (n.script)
@@ -905,6 +1026,11 @@ void areasStep() {
                 fail(53);
         };
         call(1, 1 + 2 * d.monitorable);
+#if WITH_PHYSICS_MODES
+        // Keep the slot stable so overlap masks still refer to the same peers.
+        if (effectiveMode(id) == Disabled && n.v[P_disable_mode].num() == Remove)
+            continue;
+#endif
         for (int i = n.first; i; i = nodes[i].next)
             if (def(i).kind == K_CollisionShape2D && !truth(nodes[i].v[P_disabled])) {
                 auto &s = def(i);
@@ -987,9 +1113,21 @@ void tick() {
     if (dt > float(MAX_STEPS) / TICKS)
         dt = float(MAX_STEPS) / TICKS;
 #endif
+#if WITH_PAD_EDGES || WITH_PAD_EVENTS
+    for (unsigned slot : padActions) {
 #if WITH_PAD_EDGES
-    for (unsigned slot : padActions) updateAction(slot);
+        updateAction(slot);
 #endif
+#if WITH_PAD_EVENTS
+        bool down = padStrength(actionMap[slot].name);
+        if (actionState[slot].padDown != down) {
+            actionState[slot].padDown = down;
+            sendActionEvent(text(actionMap[slot].name), down);
+        }
+#endif
+    }
+#endif
+    // The SceneTree clock continues while the physics servers are paused.
     accumulator += dt;
     for (int k = 0; accumulator >= 1.f / TICKS && k < MAX_STEPS; k++) {
 #if WITH_ACTION_EDGES
@@ -1002,12 +1140,16 @@ void tick() {
             collect();
 #endif
 #if WITH_SPACE
-        notifyContacts();
+        if (!treePaused) notifyContacts();
 #endif
 #if WITH_FRAMES
-        resumeFrames(true);
+        resumeFrames(PhysicsFrame);
 #endif
         step(1.f / TICKS, true);
+#if WITH_FRAMES
+        resumeFrames(PhysicsTimeout, 1.f / TICKS);
+#endif
+        if (!treePaused) {
 #if WITH_SPACE
 #if APP_PROFILE
         auto startPhysics = screen->micros();
@@ -1024,19 +1166,34 @@ void tick() {
 #if WITH_AREAS
         areasStep();
 #endif
+        }
 #if WITH_ACTION_EDGES
         inPhysicsStep = false;
 #endif
         accumulator -= 1.f / TICKS;
     }
 #if WITH_FRAMES
-    resumeFrames(false);
+    resumeFrames(ProcessFrame);
 #endif
     step(dt, false);
+#if WITH_FRAMES
+    resumeFrames(IdleTimeout, dt);
+#endif
+#if WITH_TWEENS
+    advanceTweens(dt);
+#endif
+#if WITH_DEFERRED
+    flushDeferred();
+#endif
     flush();
 #if WITH_COMPOSITION
     if (hadWorld != worldActive)
         dirty = {0, 0, SX, SY};
+#if WITH_AUDIO
+    // Close the last voice before rebuilding the menu. A full repaint can
+    // take longer than the remaining PCM queue.
+    if (hadWorld && !worldActive && !error && soundOpen) soundTick();
+#endif
 #endif
     if (nextScene) {
         change(nextScene);
@@ -1083,12 +1240,41 @@ void tick() {
     dirty.r = clamp(dirty.r, 0, SX);
     dirty.b = clamp(dirty.b, 0, SY);
 #if WITH_SPACE
+    uint16_t *savedPixels = screen->pixels;
+    int32_t savedStride = screen->stride;
+    bool directVideo = false;
     if (worldActive) {
+#ifdef CELER_APP_VIDEO_V1
+        static Rect otherUiDirty{SX, SY, 0, 0};
+        if (screen->bytes >= sizeof(CelerAppFrameVideo)) {
+            auto *video = reinterpret_cast<CelerAppFrameVideo *>(screen);
+            if (video->videoAbi == CELER_APP_VIDEO_V1 && video->acquireFb) {
+                int32_t dstStride = 0;
+                uint32_t directFlags = 0;
+                uint16_t *back = video->acquireFb(video->videoCtx, &dstStride, &directFlags);
+                if (back) {
+                    directVideo = true;
+                    screen->pixels = back;
+                    screen->stride = dstStride;
+                    Rect frameUiDirty = dirty;
+                    if (!(directFlags & CELER_APP_VIDEO_RETAINED))
+                        dirty = {0, 0, SX, SY};
+                    else
+                        damage(otherUiDirty);
+                    otherUiDirty = frameUiDirty;
+                    video->videoFlags = directFlags;
+                }
+            }
+        }
+#endif
 #if APP_PROFILE
         auto startRaster = screen->micros();
 #endif
 #if WITH_PARTICLES
         if (advanceParticles(dt)) dirty={0,0,SX,SY};
+#endif
+#if WITH_BILLBOARDS && BILLBOARD_SCALE == 1
+        dirty = {0,0,SX,SY};
 #endif
 #if WITH_LABEL3
         updateTextDamage();
@@ -1099,6 +1285,33 @@ void tick() {
 #if APP_PROFILE
         stats.raster += screen->micros() - startRaster;
 #endif
+    }
+#endif
+#if !WITH_SPACE && defined(CELER_APP_VIDEO_V1)
+    // 2D: desenhar direto no back buffer do painel e trocar em vez de copiar.
+    static Rect otherUiDirty{SX, SY, 0, 0};
+    bool directVideo = false;
+    uint16_t *savedPixels = screen->pixels;
+    int32_t savedStride = screen->stride;
+    if (dirty.x < dirty.r && dirty.y < dirty.b && screen->bytes >= sizeof(CelerAppFrameVideo)) {
+        auto *video = reinterpret_cast<CelerAppFrameVideo *>(screen);
+        if (video->videoAbi == CELER_APP_VIDEO_V1 && video->acquireFb) {
+            int32_t dstStride = 0;
+            uint32_t directFlags = 0;
+            uint16_t *back = video->acquireFb(video->videoCtx, &dstStride, &directFlags);
+            if (back) {
+                directVideo = true;
+                screen->pixels = back;
+                screen->stride = dstStride;
+                Rect frameUiDirty = dirty;
+                if (!(directFlags & CELER_APP_VIDEO_RETAINED))
+                    dirty = {0, 0, SX, SY};
+                else
+                    damage(otherUiDirty);
+                otherUiDirty = frameUiDirty;
+                video->videoFlags = directFlags;
+            }
+        }
     }
 #endif
     if (dirty.x < dirty.r && dirty.y < dirty.b) {
@@ -1115,6 +1328,9 @@ void tick() {
 #if WITH_PARTICLES
         if (worldActive) drawParticles();
 #endif
+#if WITH_BILLBOARDS && BILLBOARD_SCALE == 1
+        if (worldActive) drawBillboards(screen->pixels);
+#endif
 #if WITH_LABEL3
         if (worldActive) drawWorldText();
 #endif
@@ -1122,7 +1338,11 @@ void tick() {
         Rect full = dirty;
         for (int i = 0; i < count; i++) {
             dirty = clipped(order[i], full);
-            if (dirty.x < dirty.r && dirty.y < dirty.b)
+            if (dirty.x < dirty.r && dirty.y < dirty.b
+#if WITH_SPACE
+                && (!directVideo || rasterTouched(dirty.x, dirty.y, dirty.r, dirty.b))
+#endif
+            )
                 paint(order[i]);
         }
         dirty = full;
@@ -1141,11 +1361,27 @@ void tick() {
         stats.ui += screen->micros() - startUI;
 #endif
     }
+#if WITH_SPACE && defined(CELER_APP_VIDEO_V1)
+    if (directVideo) {
+        auto *video = reinterpret_cast<CelerAppFrameVideo *>(screen);
+        screen->pixels = savedPixels;
+        screen->stride = savedStride;
+        video->videoFlags = CELER_APP_VIDEO_SWAP | CELER_APP_VIDEO_PIPELINE;
+    }
+#endif
+#if !WITH_SPACE && defined(CELER_APP_VIDEO_V1)
+    if (directVideo) {
+        auto *video = reinterpret_cast<CelerAppFrameVideo *>(screen);
+        screen->pixels = savedPixels;
+        screen->stride = savedStride;
+        video->videoFlags = CELER_APP_VIDEO_SWAP | CELER_APP_VIDEO_PIPELINE;
+    }
+#endif
 #if WITH_POST_DRAW
     // Keep the just-painted frame intact for the presenter. A callback
     // can populate a new scene, which will be drawn on the next tick.
     if (!error)
-        resumeFrames(2);
+        resumeFrames(PostDraw);
 #endif
     if (handle || releaseEvent || changed) {
         collect();
@@ -1175,6 +1411,9 @@ extern "C" __attribute__((aligned(4), no_reorder)) uint32_t core_app(CelerAppFra
     bool wasPlaying = worldActive;
 #endif
     tick();
+#if WITH_AUDIO
+    if (!error) soundTick();
+#endif
 #if APP_PROFILE
     if (wasPlaying && worldActive && !error) {
 #if WITH_CHARACTER

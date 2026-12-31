@@ -79,8 +79,7 @@ def main():
                 binary = out / f"{option}.bin"
                 build_native.build(["box2d", "bullet"], binary, **{option: True})
                 total = renderer + binary.stat().st_size
-                if total > 512 * 1024:
-                    raise AssertionError(f"{option} + renderer exceeds 512 KiB ({total} B)")
+                build_native.check_package_size(total)
         addon = out / "world.node"
         build_native.build(
             ["box2d", "bullet"], addon, host=True, vehicles=True, deform=True

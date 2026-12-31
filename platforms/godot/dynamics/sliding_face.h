@@ -40,7 +40,41 @@ struct SlidingFace : FaceCache<SlidingFace> {
     BT_DECLARE_ALIGNED_ALLOCATOR();
     using V=btVector3;
     using M=btMatrix3x3;
-    bool movingSupport=false;
+    bool movingSupport=false, inStack=false;
+    signed char lowerFirst=-1;
+    // Godot checks boxes that left their expanded AABB before a newly
+    // inserted support. In a falling column this changes the island walk.
+    bool moved=false,upperFirst=false;
+    float margin=-1;
+    float low[3]={},high[3]={};
+    bool overlaps(const SlidingFace& other) const {
+        if(margin<0 || other.margin<0)return false;
+        for(int i=0;i<3;i++)if(low[i]>other.high[i] || high[i]<other.low[i])return false;
+        return true;
+    }
+    void follow(const btTransform& pose,const V& size,int pairs) {
+        const V extent=pose.getBasis().absolute()*size;
+        const V& center=pose.getOrigin();
+        // Shape growth uses 5% of the previous horizontal/vertical
+        // half-size sum. The BVH then pads the leaf separately.
+        if(margin<0)margin=.05f*(size.x()+size.y());
+        const V half=extent+V(margin,margin,margin);
+        V lo=center-half,hi=center+half;
+        margin=.05f*(half.x()+half.y());
+        float shrink=0;
+        moved=false;
+        for(int i=0;i<3;i++) {
+            if(lo[i]<low[i] || hi[i]>high[i])moved=true;
+            shrink+=(high[i]-low[i])-2*half[i];
+        }
+        // Shrink a loose leaf past 110% of the six 0.1 m margins.
+        moved|=shrink>=6*.1f*1.1f;
+        if(moved) {
+            // One active neighbour consumes one ninth of the padding.
+            const float pad=.1f*(1-pairs/9.f);
+            for(int i=0;i<3;i++){low[i]=lo[i]-pad;high[i]=hi[i]+pad;}
+        }
+    }
     struct Point {
         // On a moving support both witnesses must follow their own basis.
         // On a fixed one floor is already relative to its origin in world axes.
@@ -54,9 +88,53 @@ struct SlidingFace : FaceCache<SlidingFace> {
         float s=v.length();
         return V(v.x()/s,v.y()/s,v.z()/s);
     }
+    // An oblique impact can load just one corner. Use the separating axis
+    // with the least overlap to distinguish a vertex from a supporting edge.
+    static V supportAxis(const V& center,const M& rot,const V& size,const M& surface,const V& bounds) {
+        V best=surface.getColumn(1);
+        float minimum=BT_LARGE_FLOAT;
+        auto consider=[&](V n) {
+            if(n.dot(center)<0)n=-n;
+            // Subtract the interval endpoints in this order. Reassociating
+            // the two radii changes ties between edge and vertex axes.
+            float overlap=(surface.transpose()*n).absolute().dot(bounds)
+                         - (center.dot(n)-(rot.transpose()*n).absolute().dot(size));
+            if(overlap<minimum){minimum=overlap;best=n;}
+        };
+        for(int i=0;i<3;i++)consider(unit(surface.getColumn(i),true));
+        for(int i=0;i<3;i++)consider(unit(rot.getColumn(i),true));
+        for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+            V n=surface.getColumn(i).cross(rot.getColumn(j));
+            if(n.length2()>1e-5f)consider(unit(n,true));
+        }
+        return best;
+    }
+    static int feature(V* points,V normal,const V& origin,const M& basis,const V& extent){
+        V d=unit(basis.transpose()*normal,true);
+        for(int k=0;k<3;k++)if(btFabs(d[k])>.9998f){
+            int u=(k+1)%3,v=(k+2)%3;
+            for(int j=0;j<4;j++) {
+                V corner=extent;
+                if(d[k]<0)corner[k]=-extent[k];
+                if((j==0 || j==3)==(d[k]>0))corner[u]=-extent[u];
+                if(j>=2)corner[v]=-extent[v];
+                points[j]=origin+basis*corner;
+            }
+            return 4;
+        }
+        V p(d.x()<0?-extent.x():extent.x(),d.y()<0?-extent.y():extent.y(),d.z()<0?-extent.z():extent.z());
+        for(int k=0;k<3;k++)if(btFabs(d[k])<.0002f){
+            p[k]=extent[k];points[0]=origin+basis*p;
+            p[k]=-extent[k];points[1]=origin+basis*p;
+            return 2;
+        }
+        points[0]=origin+basis*p;
+        return 1;
+    }
     // Discard stale points, recycle nearby witnesses, then keep the four
     // deepest contacts. The order matters for the sequential impulses.
     void refresh(V center,M rotation,V size,V bounds,const M& surface,bool moving=false,bool stack=false) {
+        inStack=stack;
         // For a planar incline, do not let a sub-Q16 tilt across the
         // slope choose a transverse rocking axis when witnesses tie.
         V axis=surface.getColumn(1);
@@ -86,29 +164,75 @@ struct SlidingFace : FaceCache<SlidingFace> {
             corners[i]=center+rotation*V(x*size.x(),-size.y(),-z*size.z());
             vertices[0][i]=surface*V(x*bounds.x(),bounds.y(),z*bounds.z());
         }
-        V up=unit((corners[2]-corners[0]).cross(corners[1]-corners[0]),stack);
-        if(up.dot(axis)<0)up=-up;
-        int n=4;
-        for(int edge=0;edge<4;edge++) {
-            const V& a=corners[edge];
-            V normal=unit((corners[(edge+1)%4]-a).cross(up),stack);
-            if((center-a).dot(normal)>0)normal=-normal;
-            float plane=normal.dot(a);
-            auto* in=vertices[edge&1];
-            auto* out=vertices[1-(edge&1)];
-            int next=0;
-            for(int i=0;i<n;i++) {
-                V from=in[i],to=in[(i+1)%n];
-                float da=normal.dot(from)-plane,db=normal.dot(to)-plane;
-                if(da<=0 && next<8)out[next++]=from;
-                if(da*db<0 && next<8)out[next++]=from+(to-from)*(-da/normal.dot(to-from));
+        int n=4,top=4;
+        if(stack && (projected.y()<.9998f || (moving && center.y()<size.y()+bounds.y()-.1f))) {
+            axis=supportAxis(center,rotation,size,surface,bounds);
+            n=feature(vertices[0],axis,V(0,0,0),surface,bounds);
+            top=feature(corners,-axis,center,rotation,size);
+        }
+        // Clip the smaller feature against the larger one, then restore
+        // ownership of both witnesses before looking up their impulses.
+        const bool flip=top<n;
+        if(flip) {
+            for(int i=0;i<4;i++)btSwap(corners[i],vertices[0][i]);
+            btSwap(n,top);
+            axis=-axis;
+        }
+        V up=axis;
+        if(top==4) {
+            up=unit((corners[2]-corners[0]).cross(corners[1]-corners[0]),stack);
+            if(up.dot(axis)<0)up=-up;
+            const V origin=flip?V(0,0,0):center;
+            const int planes=n==1?0:4;
+            for(int edge=0;edge<planes && n;edge++) {
+                const V& a=corners[edge];
+                V normal=unit((corners[(edge+1)%4]-a).cross(up),stack);
+                if((origin-a).dot(normal)>0)normal=-normal;
+                float plane=normal.dot(a);
+                auto* in=vertices[edge&1];
+                auto* out=vertices[1-(edge&1)];
+                int next=0;
+                for(int i=0;i<n;i++) {
+                    V from=in[i],to=in[(i+1)%n];
+                    float da=normal.dot(from)-plane,db=normal.dot(to)-plane;
+                    if(da<=0 && next<8)out[next++]=from;
+                    // A segment has only one crossing, even when traversed
+                    // in both directions by the polygon loop.
+                    if(da*db<0 && next<8 && (n!=2 || !i))
+                        out[next++]=from+(to-from)*(-da/normal.dot(to-from));
+                }
+                n=next;
             }
-            n=next;
+        } else if(n==2) {
+            V a=vertices[0][1]-vertices[0][0],b=corners[1]-corners[0];
+            V c=a.cross(b).cross(b);
+            float den=a.dot(c);
+            if(btFabs(den)>1e-5f) {
+                float t=(c.dot(corners[0])-vertices[0][0].dot(c))/den;
+                vertices[0][0]+=a*btClamped(t,0.f,1.f);
+                n=1;
+            } else {
+                // Parallel edges share the overlap of their intervals.
+                float length=a.length();
+                if(length<=1e-6f)return;
+                V dir=a/length;
+                V start=vertices[0][0];
+                float t0=(corners[0]-start).dot(dir),t1=(corners[1]-start).dot(dir);
+                if(t0>t1)btSwap(t0,t1);
+                if(t0>length || t1<0)return;
+                vertices[0][0]=start+dir*btMax(0.f,t0);
+                vertices[0][1]=start+dir*btMin(length,t1);
+            }
         }
         for(int i=0;i<n;i++) {
-            V f=vertices[0][i];
-            V x=f-up*(up.dot(f)-up.dot(corners[0]));
+            V f=vertices[0][i],x=corners[0];
+            if(top==4)x=f-up*(up.dot(f)-up.dot(x));
+            else if(top==2){
+                V dir=corners[1]-x;
+                if(dir.length2()>1e-12f)x+=dir*((f-x).dot(dir)/dir.length2());
+            }
             if((f-x).dot(axis)<=0)continue;
+            if(flip)btSwap(f,x);
             V local=rotation.transpose()*(x-center);
             Point next={moving?surface.transpose()*f:f,local,unit(f-x,stack),V(0,0,0),0,0,0,true};
             float h=depth(next);
@@ -137,15 +261,20 @@ struct SlidingFace : FaceCache<SlidingFace> {
         const M& inertia;
         V &v,&w,&bv,&bw;
         V angular(V r,V n) const {return (inertia*r.cross(n)).cross(r);}
-        void apply(V r,V push,bool bias=false) const {
+        void apply(V r,V push,bool bias=false,float limit=0) const {
             if(!inv)return;
             (bias?bv:v)+=inv*push;
-            (bias?bw:w)+=inertia*r.cross(push);
+            V delta=inertia*r.cross(push);
+            // Godot bounds each split angular impulse, preserving its direction.
+            if(limit && delta.length2()>limit*limit)delta=unit(delta,true)*limit;
+            (bias?bw:w)+=delta;
         }
     };
     struct Row { V a,b;float mass,target;bool on; };
+    float maxBiasSpin;
     void prepare(Row* rows,const Motion& top,const Motion& base,V center,
                  const M& rot,const M& surface,float dt,bool stack=false) {
+        maxBiasSpin=(SIMD_PI/8)/dt;
         for(int i=0;i<count;i++) {
             auto& p=pt[i];auto& r=rows[i];
             V q=rot*p.local+center;
@@ -177,8 +306,8 @@ struct SlidingFace : FaceCache<SlidingFace> {
                 float prev=p.biasLoad;
                 p.biasLoad=btMax(0.f,prev+delta*r.mass);
                 V push=n*(p.biasLoad-prev);
-                top.apply(r.a,push,true);
-                base.apply(r.b,-push,true);
+                top.apply(r.a,push,true,maxBiasSpin);
+                base.apply(r.b,-push,true,maxBiasSpin);
                 delta=error();
                 if(btFabs(delta)>.0001f){
                     float old=stack?p.centerLoad:0;
@@ -295,8 +424,13 @@ struct SlidingFace : FaceCache<SlidingFace> {
 
     static SlidingFace* acquire(const btBoxShape& shape,const btRigidBody& base,unsigned tick) {
         int id=base.getUserIndex2();
-        auto* patch=find(shape,id,tick);
-        if(patch->tick+1!=tick || patch->support!=id) patch->count=0;
+        auto* head=static_cast<SlidingFace*>(shape.getUserPointer());
+        auto* patch=(head && head->support<0 && head->tick+1==tick)?head:find(shape,id,tick);
+        if(patch->tick+1!=tick || patch->support!=id) {
+            patch->count=0;
+            patch->upperFirst=patch->support<0 && patch->tick+1==tick && patch->moved;
+            patch->lowerFirst=-1;
+        }
         patch->support=id;
         patch->movingSupport=base.getInvMass()!=0;
         patch->tick=tick;

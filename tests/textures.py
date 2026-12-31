@@ -108,7 +108,15 @@ def fixture(root):
     tinted = load_mesh(glb, texture_size=64)
     tinted.colors = dict.fromkeys(range(len(tinted.verts)), (255,0,0))
     tinted.faces = [(a,b,c,col,flags | VERTEX_RGB) for a,b,c,col,flags in tinted.faces]
-    write_pack(pack, {"wall":wall, "copy":wall, "panel":panel, "tinted":tinted})
+    leaves = load_mesh(glb, texture_size=64)
+    rgba = Image.new("RGBA", (2,2))
+    rgba.putdata([(0,0,255,a) for a in (0,255,128,0)])
+    leaves.textures[0] = leaves.textures[1] = texture565(rgba, repeat=(False,True), mipmaps=1, alpha=1)
+    assert struct.unpack_from("<HHI4H", leaves.textures[0]) == (2,2,69,0xf0,0xff,0xf8,0xf0)
+    assert struct.unpack_from("<HHI", leaves.textures[0],16) == (1,1,65)
+    clipped = texture565(rgba, alpha=1, cutoff=.6)
+    assert struct.unpack_from("<4H",clipped,8) == (0xf0,0xff,0xf0,0xf0)
+    write_pack(pack, {"wall":wall, "copy":wall, "panel":panel, "tinted":tinted, "leaves":leaves})
     return pack
 
 

@@ -68,29 +68,41 @@ V composeBasis(V a, V b) {
 V nodeBasis(int id) {
     const auto &fields = nodes[id].v;
     V b = basisOf(fields[P_rotation]);
-#if WITH_ACTOR_MATH || WITH_LABEL3 || WITH_MOVING_COPIES
+#if WITH_ACTOR_MATH || WITH_LABEL3 || WITH_BILLBOARDS || WITH_MOVING_COPIES
     V scale = fields[P_uniform_scale];
     if (scale.t) return withScale(b, scale.real());
 #endif
     return b;
 }
-V transformAt(int id, bool global) {
-    const Node *tree = nodes;
-    V p = tree[id].v[P_position], r = nodeBasis(id);
-    // Dynamic bodies and fixed meshes were already baked into world space.
-    while (global && id &&
-           (defs[nodes[id].def].kind == K_Node3D || defs[nodes[id].def].kind == K_Camera3D ||
-#if WITH_MOVING_COPIES
+// Bodies and fixed meshes already have world-space poses. Use the same
+// parent rule when converting in either direction, including reparenting.
+static bool inheritsPose(int id) {
+    return (defs[nodes[id].def].kind == K_Node3D || defs[nodes[id].def].kind == K_Camera3D ||
             defs[nodes[id].def].meshMotion ||
+            defs[nodes[id].def].kind == K_SpringArm3D ||
+            defs[nodes[id].def].kind == K_ReflectionProbe ||
+#if WITH_BILLBOARDS
+            billboardIndex[nodes[id].def] ||
 #endif
 #if WITH_LABEL3
             defs[nodes[id].def].kind == K_Label3D ||
 #endif
+#if WITH_DECALS
+            defs[nodes[id].def].kind == K_Decal ||
+#endif
 #if WITH_VEHICLES
             defs[nodes[id].def].kind == K_VehicleWheel3D ||
 #endif
-            defs[nodes[id].def].kind == K_Marker3D) &&
-           !truth(tree[id].v[P_top_level])) {
+#if WITH_AUDIO
+            defs[nodes[id].def].kind == K_AudioStreamPlayer3D ||
+            defs[nodes[id].def].kind == K_AudioListener3D ||
+#endif
+            defs[nodes[id].def].kind == K_Marker3D);
+}
+V transformAt(int id, bool global) {
+    const Node *tree = nodes;
+    V p = tree[id].v[P_position], r = nodeBasis(id);
+    while (global && id && inheritsPose(id) && !truth(tree[id].v[P_top_level])) {
         id = nodes[id].parent;
         if (!id || defs[nodes[id].def].kind < K_Node3D)
             break;
@@ -110,5 +122,25 @@ V transformAt(int id, bool global) {
         r = composeBasis(rot, r);
     }
     return makeTransform(r, p);
+}
+
+// Invert an orthogonal basis with positive uniform scale. The transposed
+// unit axes are the inverse rotation, with scale applied only once.
+V inverseBasis(V basis) {
+    float scale = basisScale(basis);
+    basis.i = 0;
+    V x = axisOf(basis, 0), y = axisOf(basis, 1), z = axisOf(basis, 2);
+    V rotation = fromColumns(vec3(x.x,y.x,z.x), vec3(x.y,y.y,z.y), vec3(x.z,y.z,z.z));
+    return withScale(rotation, 1.f / scale);
+}
+static V parentLocal(int id, V world) {
+    int parent = nodes[id].parent;
+    if (!parent || defs[nodes[parent].def].kind < K_Node3D || !inheritsPose(id))
+        return world;
+    V t = transformAt(parent, true);
+    V inverse = inverseBasis({BASIS, t.i, t.rx, t.ry, t.rz});
+    V p = composeBasis(inverse, vec3(world.x - t.x, world.y - t.y, world.z - t.z));
+    if (world.t == VEC3) return p;
+    return makeTransform(composeBasis(inverse, {BASIS, world.i, world.rx, world.ry, world.rz}), p);
 }
 #endif

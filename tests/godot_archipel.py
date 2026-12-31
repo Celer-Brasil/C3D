@@ -19,6 +19,20 @@ from tests.godot_patrol import ACTOR, checked_blob, build_replay, save_frame, pr
 FIXTURE = ROOT / "tests/fixtures/platformer_archipel"
 
 
+def original_project(work, local):
+    """Keep all authored scenes, scripts, meshes, physics and project settings."""
+    from tests.godot_cubio import copy_project
+
+    project = work / "platformer"
+    copy_project(local, project, FIXTURE.parent / "platformer_full")
+    options = dict(version=1, runtime="app1", touch=":move_forward+jump,reset_position",
+                   android_renderer="mobile", instances=3, recycle=True,
+                   scale=4, triangle_budget=12000, raster_triangles=12000, fast_paint=True,
+                   bullet_kib=1360, compact_runtime=True, sd_assets=True)
+    (project / "c3d.export.json").write_text(json.dumps(options, indent=2) + "\n")
+    return project
+
+
 def prepare(work, local, checkpoint=False, touch_ui=False, *, original_shots=False):
     project = patrol(work, local, True, original_shots=original_shots)
     # Keep all five authored text layers and the original coin script. Face
@@ -147,13 +161,16 @@ def check_terrain(work):
 
 
 def test(work, local, output, checkpoint=False, s31_replay=None, touch_ui=False, sd_assets=False,
-         s31_capture=None):
+         s31_capture=None, original=False):
+    if original:
+        touch_ui = sd_assets = True
     original_shots = touch_ui and sd_assets
     if s31_capture and not original_shots:
         raise ValueError("A captura dos disparos requer --touch-ui e --sd-assets")
     if s31_capture and s31_replay and s31_capture.resolve() == s31_replay.resolve():
         raise ValueError("Escolha arquivos diferentes para a medição e a captura")
-    project = prepare(work, local, checkpoint, touch_ui, original_shots=original_shots)
+    project = (original_project(work, local) if original else
+               prepare(work, local, checkpoint, touch_ui, original_shots=original_shots))
     if original_shots:
         lock = json.loads((ACTOR / "files.json").read_text())
         path = lock["prefix"] + "player/bullet/bullet.tscn"
@@ -180,7 +197,7 @@ def test(work, local, output, checkpoint=False, s31_replay=None, touch_ui=False,
     )
     with zipfile.ZipFile(bundle) as z:
         assert z.testzip() is None and not any(n.endswith(".js") for n in z.namelist())
-        prefix = f"N{name.title()}/"
+        prefix = "NPlatformer3D/" if original else f"N{name.title()}/"
         binary = z.read(prefix + "main.clrn")
         assert binary[:4] == b"CLRN" and binary[112:116] == b"APP1"
         assert json.loads(z.read(prefix + "app.json"))["main"] == "main.clrn"
@@ -200,9 +217,26 @@ def test(work, local, output, checkpoint=False, s31_replay=None, touch_ui=False,
         )
         assert "ERROR:" not in ref.stderr, ref.stderr
         replay = build_replay(work, FIXTURE / "replay.cpp")
-        result = subprocess.run([replay], cwd=work, text=True, capture_output=True, check=True, timeout=120)
+        result = subprocess.run([replay], cwd=work, text=True, capture_output=True, timeout=120)
+        if result.returncode:
+            raise RuntimeError(result.stderr[-4000:])
         assert "runtime error:" not in result.stderr, result.stderr
         report["trace"] = compare(ref.stdout, result.stdout)
+        if original:
+            _, changed, *samples = next(row.split() for row in result.stdout.splitlines()
+                                         if row.startswith("PROBES "))
+            # Centers read back from the original sky-only camera in Godot 4.8 GL.
+            # Allow for tone mapping, downsampling and RGB565 quantization.
+            reference = (0x65677a, 0x758cb0, 0x5672b2, 0x879baf, 0x758cb0, 0x6b6d7f)
+            assert len(samples) == 6 and int(changed) > 0
+            for color, expected in zip(samples, reference):
+                c = int(color, 16)
+                native = (c >> 11 << 3, (c >> 5 & 63) << 2, (c & 31) << 3)
+                assert max(abs(channel - (expected >> shift & 255))
+                           for channel, shift in zip(native, (16, 8, 0))) <= 22, color
+            report.update(probe_pixels=int(changed), sky_rgb565=samples)
+            report["glow_pixels"] = int(next(row.split()[1] for row in result.stdout.splitlines()
+                                             if row.startswith("GLOW ")))
         if original_shots:
             def shot_samples(log):
                 return [json.loads(line[5:]) for line in log.splitlines() if line.startswith("SHOT ")]
@@ -257,10 +291,15 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint", action="store_true", help="Também exportar a partida junto à primeira moeda")
     parser.add_argument("--s31-replay", type=Path, help="ZIP separado para medir os mesmos 1024 passos na S31")
     parser.add_argument("--s31-capture", type=Path, help="ZIP de diagnóstico que mantém o quadro com três disparos por 25 s")
+    parser.add_argument("--original", action="store_true", help="Projeto Platformer 3D original, com joystick e recursos no SD")
     args = parser.parse_args()
+    if args.original and args.checkpoint:
+        parser.error("--checkpoint altera a cena de partida e não pode ser usado com --original")
+    if args.original:
+        args.touch_ui = args.sd_assets = True
     if args.s31_capture and not (args.touch_ui and args.sd_assets):
         parser.error("--s31-capture requer --touch-ui e --sd-assets")
     for checkpoint in range(1 + args.checkpoint):
         with tempfile.TemporaryDirectory() as tmp:
             test(Path(tmp), args.local, args.all, bool(checkpoint), args.s31_replay, args.touch_ui, args.sd_assets,
-                 args.s31_capture)
+                 args.s31_capture, args.original)

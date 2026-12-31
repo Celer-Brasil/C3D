@@ -141,7 +141,7 @@ void textureRect(const Item &item, int id) {
 #endif
         auto sample = [&](int k, unsigned opacity) -> uint32_t {
 #if WITH_SPACE
-            int code = (atlas[k >> 1] >> ((k & 1) * 4)) & 15;
+            int code = atlasIndex(k);
             if (!code)
                 return 0u;
             auto ink = swatches[code];
@@ -276,7 +276,7 @@ void textureRect(const Item &item, int id) {
 #endif
             int k = line + textureColumns[x];
 #if WITH_SPACE
-            int code = (atlas[k >> 1] >> ((k & 1) * 4)) & 15;
+            int code = atlasIndex(k);
             if (!code)
                 continue;
 #if WITH_MODULATION

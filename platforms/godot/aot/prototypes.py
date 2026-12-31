@@ -22,10 +22,14 @@ class Prototypes:
         assert index == len(self.nodes)
         fields = []
         for field in project.fields:
-            if field not in node:
+            # processModes stores the byte separately from Variant properties.
+            if field == "process_mode" or field not in node:
                 continue
             key = project.prop(field)
             value = node[field]
+            # Godot serializes all 32 layers unsigned. APP1 stores signed int32.
+            if field == "collision_mask" and isinstance(value, int) and 0x80000000 <= value <= 0xFFFFFFFF:
+                value -= 1 << 32
             if isinstance(value, str):
                 key |= 0x8000
                 ref = self.intern(value)

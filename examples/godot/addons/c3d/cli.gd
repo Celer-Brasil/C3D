@@ -5,6 +5,16 @@ const Exporter = preload("exporter.gd")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
+	# --report ARQUIVO.json grava erros, avisos, runtime e otimizacoes automaticas.
+	var at := args.find("--report")
+	if at >= 0:
+		if at + 1 >= args.size():
+			push_error("Uso: --report ARQUIVO.json")
+			quit(2)
+			return
+		OS.set_environment("C3D_REPORT", args[at + 1])
+		args.remove_at(at + 1)
+		args.remove_at(at)
 	var check := args.has("--check")
 	if check:
 		args.remove_at(args.find("--check"))
@@ -24,7 +34,7 @@ func _initialize() -> void:
 		args.remove_at(idx)
 		args.remove_at(idx)
 	if (check and (preview or idx >= 0)) or args.size() > 1 or (idx >= 0 and not preview and port.is_empty()) or ms < 0:
-		push_error("Uso: -- [res://cena.tscn] [--check | --preview [--ms N] | --deploy PORTA]")
+		push_error("Uso: -- [res://cena.tscn] [--check | --preview [--ms N] | --deploy PORTA] [--report ARQUIVO.json]")
 		quit(2)
 		return
 	var path: String = ProjectSettings.get_setting("application/run/main_scene", "") if args.is_empty() else args[0]

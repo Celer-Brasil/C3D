@@ -58,10 +58,108 @@ func _image(texture: Texture2D) -> int:
 	if not img or img.is_empty():
 		errors.append("Textura ilegível: " + texture.resource_path)
 		return -1
+	return _store(img)
+
+
+# Uma imagem a mais no atlas, sem repetir PNGs iguais.
+func _store(img: Image) -> int:
 	var png := Marshalls.raw_to_base64(img.save_png_to_buffer())
 	if png not in data.images:
 		data.images.append(png)
 	return data.images.find(png)
+
+
+func _sound(stream: AudioStream) -> int:
+	if not stream:
+		return 0
+	if not data.has("sounds"):
+		data.sounds = {}
+	var path := stream.resource_path if stream.resource_path else "local:" + str(stream.get_instance_id())
+	if path in data.sounds:
+		return data.sounds[path].id
+	var entry := {"id": data.sounds.size() + 1}
+	data.sounds[path] = entry
+	if stream is AudioStreamRandomizer:
+		entry.choices = []
+		entry.mode = stream.playback_mode
+		entry.pitch = stream.random_pitch
+		entry.volume = stream.random_volume_offset_db
+		for i in stream.streams_count:
+			var child: AudioStream = stream.get_stream(i)
+			if not child or child is AudioStreamRandomizer:
+				errors.append(path + ": AudioStreamRandomizer requer amostras simples")
+				continue
+			entry.choices.append([_sound(child), stream.get_stream_probability_weight(i)])
+	elif stream is AudioStreamOggVorbis:
+		entry.loop = stream.loop
+		entry.begin = stream.loop_offset
+	elif stream is AudioStreamWAV:
+		if stream.loop_mode not in [AudioStreamWAV.LOOP_DISABLED, AudioStreamWAV.LOOP_FORWARD]:
+			errors.append(path + ": WAV com repetição reversa sem suporte")
+		entry.loop = stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
+		entry.begin = float(stream.loop_begin) / stream.mix_rate
+		entry.end = float(stream.loop_end) / stream.mix_rate
+		# O perfil ES5 toca efeitos curtos com System.playWav; o APP1 tem o proprio banco.
+		# A importacao padrao do Godot 4 comprime em QOA: o PCM sai do arquivo original.
+		if not OS.get_cmdline_user_args().has("--native-app"):
+			var source: AudioStreamWAV = stream
+			if source.format != AudioStreamWAV.FORMAT_16_BITS and source.resource_path.get_extension().to_lower() == "wav":
+				source = AudioStreamWAV.load_from_file(ProjectSettings.globalize_path(source.resource_path))
+			if source.format == AudioStreamWAV.FORMAT_16_BITS:
+				entry.pcm = Marshalls.raw_to_base64(source.data)
+				entry.rate = source.mix_rate
+				entry.channels = 2 if source.stereo else 1
+	else:
+		errors.append(path + ": formato de áudio sem suporte " + stream.get_class())
+	return entry.id
+
+
+func _audio(node: Node, item: Dictionary) -> void:
+	if node is AudioListener3D:
+		item.listener = node.current
+		return
+	if not (node is AudioStreamPlayer or node is AudioStreamPlayer3D):
+		return
+	if not data.has("buses"):
+		data.buses = []
+		for i in AudioServer.bus_count:
+			var parent := AudioServer.get_bus_index(AudioServer.get_bus_send(i)) if i else -1
+			data.buses.append({"name": str(AudioServer.get_bus_name(i)),
+				"send": (parent if parent >= 0 and parent < i else 0) if i else -1,
+				"gain": AudioServer.get_bus_volume_linear(i), "mute": AudioServer.is_bus_mute(i)})
+	var bus := maxi(0, AudioServer.get_bus_index(node.bus))
+	item.sound = {"id": _sound(node.stream), "autoplay": node.autoplay, "bus": bus,
+		"volume": node.volume_db, "pitch": node.pitch_scale, "polyphony": node.max_polyphony}
+	if node is AudioStreamPlayer3D:
+		item.sound.unit = node.unit_size
+		item.sound.max_distance = node.max_distance
+		item.sound.attenuation = node.attenuation_model
+		item.sound.max_db = node.max_db
+
+
+func _sky_material(mat: ProceduralSkyMaterial) -> int:
+	if not data.has("sky_materials"):
+		data.sky_materials = {}
+	var key := mat.resource_path if mat.resource_path else "local:" + str(mat.get_instance_id())
+	if data.sky_materials.has(key):
+		return data.sky_materials[key].id
+	if mat.sky_cover:
+		errors.append(key + ": ProceduralSkyMaterial com sky_cover sem suporte")
+	var colors := []
+	# Sample more densely around the horizon, where the derivative is largest.
+	for sky in [true, false]:
+		var pole := (mat.sky_top_color if sky else mat.ground_bottom_color).srgb_to_linear()
+		var horizon := (mat.sky_horizon_color if sky else mat.ground_horizon_color).srgb_to_linear()
+		var curve := mat.sky_curve if sky else mat.ground_curve
+		var energy := mat.sky_energy_multiplier if sky else mat.ground_energy_multiplier
+		for i in 65:
+			var vertical := i * i / 4096.0
+			var mix_value := pow(1.0 - vertical, 1.0 / maxf(curve, 0.00001))
+			var rgb := (pole.lerp(horizon, mix_value) * energy).linear_to_srgb()
+			colors.append(rgb.clamp().to_rgba32() >> 8)
+	var id: int = data.sky_materials.size() + 1
+	data.sky_materials[key] = {"id":id, "colors":colors}
+	return id
 
 
 func _touch_image(texture: Texture2D) -> int:
@@ -459,20 +557,49 @@ func _animation(player: AnimationPlayer, baked: Dictionary = {}) -> Dictionary:
 				continue
 			var path := clip.track_get_path(i)
 			var prop := str(path.get_concatenated_subnames())
-			var native_color := OS.get_cmdline_user_args().has("--native-app") and prop in ["modulate", "self_modulate"]
 			var native := OS.get_cmdline_user_args().has("--native-app")
+			if native and prop in ["rotation", "theme_override_colors/font_color", "theme_override_colors/font_outline_color"]:
+				var root := player.get_node_or_null(player.root_node)
+				var control := root.get_node_or_null(NodePath(path.get_concatenated_names())) if root else null
+				if control is Label and prop == "rotation":
+					data.label_rotation = true
+				elif control is Label or control is Button:
+					if prop == "theme_override_colors/font_color":
+						prop = "font_ink"
+					elif prop == "theme_override_colors/font_outline_color":
+						prop = "outline_ink"
+			if native and clip.track_get_type(i) in [Animation.TYPE_POSITION_3D,Animation.TYPE_ROTATION_3D]:
+				var base := player.get_node_or_null(player.root_node)
+				var target := base.get_node_or_null(path) if base else null
+				if target is MeshInstance3D and moving_meshes.has(target) and clip.track_get_interpolation_type(i) == Animation.INTERPOLATION_LINEAR:
+					var rotation := clip.track_get_type(i) == Animation.TYPE_ROTATION_3D
+					var values := []
+					var last := Vector3.ZERO
+					for j in clip.track_get_key_count(i):
+						var key_value = clip.track_get_key_value(i,j)
+						var v: Vector3 = key_value.get_euler() if rotation else key_value
+						if rotation and j:
+							for axis in 3:
+								v[axis] = last[axis] + wrapf(v[axis]-last[axis],-PI,PI)
+						values.append([clip.track_get_key_time(i,j), [v.x,v.y,v.z], clip.track_get_key_transition(i,j)])
+						last = v
+					tracks.append([str(path),values,"rotation" if rotation else "position",false,clip.track_get_interpolation_loop_wrap(i)])
+					continue
+			var native_color := native and prop in ["modulate", "self_modulate", "font_ink", "outline_ink"]
 			if native and clip.track_get_type(i) == Animation.TYPE_METHOD and clip.track_get_key_count(i) == 1 and clip.method_track_get_params(i,0).is_empty() and clip.loop_mode == Animation.LOOP_NONE:
 				var method := str(clip.method_track_get_name(i,0))
 				var action := "queue_free" if method == "queue_free" else "call:" + method
 				tracks.append([str(path.get_concatenated_names()),[[clip.track_get_key_time(i,0),true]],action,true,false])
 				continue
 			var flag := native and prop in ["visible","playing","emitting"]
-			var scalar := native and prop in ["omni_range", "scale"]
+			var scalar := native and prop in ["omni_range", "scale", "transparency"]
 			if scalar:
 				var base := player.get_node_or_null(player.root_node)
 				var target := base.get_node_or_null(NodePath(path.get_concatenated_names())) if base else null
 				if prop == "scale":
 					scalar = target is MeshInstance3D and target.get_parent() is RigidBody3D and target.scale.is_equal_approx(Vector3.ONE) and not target.top_level
+				elif prop == "transparency":
+					scalar = target is MeshInstance3D and target.mesh is QuadMesh and spatial.is_billboard(target)
 				else:
 					scalar = target is OmniLight3D
 			if clip.track_get_type(i) != Animation.TYPE_VALUE or (not flag and not scalar and not native_color and prop not in ["modulate","position","rotation"]):
@@ -498,7 +625,8 @@ func _animation(player: AnimationPlayer, baked: Dictionary = {}) -> Dictionary:
 						errors.append(str(player.name) + ": interpolação de cor sem suporte em " + str(path))
 						break
 					value = value.to_abgr32()
-					data.modulation = true
+					if prop in ["modulate", "self_modulate"]:
+						data.modulation = true
 				elif prop == "modulate":
 					value = value.a
 				elif value is Vector3:
@@ -529,10 +657,11 @@ func _index_mesh_tracks(scene: Node) -> void:
 				continue
 			var clip := player.get_animation(name)
 			for i in clip.get_track_count():
-				if not clip.track_is_enabled(i) or clip.track_get_type(i) != Animation.TYPE_VALUE:
+				if not clip.track_is_enabled(i):
 					continue
 				var path := clip.track_get_path(i)
-				if path.get_concatenated_subnames() not in ["position", "rotation"]:
+				if clip.track_get_type(i) not in [Animation.TYPE_POSITION_3D,Animation.TYPE_ROTATION_3D] and (
+						clip.track_get_type(i) != Animation.TYPE_VALUE or path.get_concatenated_subnames() not in ["position", "rotation"]):
 					continue
 				var target := base.get_node_or_null(NodePath(path.get_concatenated_names()))
 				if target is MeshInstance3D and target.visible and target.mesh:
@@ -542,6 +671,8 @@ func _index_mesh_tracks(scene: Node) -> void:
 func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 	var item := {"name": str(node.name), "type": node.get_class(), "children": [],
 		"path": str(scene.get_path_to(node)), "unique": node.unique_name_in_owner}
+	if node.process_mode != Node.PROCESS_MODE_INHERIT and OS.get_cmdline_user_args().has("--native-app"):
+		item.process_mode = node.process_mode
 	if node.owner and OS.get_cmdline_user_args().has("--native-app"):
 		# Instanced scenes keep their own namespace even after flattening.
 		item.owner_depth = node.get_path_to(node.owner).get_name_count()
@@ -549,7 +680,23 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 		_index_mesh_tracks(scene)
 	if moving_meshes.has(node):
 		item.mesh_motion = true
+	# No perfil ES5 os AudioStreamPlayer viram efeitos curtos; o resto do audio e do APP1.
+	if node is AudioStreamPlayer and not OS.get_cmdline_user_args().has("--native-app"):
+		_audio(node, item)
 	nodes.append([node,item])
+	if OS.get_cmdline_user_args().has("--native-app"):
+		_audio(node, item)
+		var meta := {}
+		for mname in node.get_meta_list():
+			var mval = node.get_meta(mname)
+			if typeof(mval) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING]:
+				meta[str(mname)] = mval
+			elif mval is Vector2:
+				meta[str(mname)] = {"vec2": [mval.x, mval.y]}
+			elif mval is Vector3:
+				meta[str(mname)] = {"vec3": [mval.x, mval.y, mval.z]}
+		if not meta.is_empty():
+			item.meta = meta
 	for group in node.get_groups():
 		if not str(group).begins_with("_"):
 			if not item.has("groups"):
@@ -574,22 +721,62 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 	elif node is TouchScreenButton and OS.get_cmdline_user_args().has("--native-app"):
 		_touch_button(node, item)
 	elif node is CanvasLayer and OS.get_cmdline_user_args().has("--native-app"):
+		if node.has_meta("c3d_atmosphere"):
+			var fields: Variant = node.get_meta("c3d_atmosphere")
+			var lamp_path: Variant = node.get_meta("c3d_lamp", null) if node.has_meta("c3d_lamp") else null
+			var rain_node: CPUParticles2D = null
+			for child in node.get_children():
+				if child is CPUParticles2D and not rain_node:
+					rain_node = child
+			if fields is Dictionary and lamp_path is NodePath and rain_node:
+				var actor := node.get_node_or_null(lamp_path)
+				var speed := rain_node.direction.normalized() * rain_node.initial_velocity_min
+				var atm := {
+					"lamp": str(scene.get_path_to(actor)) if actor else "",
+					"amount": rain_node.amount,
+					"speed": speed.y,
+					"slope": speed.x / speed.y if speed.y != 0 else 0.0,
+					"color": rain_node.color.to_rgba32(),
+					"ground": float(node.get_meta("c3d_ground", 0.0)),
+					"casters": [],
+				}
+				for cpath in node.get_meta("c3d_casters", []):
+					var cnode := node.get_node_or_null(NodePath(cpath))
+					if cnode:
+						atm.casters.append(str(scene.get_path_to(cnode)))
+				for key in ["clock", "rain", "strike", "warning", "target"]:
+					atm[key] = str(fields.get(key, ""))
+				item.visible = node.visible
+				item.canvas_layer = node.layer
+				item.c3d_atmosphere = atm
+				return item
 		if not node.transform.is_equal_approx(Transform2D.IDENTITY) or node.follow_viewport_enabled:
 			errors.append(item.path + ": CanvasLayer requer transformação identidade e câmera independente")
 		item.visible = node.visible
 		item.canvas_layer = node.layer
-	elif item.type in ["CheckBox", "HSeparator", "VSeparator", "Panel", "ProgressBar", "NinePatchRect", "AnimationTree"] and OS.get_cmdline_user_args().has("--native-app"):
+	elif item.type == "AnimationTree" and OS.get_cmdline_user_args().has("--native-app"):
 		pass
 	elif item.type not in ["Skeleton2D","Bone2D","PhysicalBone2D","Area2D","RigidBody2D","CharacterBody2D","StaticBody2D","AnimatableBody2D",
 			"RayCast2D","ShapeCast2D","PinJoint2D","GrooveJoint2D","DampedSpringJoint2D","CollisionShape2D","CollisionPolygon2D","Camera2D","TileMapLayer",
 			"Node","Node2D","Sprite2D","Timer","AnimationPlayer","SubViewport",
-			"Control","ScrollContainer","TextureProgressBar","AudioStreamPlayer","WorldEnvironment","GridContainer","PanelContainer","HBoxContainer","VBoxContainer","CenterContainer",
-			"MarginContainer","SubViewportContainer","TextureRect","Button","Label","ColorRect","HSlider","TextureButton"]:
+			"Control","ScrollContainer","TextureProgressBar","AudioStreamPlayer","WorldEnvironment","GridContainer","PanelContainer","Panel","ProgressBar","HBoxContainer","VBoxContainer","CenterContainer",
+			"MarginContainer","SubViewportContainer","TextureRect","Button","Label","ColorRect","HSlider","TextureButton",
+			"CheckBox","CheckButton","HSeparator","VSeparator","NinePatchRect"]:
 		errors.append(item.path + ": nó 2D sem suporte " + item.type)
 	if node is WorldEnvironment and spatial:
+		var previous_env: Dictionary = spatial.renderer.surroundings
+		if OS.get_cmdline_user_args().has("--native-app") and not previous_env.is_empty() and not nodes.any(func(pair): return pair[0] != node and pair[0] is WorldEnvironment):
+			spatial.renderer.surroundings = {}
+		else:
+			previous_env = {}
 		spatial.renderer._visit(node,Transform3D.IDENTITY,item.path)
 		var env: Environment = node.environment
 		var settings: Dictionary = spatial.renderer.surroundings
+		if env and env.background_mode == Environment.BG_SKY and env.sky and env.sky.sky_material is ProceduralSkyMaterial and OS.get_cmdline_user_args().has("--native-app"):
+			item.sky_material = _sky_material(env.sky.sky_material)
+			item.sky_energy = env.background_energy_multiplier
+			item.fog_color = env.fog_light_color.to_abgr32()
+			item.fog_density = env.fog_density if env.fog_enabled else 0.0
 		if env and env.tonemap_mode in [Environment.TONE_MAPPER_FILMIC, Environment.TONE_MAPPER_REINHARDT]:
 			settings.tonemap = "filmic" if env.tonemap_mode == Environment.TONE_MAPPER_FILMIC else "reinhard"
 			settings.white = env.tonemap_white
@@ -598,10 +785,28 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 				settings.ambient_bg = (bg * env.background_energy_multiplier).clamp().to_rgba32() >> 8
 		if node.camera_attributes:
 			settings.exposure = node.camera_attributes.exposure_multiplier
+		if not previous_env.is_empty():
+			var current := settings.duplicate()
+			current.erase("path")
+			spatial.renderer.surroundings = previous_env
+			previous_env = previous_env.duplicate()
+			previous_env.erase("path")
+			if current != previous_env:
+				errors.append(item.path + ": ambientes estáticos incompatíveis entre cenas")
 	if node is TextureProgressBar:
 		item.fill_mode = node.fill_mode
 		if node.fill_mode > 3:
 			errors.append(item.path + ": barra radial sem suporte")
+		if not OS.get_cmdline_user_args().has("--native-app"):
+			# Com nine_patch_stretch as tres camadas sao esticadas em nove fatias
+			# no tamanho do controle; o build2d.py compoe cada uma no atlas.
+			if node.nine_patch_stretch:
+				item.progress_margins = [node.stretch_margin_left, node.stretch_margin_top,
+					node.stretch_margin_right, node.stretch_margin_bottom]
+			item.progress_layers = []
+			for layer in ["under", "progress", "over"]:
+				item.progress_layers.append(_image(node.get("texture_" + layer)))
+			item.progress_tints = [node.tint_under.to_html(), node.tint_progress.to_html(), node.tint_over.to_html()]
 	if node is CanvasItem:
 		item.visible = node.visible
 		# Save authored poses before the layout viewport can advance physics.
@@ -614,6 +819,12 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 		elif node is Sprite2D and node.scale.x > 0 and node.scale.y > 0:
 			if node.scale != Vector2.ONE:
 				item.sprite_scale = _v(node.scale)
+		elif node is Label and node.scale.is_equal_approx(Vector2.ONE) and OS.get_cmdline_user_args().has("--native-app"):
+			if node.rotation:
+				item.rotation = node.rotation
+				data.label_rotation = true
+			if "pivot_offset_ratio" in node and node.pivot_offset_ratio != Vector2.ZERO:
+				item.pivot_offset_ratio = _v(node.pivot_offset_ratio)
 		elif not node.get_transform().get_scale().is_equal_approx(Vector2.ONE) or (node is Control and node.rotation != 0):
 			errors.append(item.path + ": transformação 2D sem suporte")
 		if OS.get_cmdline_user_args().has("--native-app"):
@@ -633,9 +844,23 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 	if node is Camera2D:
 		if node.zoom != Vector2.ONE or node.position_smoothing_enabled or not node.ignore_rotation:
 			errors.append(item.path + ": use câmera 2D sem zoom, suavização ou rotação")
+		if node.drag_horizontal_enabled or node.drag_vertical_enabled:
+			errors.append(item.path + ": use câmera 2D sem arrasto automático (drag_horizontal_enabled, drag_vertical_enabled)")
 		item.enabled = node.enabled
 		item.camera_offset = _v(node.offset)
 		item.center = node.anchor_mode == Camera2D.ANCHOR_MODE_DRAG_CENTER
+		if not node.position_smoothing_enabled:
+			# Limites só quando saem do padrão do Godot; desligados, a câmera não é limitada.
+			if not node.limit_enabled:
+				item.limit_enabled = false
+			if node.limit_left != -10000000:
+				item.limit_left = node.limit_left
+			if node.limit_top != -10000000:
+				item.limit_top = node.limit_top
+			if node.limit_right != 10000000:
+				item.limit_right = node.limit_right
+			if node.limit_bottom != 10000000:
+				item.limit_bottom = node.limit_bottom
 	if node is Timer:
 		item.wait_time = node.wait_time
 		item.time_left = 0
@@ -702,8 +927,34 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 		item.flip_v = node.flip_v
 	if node is Sprite2D:
 		item.centered = node.centered
-		if node.offset != Vector2.ZERO or node.region_enabled or node.hframes * node.vframes != 1:
-			errors.append(item.path + ": use sprites sem offset, região ou frames")
+		# Como no Godot: offset desloca o desenho, a regiao recorta a textura e uma
+		# folha de quadros vira uma imagem por quadro. Trocar `frame` em runtime
+		# so muda o indice; o script ve a propriedade como qualquer outra.
+		if node.offset != Vector2.ZERO:
+			item.offset = _v(node.offset)
+		if node.texture and node.region_enabled and item.image >= 0:
+			var sheet: Image = node.texture.get_image()
+			var box: Rect2i = node.region_rect.intersection(Rect2i(Vector2i.ZERO, sheet.get_size()))
+			if box.size.x <= 0 or box.size.y <= 0:
+				errors.append(item.path + ": região do sprite fora da textura")
+			else:
+				item.image = _store(sheet.get_region(box))
+		elif node.texture and node.hframes * node.vframes != 1:
+			if node.frame < 0 or node.frame >= node.hframes * node.vframes:
+				errors.append(item.path + ": frame fora da folha de quadros")
+			else:
+				var sheet: Image = node.texture.get_image()
+				if sheet.get_width() % node.hframes or sheet.get_height() % node.vframes:
+					errors.append(item.path + ": a textura não divide em %d × %d quadros" % [node.hframes, node.vframes])
+				else:
+					var w: int = sheet.get_width() / node.hframes
+					var h: int = sheet.get_height() / node.vframes
+					item.frames = []
+					for v in node.vframes:
+						for col in node.hframes:
+							item.frames.append(_store(sheet.get_region(Rect2i(col * w, v * h, w, h))))
+					item.image = item.frames[node.frame]
+					item.frame = node.frame
 	if node is TextureButton:
 		item.texture_normal = _image(node.texture_normal)
 		for key in ["texture_pressed","texture_hover","texture_hover_pressed","texture_disabled"]:
@@ -740,8 +991,19 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 		for p in node.get_property_list():
 			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and p.usage & PROPERTY_USAGE_EDITOR:
 				var value = node.get(p.name)
-				if typeof(value) in [TYPE_INT,TYPE_FLOAT,TYPE_STRING,TYPE_BOOL]:
+				if typeof(value) in [TYPE_NIL,TYPE_INT,TYPE_FLOAT,TYPE_STRING,TYPE_BOOL]:
 					item.props[p.name] = value
+				elif value is PackedScene and OS.get_cmdline_user_args().has("--native-app") and value.resource_path.ends_with(".tscn"):
+					_queue(value.resource_path)
+					item.props[p.name] = {"packed_scene":value.resource_path}
+				elif value is Gradient and OS.get_cmdline_user_args().has("--native-app"):
+					if value.interpolation_mode not in [Gradient.GRADIENT_INTERPOLATE_LINEAR, Gradient.GRADIENT_INTERPOLATE_CONSTANT] or value.interpolation_color_space != Gradient.GRADIENT_COLOR_SPACE_SRGB:
+						errors.append(item.path + ": Gradient requer interpolação linear ou constante em sRGB")
+						continue
+					var stops := []
+					for index in value.get_point_count():
+						stops.append([value.get_offset(index), value.get_color(index).to_abgr32()])
+					item.props[p.name] = {"gradient": stops, "constant": value.interpolation_mode == Gradient.GRADIENT_INTERPOLATE_CONSTANT}
 				elif value is Color and OS.get_cmdline_user_args().has("--native-app"):
 					item.props[p.name] = {"abgr": value.to_abgr32()}
 				elif value is Node and (scene == value or scene.is_ancestor_of(value)):
@@ -803,6 +1065,60 @@ func _flat_style(style: StyleBox) -> Dictionary:
 	}
 
 
+# Trilho, área preenchida e ícones do Slider, como o Godot resolve. A altura
+# útil de cada estilo é a soma das margens de conteúdo.
+func _slider_theme(node: HSlider, item: Dictionary) -> void:
+	var grabbers := []
+	for key in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		grabbers.append(_image(node.get_theme_icon(key)))
+	var track: StyleBox = node.get_theme_stylebox("slider")
+	var area: StyleBox = node.get_theme_stylebox("grabber_area")
+	item.slider = {
+		"track": _flat_style(track),
+		"area": _flat_style(area),
+		"area_hi": _flat_style(node.get_theme_stylebox("grabber_area_highlight")),
+		"track_size": [track.get_margin(SIDE_LEFT) + track.get_margin(SIDE_RIGHT), track.get_margin(SIDE_TOP) + track.get_margin(SIDE_BOTTOM)],
+		"area_size": [area.get_margin(SIDE_LEFT) + area.get_margin(SIDE_RIGHT), area.get_margin(SIDE_TOP) + area.get_margin(SIDE_BOTTOM)],
+		"grabber": grabbers,
+	}
+
+
+# O perfil ES5 recebe os estilos que o Godot resolve, inclusive os do tema
+# padrão. Sem eles, painéis e botões semitransparentes viram retângulos opacos.
+func _control_theme(node: Control, item: Dictionary) -> void:
+	if node is PanelContainer or node is Panel:
+		item.styles = [_flat_style(node.get_theme_stylebox("panel"))]
+	if node is ProgressBar:
+		item.styles = [_flat_style(node.get_theme_stylebox("background")), _flat_style(node.get_theme_stylebox("fill"))]
+	if node is HSlider:
+		_slider_theme(node, item)
+	if node is Separator:
+		var line := node.get_theme_stylebox("separator") as StyleBoxLine
+		if line:
+			item.color = line.color.to_html()
+			item.thickness = line.thickness
+			item.separator_growth = [line.grow_begin, line.grow_end]
+	if node is BaseButton:
+		var states := ["normal", "pressed", "disabled"]
+		var styles := []
+		var icons := []
+		var inks := []
+		for state in states:
+			styles.append(_flat_style(node.get_theme_stylebox(state)))
+			inks.append(node.get_theme_color("font_color" if state == "normal" else "font_" + state + "_color").to_html())
+		for key in ["unchecked", "checked", "unchecked_disabled", "checked_disabled"]:
+			icons.append(_image(node.get_theme_icon(key)))
+		if node is CheckBox or node is CheckButton:
+			# O ícone segue o estado; o fundo do botão fica vazio no tema padrão.
+			# Como no Godot, o interruptor do CheckButton fica à direita do texto.
+			item.icon_states = icons
+			item.icon_gap = node.get_theme_constant("h_separation")
+			item.icon_side = 2 if node is CheckButton else 0
+		else:
+			item.styles = styles
+		item.inks = inks
+
+
 func _native_theme(node: Control, item: Dictionary) -> void:
 	if node is ScrollContainer:
 		item.scroll_bars = []
@@ -819,6 +1135,8 @@ func _native_theme(node: Control, item: Dictionary) -> void:
 		item.wrap_trim = node.autowrap_trim_flags
 		item.line_height = node.get_line_height()
 		item.line_gap = node.label_settings.line_spacing if node.label_settings else node.get_theme_constant("line_spacing")
+	if node is HSlider:
+		_slider_theme(node, item)
 	if node is TextureProgressBar:
 		if node.exp_edit or node.page != 0 or node.rounded or node.allow_greater or node.allow_lesser:
 			errors.append(item.path + ": use TextureProgressBar linear, sem página e com valores limitados")
@@ -887,7 +1205,8 @@ func _native_theme(node: Control, item: Dictionary) -> void:
 	item.ink = item.color
 	if node is Button:
 		item.align = node.alignment
-		if node is CheckBox:
+		# O CheckButton troca a caixa por um interruptor à direita; o toggle é o mesmo.
+		if node is CheckBox or node is CheckButton:
 			if node.icon or node.is_layout_rtl():
 				errors.append(item.path + ": CheckBox requer texto à esquerda, sem ícone extra")
 			var prefix := "radio_" if node.button_group else ""
@@ -911,7 +1230,8 @@ func _native_theme(node: Control, item: Dictionary) -> void:
 					data.modulation = true
 			item.button_icon = {
 				"margins": margins, "colors": colors,
-				"x": 0 if node is CheckBox else node.icon_alignment, "y": node.vertical_icon_alignment,
+				"x": (2 if node is CheckButton else 0) if node is CheckBox or node is CheckButton else node.icon_alignment,
+				"y": node.vertical_icon_alignment,
 				"gap": node.get_theme_constant("h_separation"),
 				"max_width": node.get_theme_constant("icon_max_width"),
 				"expand": node.expand_icon,
@@ -969,6 +1289,13 @@ func _layout(node: Node, item: Dictionary) -> void:
 				item.insets = []
 				for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
 					item.insets.append(ceili(panel.get_margin(side)))
+	if node is ProgressBar:
+		# Fundo e preenchimento do tema; a porcentagem usa a fonte e a cor do rotulo.
+		item.show_percentage = node.show_percentage
+		for pair in [["background", "bg"], ["fill", "fill"]]:
+			var box := node.get_theme_stylebox(pair[0]) as StyleBoxFlat
+			if box:
+				item[pair[1]] = box.bg_color.to_html()
 	if node is Label or node is Button or node is ProgressBar:
 		item.font_size = node.get_theme_font_size("font_size")
 		if node is Label and node.label_settings:
@@ -991,7 +1318,7 @@ func _layout(node: Node, item: Dictionary) -> void:
 			for kind in resource.get_icon_type_list():
 				if resource.has_icon("icon", kind):
 					data.icons[kind] = _image(resource.get_icon("icon",kind))
-	if node is PanelContainer:
+	if node is PanelContainer or node is Panel:
 		var style := node.get_theme_stylebox("panel") as StyleBoxFlat
 		if style:
 			item.border = style.border_color.to_html()
@@ -999,8 +1326,13 @@ func _layout(node: Node, item: Dictionary) -> void:
 			item.color = style.bg_color.to_html()
 
 
-	if node is Control and OS.get_cmdline_user_args().has("--native-app"):
-		_native_theme(node, item)
+	if node is Control:
+		if OS.get_cmdline_user_args().has("--native-app"):
+			if node.focus_mode != Control.FOCUS_NONE:
+				item.focusable = true
+			_native_theme(node, item)
+		else:
+			_control_theme(node, item)
 
 
 # O próprio projeto resolve ações padrão e personalizadas. Traduzir apenas
@@ -1092,6 +1424,12 @@ func _extract() -> void:
 		var path := paths[i]
 		i += 1
 		var resource := load(path)
+		if resource is AudioStream and templates.has(path) and args.has("--native-app"):
+			_sound(resource)
+			continue
+		if resource is ProceduralSkyMaterial and templates.has(path) and args.has("--native-app"):
+			_sky_material(resource)
+			continue
 		var packed := resource as PackedScene
 		if not packed:
 			if resource and templates.has(path):
@@ -1138,16 +1476,19 @@ func _extract() -> void:
 		for frame in 3:
 			await process_frame
 		for pair in nodes:
+			if pair[0] is CSGShape3D and args.has("--native-app"):
+				spatial.bake_csg(pair[0], pair[1])
 			_layout(pair[0], pair[1])
 		# Um painel oculto não recebe layout até ficar visível. Medir também esse estado.
-		for pair in nodes:
-			if pair[0] is Control:
-				pair[0].show()
+		# A visible child of a hidden panel has not been laid out either.
+		# Snapshot the entire hidden subtree before showing its ancestors.
+		var hidden := nodes.filter(func(pair): return pair[0] is Control and not pair[0].is_visible_in_tree())
+		for pair in hidden:
+			pair[0].show()
 		for frame in 2:
 			await process_frame
-		for pair in nodes:
-			if pair[0] is Control and not pair[1].visible:
-				_layout(pair[0], pair[1])
+		for pair in hidden:
+			_layout(pair[0], pair[1])
 		scene.free()
 	# Instâncias criadas por script usam as medidas e o tema deste projeto.
 	var types := "Control|GridContainer|Label|Button|TextureButton|HSlider|ColorRect"

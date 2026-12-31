@@ -33,13 +33,17 @@ namespace c3d {
 #ifndef C3D_MAX_WIDTH
 #define C3D_MAX_WIDTH 1024
 #endif
+#ifndef C3D_MAX_HEIGHT
+#define C3D_MAX_HEIGHT 600
+#endif
 static_assert(C3D_MAX_WIDTH > 0 && C3D_MAX_WIDTH <= 1024 && C3D_MAX_WIDTH % 16 == 0);
-constexpr int kMaxW = C3D_MAX_WIDTH, kMaxH = 600, kStrip = C3D_STRIP_HEIGHT, kTile = 16;
+static_assert(C3D_MAX_HEIGHT > 0 && C3D_MAX_HEIGHT <= 600);
+constexpr int kMaxW = C3D_MAX_WIDTH, kMaxH = C3D_MAX_HEIGHT, kStrip = C3D_STRIP_HEIGHT, kTile = 16;
 static_assert(kStrip == 4 || kStrip == 8);
 constexpr int kStrips = (kMaxH + kStrip - 1) / kStrip;
 #ifndef C3D_BG_WIDTH
-#define C3D_BG_WIDTH 800
-#define C3D_BG_HEIGHT 600
+#define C3D_BG_WIDTH (C3D_MAX_WIDTH < 800 ? C3D_MAX_WIDTH : 800)
+#define C3D_BG_HEIGHT (C3D_MAX_HEIGHT < 600 ? C3D_MAX_HEIGHT : 600)
 #endif
 constexpr int kBgW = C3D_BG_WIDTH, kBgH = C3D_BG_HEIGHT;
 static_assert(kBgW > 0 && kBgW <= kMaxW && kBgH > 0 && kBgH <= kMaxH, "Fundo invalido");
@@ -95,12 +99,25 @@ static inline int tileWidth(const State& s) {
 #include "core/atmosphere.inc"
 #endif
 #ifdef C3D_OCEAN
+#if defined(C3D_FAST_PAINT) && defined(__riscv) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("O3")
+#endif
 #include "core/ocean.inc"
+#if defined(C3D_FAST_PAINT) && defined(__riscv) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #endif
 #include "core/animation.inc"
 #include "core/lighting.inc"
+#ifdef C3D_CUBEMAP
+#include "core/cubemap.inc"
+#endif
 #ifdef C3D_CONTACTS
 #include "core/contact.inc"
+#endif
+#ifdef C3D_DECALS
+#include "core/decal.inc"
 #endif
 #ifdef C3D_SHADERS
 #ifdef C3D_SHADER_FILE
@@ -624,12 +641,14 @@ static void prepareLayer(State& s, CelerIO* io, Work* work) {
         bin(s);
         for (int row = 0; row*kStrip < s.h; ++row) s.dirty[row] = ~0ull;
         s.layerWriting = true;
+        s.nextStrip = 0;
         Half even{&s,0,work}, odd{&s,1,work+1};
         const bool pair = io && io->forkFrame(io->ctx,paintHalf,&odd);
         paintHalf(&even);
         if (pair) io->joinFrame(io->ctx);
         else paintHalf(&odd);
         s.layerWriting = false;
+        s.layerVisible = s.batch[0].visible + s.batch[1].visible;
         s.layerReady = true;
     }
     int n = 0;
@@ -647,7 +666,7 @@ static void prepareLayer(State& s, CelerIO* io, Work* work) {
 extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     State& s = state(scratch);
     const uint32_t start = cycles();
-    if (!s.pack || screen->w <= 0 || screen->h <= 0 || screen->w > kMaxW || screen->h > kMaxH || (screen->w & 15)) return 0;
+    if (!s.pack || screen->w <= 0 || screen->h <= 0 || screen->w > 1024 || screen->h > 600 || (screen->w & 15)) return 0;
     if (s.view && (screen->w > int(s.room->w) || screen->h + s.cropY > int(s.room->h))) return 0;
     CelerScreen* output = screen;
     bool scaled = false;
@@ -692,6 +711,7 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     s.trimX = trim;
 #endif
     const int height = screen->h / factor;
+    if (width <= 0 || height <= 0 || width > kMaxW || height > kMaxH) return 0;
     if (s.w != width || s.h != height) {
         s.valid = 0;
 #ifdef C3D_STATIC_LAYER
@@ -815,8 +835,14 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
 #ifdef C3D_CONTACTS
         prepareContacts(s);
 #endif
+#ifdef C3D_DECALS
+        prepareDecals(s);
+#endif
     }
     s.visible = s.batch[0].visible + s.batch[1].visible;
+#ifdef C3D_STATIC_LAYER
+    if (s.layerReady) s.visible += s.layerVisible;
+#endif
     s.dropped = s.batch[0].dropped + s.batch[1].dropped;
 #ifdef C3D_RETAIN_STRIPS
     if (!damage.full && damage.moved)
@@ -835,7 +861,7 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
 #ifdef C3D_SWAY
     if (s.sway.mask) {
         const int budget = s.sway.follow < 0 ? kBlades : kTris;
-        s.sway.limit = min(s.sway.count, budget - s.visible);
+        s.sway.limit = min(s.sway.count, max(0, budget - s.visible));
     }
 #endif
 
@@ -939,6 +965,8 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     for (int i = 0; i < strips; ++i) s.tiles += __builtin_popcountll(s.dirty[i]);
     if (!reuse) bin(s);
     const uint32_t ready = cycles();
+    for (int i = 0; i < strips; ++i) s.paintedMask[i] = 0;
+    s.nextStrip = 0;
     Half even{&s, 0, work}, odd{&s, 1, work+1};
     const bool dual = forks && io->forkFrame(io->ctx, paintHalf, &odd);
     paintHalf(&even);

@@ -6,7 +6,9 @@ inline uint32_t lanes(uint16_t c) {
     return (uint32_t(c) * 65537u) & blendMask;
 }
 inline uint16_t mixPixel(uint16_t dst, uint32_t background, uint32_t ink) {
-    uint32_t c = ((lanes(pixel(dst)) * background + ink) >> 5) & blendMask;
+    // Round to nearest. Truncating darkens every layer of the translucent
+    // default theme: a 60% #1a1a1a button came out (24,32,24) instead of 32 gray.
+    uint32_t c = ((lanes(pixel(dst)) * background + ink + 0x2008010u) >> 5) & blendMask;
     return pixel(c | (c >> 16));
 }
 void blend(uint16_t &dst, int paint, unsigned alpha) {
@@ -32,7 +34,13 @@ void span(int x, int end, int y, int paint) {
     const unsigned alpha = paint >> 16;
     if (alpha >= 32) {
         const uint16_t color = pixel(paint);
-        for (; x < end; ++x)
+        if (x < end && (reinterpret_cast<uintptr_t>(row + x) & 3))
+            row[x++] = color;
+        const uint32_t pair = uint32_t(color) | (uint32_t(color) << 16);
+        auto *dst = reinterpret_cast<uint32_t __attribute__((may_alias)) *>(row + x);
+        for (; x + 1 < end; x += 2)
+            *dst++ = pair;
+        if (x < end)
             row[x] = color;
         return;
     }
@@ -236,8 +244,29 @@ int lineOffset(int id, int rows, const Face &f) {
 #if WITH_FLOW
 #include "flow.h"
 #endif
-void typography(int id, Rect r, const char *s, const Def &d, const Widget &u, int state) {
+void typography(int id, Rect r, const char *s, const Def &d, const Widget &u, int ink, int stroke
+#if WITH_LABEL_ROTATION
+                , const LabelPose *pose = nullptr
+#endif
+) {
+#if WITH_LABEL_ROTATION
+    bool rotated = pose && (pose->c || pose->s);
+    auto glyph = [&](int x, int y, int w, int h, int offset, int paint) {
+        if (rotated) pose->draw(x,y,w,h,offset,paint);
+        else maskBlit(x,y,w,h,offset,paint);
+    };
+#else
+    constexpr bool rotated = false;
+    auto &glyph = maskBlit;
+#endif
     auto &f = faces[u.face];
+#ifdef WITH_OUTLINE_MASKS
+    const StrokeMask *masks = nullptr;
+    if (stroke && u.outline)
+        for (const auto &set : strokeSets)
+            if (set.face == u.face && set.radius == u.outline)
+                masks = strokes + set.first;
+#endif
     int height = 0, baseline = 0;
     int row = 0;
 #if WITH_FLOW
@@ -252,7 +281,7 @@ void typography(int id, Rect r, const char *s, const Def &d, const Widget &u, in
         height = f.height + lineOffset(id, lines(s) - 1, f);
     const int startY = r.y + (r.b - r.y - height) * d.valign / 2 + baseline;
     int y = startY;
-    while (*s && y - u.outline + lo(0, u.dy) < dirty.b) {
+    while (*s && (rotated || y - u.outline + lo(0, u.dy) < dirty.b)) {
         const char *end;
         int lineWidth;
 #if WITH_FLOW
@@ -274,7 +303,7 @@ void typography(int id, Rect r, const char *s, const Def &d, const Widget &u, in
         }
         int x = r.x + (r.r - r.x - lineWidth) * lo(2, d.align) / 2;
         int cursor = 0;
-        if (y + f.height + u.outline + hi(0, u.dy) < dirty.y)
+        if (!rotated && y + f.height + u.outline + hi(0, u.dy) < dirty.y)
             s = end;
 #ifdef WITH_TEXT_SHADOWS
         // Draw the line's shadows first. A leftward shadow must never
@@ -284,22 +313,36 @@ void typography(int id, Rect r, const char *s, const Def &d, const Widget &u, in
             int offset = 0;
             while (p < end) {
                 auto &g = nextGlyph(p, f, d.upper);
-                maskBlit(x + g.x + ((offset + 8) >> 4) + u.dx, y + g.y + u.dy, g.w, g.h, g.offset, u.shadow);
+                glyph(x + g.x + ((offset + 8) >> 4) + u.dx, y + g.y + u.dy, g.w, g.h, g.offset, u.shadow);
                 offset += g.advance;
             }
         }
 #endif
-        while (s < end) {
-            auto &g = nextGlyph(s, f, d.upper);
-            int l = x + g.x + ((cursor + 8) >> 4), t = y + g.y;
-            if (u.outline)
-                for (int j = -u.outline; j <= u.outline; j++)
-                    for (int i = -u.outline; i <= u.outline; i++)
-                        if (i * i + j * j <= u.outline * u.outline && (i || j))
-                            maskBlit(l + i, t + j, g.w, g.h, g.offset, u.stroke);
-            maskBlit(l, t, g.w, g.h, g.offset, u.ink[state]);
-            cursor += g.advance;
+        // Finish all outlines before filling the letters. Wide strokes on
+        // a following glyph must not erase the preceding glyph's fill.
+        for (int pass = stroke && u.outline ? 0 : 1; pass < 2; ++pass) {
+            auto p = s;
+            cursor = 0;
+            while (p < end) {
+                auto &g = nextGlyph(p, f, d.upper);
+                int l = x + g.x + ((cursor + 8) >> 4), t = y + g.y;
+                if (!pass) {
+#ifdef WITH_OUTLINE_MASKS
+                    if (masks) {
+                        const auto &m = masks[&g - (glyphs + f.first)];
+                        glyph(l - g.x + m.x, t - g.y + m.y, m.w, m.h, m.offset, stroke);
+                    }
+#else
+                    for (int j = -u.outline; j <= u.outline; j++)
+                        for (int i = -u.outline; i <= u.outline; i++)
+                            if (i * i + j * j <= u.outline * u.outline && (i || j))
+                                glyph(l + i, t + j, g.w, g.h, g.offset, stroke);
+#endif
+                } else glyph(l, t, g.w, g.h, g.offset, ink);
+                cursor += g.advance;
+            }
         }
+        s = end;
 #if WITH_FLOW
         if (mode) {
             if (!next)

@@ -72,7 +72,7 @@ static inline Mat copyPose(const MeshCopy& copy, const Mat& model) {
 }
 #endif
 static bool instanced(int slot) {
-    return unsigned(slot) < 32 && (C3D_COPY_MASK & (1u << slot));
+    return unsigned(slot) < kObjects && (ObjectMask(C3D_COPY_MASK) & (ObjectMask(1) << slot));
 }
 #endif
 template<bool Cached>
@@ -93,6 +93,9 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
     const uint32_t count = min(m.verts, uint32_t(kVerts));
     const uint32_t v0 = half ? min(m.splitVert, count) : 0, v1 = half ? count : min(m.splitVert, count);
     const uint32_t f0 = half ? m.splitFace : 0, f1 = half ? m.faces : m.splitFace;
+#ifdef C3D_PROFILE_GEOMETRY
+    b.submitted += f1 - f0;
+#endif
     Lighting light;
     // As faces de uma peca compartilham o osso. Guardar so o ultimo
     // preparo deixa espaco para o recorte na pilha de 4 KiB do clrn-video.
@@ -101,16 +104,16 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
         light.init(s,o);
         local.joint = nullptr;
     }
+    const float halfW = float(s.w) * 0.5f, midY = middleY(s), zoom = s.zoom;
+    const float depthK = kDepth * (s.bias ? 1.004f : 1.0f);
     Mat to{};
     for (uint32_t i = v0, last = ~0u; i < v1; ++i) {
 #ifdef C3D_SHADERS
         if (!Cached && o.shader.id) {
             shaderVertex(s,b,index,i,v[i]);
-#ifdef C3D_SWAY
             const auto& p = b.point[i];
             b.outside[i] = p.deep < kNear ? 16 :
                 (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);
-#endif
             continue;
         }
 #endif
@@ -128,13 +131,20 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
         if constexpr (!Cached) b.shade[i].r = -1;
 #endif
 #endif
-        project(s, p, place(to, {float(v[i].x), float(v[i].y), float(v[i].z)}));
-#ifdef C3D_SWAY
-        // O mesmo vertice pertence a varias faces da ilha. Guardar os
-        // lados de fora uma vez, sem misturar coordenadas atras da camera.
-        b.outside[i] = p.deep < kNear ? 16 :
-            (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);
-#endif
+        const Vec q = place(to, {float(v[i].x), float(v[i].y), float(v[i].z)});
+        p.deep = q.z;
+        if (q.z < kNear) {
+            p.x = q.x; p.y = q.y;
+            b.outside[i] = 16;
+        } else {
+            const float k = 1.0f / q.z;
+            p.x = halfW + q.x * k * zoom;
+            p.y = midY - q.y * k * zoom;
+            p.z = lower(depthK * k, 65000.0f);
+            // O mesmo vertice pertence a varias faces da malha. Guardar os
+            // lados de fora uma vez, sem misturar coordenadas atras da camera.
+            b.outside[i] = (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);
+        }
     }
     const int before = b.count;
 #ifdef C3D_FLAT_MATERIALS
@@ -149,14 +159,9 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
         if (s.mirror.capturing) { corner[1] = f[i].c; corner[2] = f[i].b; }
 #endif
         const Projected* p[3] = {&b.point[corner[0]], &b.point[corner[1]], &b.point[corner[2]]};
-#ifdef C3D_SWAY
         const int a=b.outside[corner[0]], d=b.outside[corner[1]], c=b.outside[corner[2]];
         if (a & d & c) continue;
         const int front = ((a | d | c) & 16) ? 1 : 3;
-#else
-        const int front = (p[0]->deep >= kNear) + (p[1]->deep >= kNear) + (p[2]->deep >= kNear);
-        if (!front) continue;
-#endif
         if (!(f[i].flags & FaceDouble)) {
             // Na tela o y desce: a frente tem area negativa. Recortados, pelo volume.
             if (front == 3) {
@@ -189,7 +194,11 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
         clipTri(s,b,p,uniform,Solid);
 #else
 #ifdef C3D_SWAY
-        if (!Cached && s.fogFar <= 0 && (f[i].flags == FaceGlow || f[i].flags == (FaceGlow | FaceDouble))) {
+        if (!Cached && s.fogFar <= 0 &&
+#ifdef C3D_METALS
+            (unsigned(index)>=sizeof(metals)/sizeof(*metals) || metals[index].amount==0) &&
+#endif
+            (f[i].flags == FaceGlow || f[i].flags == (FaceGlow | FaceDouble))) {
             // Cor por face em cenas Godot sem nevoa. Texturas e cores
             // interpoladas continuam usando o caminho geral.
             light.color(s,f[i],nullptr,Shading{},lit[0]);
@@ -255,10 +264,17 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
                 }
 #endif
             }
+#ifdef C3D_METALS
+            if (unsigned(index)<sizeof(metals)/sizeof(*metals) && metals[index].amount>0)
+                reflectMetal(s,joint[v[k].bone],v[k],metals[index],lit[j]);
+#endif
         }
         clipTri(s, b, p, lit, Solid, surface);
 #endif
     }
+#ifdef C3D_DECALS
+    for (int k = before; k < b.count; ++k) b.receiver[k] = index;
+#endif
     b.visible += b.count - before;
 #ifdef C3D_SHADERS
     if (o.shader.id) b.shaded += b.count - before;
@@ -318,6 +334,9 @@ static void geometry(void* arg) {
 #endif
 #endif
     b.count = b.visible = b.dropped = 0;
+#ifdef C3D_PROFILE_GEOMETRY
+    b.submitted = 0;
+#endif
     bool shadows = !job.batch;
 #ifdef C3D_REFLECTIONS
     shadows = shadows && !s.mirror.capturing;

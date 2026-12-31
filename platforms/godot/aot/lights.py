@@ -97,6 +97,8 @@ def compile_lights(scene):
         return curves[key][0]
 
     moving = scene.get("moving_omni", False)
+    if scene.get("live_sun"):
+        gain += "#define C3D_LIVE_SUN 1\n"
     if moving:
         gain += "#define C3D_LIVE_OMNI\n"
     for lamp in lights:

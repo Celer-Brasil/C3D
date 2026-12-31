@@ -65,6 +65,15 @@ def symbol(name, label):
         d.ellipse((82, 82, 110, 110), fill=255)
         for x, y in ((1, 0), (0, 1), (-1, 0), (0, -1)):
             line([(24 + x * 13, 24 + y * 13), (24 + x * 21, 24 + y * 21)], 4)
+    elif key == "camera":
+        d.rounded_rectangle((19, 54, 173, 157), radius=17, outline=255, width=15)
+        d.ellipse((67, 74, 126, 133), outline=255, width=13)
+        line([(16, 13), (19, 9), (29, 9), (32, 13)], 4)
+    elif key == "headlights":
+        d.arc((24, 31, 114, 161), -90, 90, fill=255, width=16)
+        line([(17, 10), (17, 38)], 4)
+        for y in (15, 24, 33):
+            line([(32, y), (42, y-3)], 3)
     elif name in ("accelerate", "reverse"):
         sign = -1 if name == "accelerate" else 1
         for y in (17, 31):

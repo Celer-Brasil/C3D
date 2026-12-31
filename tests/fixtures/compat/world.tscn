@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[sub_resource type="BoxMesh" id="box"]
+size = Vector3(1.5, 1.5, 1.5)
+
+[node name="CompatLab" type="Node3D"]
+
+[node name="Box" type="MeshInstance3D" parent="."]
+mesh = SubResource("box")
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 3, 6)
+rotation = Vector3(-0.3, 0, 0)
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.7, 0.4, 0)
+
+[node name="Sign" type="Label3D" parent="."]
+position = Vector3(2, 1, 0)
+text = "Só no PC"

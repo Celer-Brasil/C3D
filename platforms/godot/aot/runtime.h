@@ -2,6 +2,9 @@
 #include "transform.h"
 #endif
 #include "values.h"
+#if WITH_AUDIO
+#include "audio.h"
+#endif
 V rectangle(V position, V size) {
     V rect = array(RECTANGLE);
     append(rect, position);
@@ -14,6 +17,31 @@ V rectangle(float x = 0, float y = 0, float w = 0, float h = 0) {
 const Def &def(int id) {
     return defs[nodes[id].def];
 }
+// The closest explicit mode wins, even under a disabled ancestor. Resolve
+// against the live parent chain so reparenting and script writes take effect.
+enum ProcessMode { Inherit, Pausable, WhenPaused, Always, Disabled };
+enum DisableMode { Remove, MakeStatic, KeepActive };
+int effectiveMode(int id) {
+#if WITH_PROCESS_MODES
+    for (; id; id = nodes[id].parent)
+        if (nodes[id].processMode) return nodes[id].processMode;
+#endif
+    return Pausable;
+}
+bool canProcess(int id) {
+    if (!id || !nodes[id].inside) return false;
+    int mode = effectiveMode(id);
+    return mode == Always || mode == (treePaused ? WhenPaused : Pausable);
+}
+#if WITH_PROCESS_MODES
+void setProcessMode(int id, int mode) {
+    if (mode < Inherit || mode > Disabled) { fail(111); return; }
+#if WITH_SPACE && WITH_PHYSICS_MODES
+    if (nodes[id].processMode != mode) bodyModesChanged = true;
+#endif
+    nodes[id].processMode = mode;
+}
+#endif
 V invoke(const V &target, int key, const Args &args) {
     if (error)
         return {};
@@ -44,6 +72,52 @@ void emit(int src, int signal, const Args &args) {
             invoke(node(l.to), l.method, args);
     }
 }
+#if WITH_FOCUS
+int focusOwner;
+void setFocus(int id) {
+    if (id == focusOwner) return;
+    if (id && !focusable[nodes[id].def]) return;
+    for (int p=id; p; p=nodes[p].parent)
+        if (!nodes[p].inside || nodes[p].queued || !truth(nodes[p].v[P_visible])) return;
+    int previous = focusOwner;
+    focusOwner = id;
+    if (previous) emit(previous, S_focus_exited, {});
+    if (id && focusOwner == id) emit(id, S_focus_entered, {});
+}
+void releaseFocusBranch(int id) {
+    for (int p=focusOwner; p; p=nodes[p].parent)
+        if (p==id) { setFocus(0); return; }
+}
+#endif
+#if WITH_DEFERRED
+void write(const V &, int, V, bool);
+V deferValue(const V &base, int prop, V value) {
+    int id = idOf(base);
+    if (deferredCount >= MAX_DEFERRED) fail(107);
+    else if (id) deferred[deferredCount++] = {id, nodes[id].gen, -prop, value};
+    return {};
+}
+void flushDeferred() {
+    // Calls queued by callbacks in this idle pass run in FIFO order too.
+    for (int i=0; i<deferredCount && !error; ++i) {
+        auto call = deferred[i];
+        if (!nodes[call.id].def || nodes[call.id].gen != call.gen) continue;
+        if (call.key < 0) {
+            write(node(call.id), -call.key, call.value, true);
+            continue;
+        }
+#if WITH_FOCUS
+        if (call.key == F_grab_focus) { setFocus(call.id); continue; }
+        if (call.key == F_release_focus) {
+            if (focusOwner == call.id) setFocus(0);
+            continue;
+        }
+#endif
+        invoke(node(call.id), call.key, {});
+    }
+    deferredCount = 0;
+}
+#endif
 #if WITH_SPACE
 // Probe and rigid-body slots are sparse in large scenes. Keep iteration in
 // ascending slot order, including the indices above 63 and across reuse.
@@ -71,6 +145,10 @@ template<int Count> struct SlotSet {
     }
 };
 SlotSet<MAX_NODES + 1> castSlots;
+#ifdef APP_SPRING_ARMS
+SlotSet<MAX_NODES + 1> springSlots;
+float armLengths[MAX_NODES + 1];
+#endif
 SlotSet<MAX_NODES + 1> tickSlots[2];
 void scheduleScript(int id, int script) {
     tickSlots[0].set(id, scriptTicks[script] & 1);
@@ -83,12 +161,16 @@ V newScript(int);
 V spatialCall(V, int, const Args &);
 V rotate(V, V);
 void openWorld();
+#if WITH_ASTAR
+void resetAStar();
+#endif
 #if WITH_COMPOSITION
 void activateBranch(int);
+void unmountBranch(int);
 void forgetSpatial(int);
 #endif
 extern int bodyFor[MAX_NODES + 1];
-void requestBodySync(int id);
+void requestBodySync(int id, bool shapes = false);
 extern bool hits[MAX_NODES + 1];
 #if WITH_POOL
 void addInstance(int);
@@ -123,6 +205,22 @@ bool isBar(int kind) {
 #endif
 #include "screen_input.h"
 V read(const V &base, int p) {
+    if (base.t == SCENE_TREE) {
+        if (p == P_paused) return boolean(treePaused);
+#if WITH_CURRENT_SCENE
+        if (p == P_current_scene) return node(root);
+#endif
+    }
+#if WITH_SKY
+    if (base.t == ENVIRONMENT || base.t == SKY_LAYER) {
+        if (base.t == ENVIRONMENT && p == P_sky) return {SKY_LAYER, 1};
+        if (base.t == ENVIRONMENT && p == P_sdfgi_enabled) return boolean(false);
+        if (base.t == ENVIRONMENT && p == P_fog_light_color) return fogColor;
+        if (base.t == SKY_LAYER && p == P_sky_material) return skyMaterial;
+        fail(95);
+        return {};
+    }
+#endif
 #if WITH_ENUM_KEYS
     if (base.t == ENUM_KEYS) {
         for (const auto &entry : enumKeys)
@@ -132,7 +230,15 @@ V read(const V &base, int p) {
         return {};
     }
 #endif
-#if INPUT_HOOK
+#if INPUT_HOOK || UNHANDLED_HOOK
+#if WITH_MOUSE_MOTION
+    if (base.t == MOUSE_MOTION && p == P_relative) return vec(base.x, base.y);
+#endif
+    if (base.t == ACTION_EVENT) {
+        if (p == P_action) return {STR, base.i};
+        if (p == P_pressed) return boolean(base.x != 0);
+        if (p == P_strength) return number(base.y);
+    }
     if (base.t == SCREEN_TOUCH || base.t == SCREEN_DRAG) {
         if (p == P_position) return vec(base.x, base.y);
         if (p == P_index) return integer(base.i >> 1);
@@ -194,7 +300,27 @@ V read(const V &base, int p) {
         if (p == P_button_index)
             return integer(base.i);
     }
+#if WITH_SHADER_PARAMS
+    if (base.t == SHADER_MAT && p == P_material)
+        return base;
+#endif
     int id = idOf(base);
+#if WITH_PROCESS_MODES
+    if (p == P_process_mode) return integer(nodes[id].processMode);
+#endif
+#if WITH_SHADER_PARAMS
+    if (p == P_mesh && id && def(id).kind == K_MeshInstance3D)
+        return {SHADER_MAT, id};
+#endif
+#if WITH_SKY
+    if (p == P_environment && skyOwner(nodes[id].def)) return {ENVIRONMENT, 1};
+#endif
+#if WITH_ROTATION_DEGREES
+    if (p == P_rotation_degrees && def(id).kind >= K_Node3D) {
+        V r = nodes[id].v[P_rotation];
+        return vec3(r.x*57.2957795f,r.y*57.2957795f,r.z*57.2957795f);
+    }
+#endif
 #if WITH_CANVAS_TRANSFORM
     if (p == P_global_position && nodes[id].v[P_position].vector())
         return canvasPosition(id);
@@ -274,9 +400,31 @@ void endPress(int id) {
     emit(id, S_button_up, {});
 }
 void write(const V &base, int p, V v, bool notify = true) {
+    if (base.t == SCENE_TREE && p == P_paused) {
+        treePaused = truth(v);
+        return;
+    }
+#if WITH_SKY
+    // GDNC writes each parent back after a chained assignment, even when
+    // Environment and Sky are already shared references.
+    if (base.t == ENVIRONMENT || base.t == SKY_LAYER) {
+        // C3D accepts the explicit disabled setting on non-Forward+ projects.
+        if (base.t == ENVIRONMENT && p == P_sdfgi_enabled && !truth(v)) return;
+        if (base.t == SKY_LAYER && p == P_sky_material && v.t == SKY_MATERIAL)
+            skyMaterial = v;
+        else if (base.t == ENVIRONMENT && p == P_fog_light_color && v.t == COLOR)
+            fogColor = v;
+        else if (!(base.t == ENVIRONMENT && p == P_sky && v.t == SKY_LAYER))
+            fail(95);
+        return;
+    }
+#endif
     int id = idOf(base);
     if (!id)
         return;
+#if WITH_PROCESS_MODES
+    if (p == P_process_mode) { setProcessMode(id, v.num()); return; }
+#endif
 #if WITH_CANVAS_TRANSFORM
     if (p == P_global_position && v.vector()) {
         v = binary(Sub, v, canvasPosition(nodes[id].parent));
@@ -284,17 +432,55 @@ void write(const V &base, int p, V v, bool notify = true) {
     }
 #endif
 #if WITH_SPACE
+#if WITH_SKY
+    if (p == P_environment && skyOwner(nodes[id].def)) {
+        if (v.t != ENVIRONMENT) fail(95);
+        return;
+    }
+#endif
+#if WITH_ROTATION_DEGREES
+    if (p == P_rotation_degrees && def(id).kind >= K_Node3D) {
+        v = vec3(v.x*.0174532925f,v.y*.0174532925f,v.z*.0174532925f);
+        p = P_rotation;
+    }
+#endif
+#if WITH_AUDIO
+    if (p == P_stream || p == P_playing) {
+        if (auto *player = soundPlayer(id)) {
+            if (p == P_stream) {
+                if (v.t && v.t != SOUND_STREAM) { fail(104); return; }
+                soundStop(id);
+                nodes[id].v[p] = v;
+            } else if (truth(v)) soundPlay(id, *player, 0);
+            else soundStop(id);
+            return;
+        }
+    }
+#endif
+#if WITH_BASIS
+    if ((p == P_global_transform && v.t == TRANSFORM) || (p == P_global_position && v.t == VEC3)) {
+        if (!truth(nodes[id].v[P_top_level])) v = parentLocal(id, v);
+        p = p == P_global_transform ? P_transform : P_position;
+    }
+#endif
     if (p == P_position || p == P_rotation || p == P_transform)
         requestBodySync(id);
-    if (p == P_disabled)
-        requestBodySync(nodes[id].parent);
+#if WITH_PHYSICS_MODES
+    if (p == P_disable_mode) {
+        if (v.num() < 0 || v.num() > 2) { fail(111); return; }
+        requestBodySync(id);
+    }
+#endif
+    if (p == P_disabled && truth(v) != truth(nodes[id].v[p]))
+        requestBodySync(nodes[id].parent, true);
     if (p == P_enabled && !truth(v) && truth(nodes[id].v[p]) &&
         (def(id).kind == K_RayCast3D || def(id).kind == K_ShapeCast3D))
         hits[id] = false;
 #if WITH_BASIS
-    if (p == P_top_level && truth(v) && !truth(nodes[id].v[P_top_level])) {
+    if (p == P_top_level && nodes[id].inside && truth(v) != truth(nodes[id].v[P_top_level])) {
         requestBodySync(id);
         V t = transformAt(id, true);
+        if (!truth(v)) t = parentLocal(id, t);
         nodes[id].v[P_position] = vec3(t.x, t.y, t.z);
         nodes[id].v[P_rotation] = vec3(t.rx, t.ry, t.rz);
 #if WITH_ACTOR_MATH
@@ -346,6 +532,9 @@ void write(const V &base, int p, V v, bool notify = true) {
         return;
     old = v;
     changed = true;
+#if WITH_FOCUS
+    if (p == P_visible && !truth(v)) releaseFocusBranch(id);
+#endif
 #if WITH_BUTTON_GROUPS
     if (p == P_button_pressed && truth(v) && nodes[id].inside) {
         int group = buttonGroup[nodes[id].def];
@@ -386,6 +575,9 @@ void write(const V &base, int p, V v, bool notify = true) {
     if (notify && p == P_value && nodes[id].inside)
         emit(id, S_value_changed, {v});
 }
+#if WITH_TWEENS
+#include "tween.h"
+#endif
 void setField(V &base, int p, V value) {
 #if WITH_LAYOUT
     if (base.t == RECTANGLE && (p == P_position || p == P_size || p == P_end)) {
@@ -425,12 +617,15 @@ void setField(V &base, int p, V value) {
         write(base, p, value);
 }
 void unlink(int id) {
+#if WITH_FOCUS
+    releaseFocusBranch(id);
+#endif
     Node &n = nodes[id];
     if (!n.parent)
         return;
     Node &p = nodes[n.parent];
 #if WITH_SPACE
-    requestBodySync(n.parent);
+    requestBodySync(n.parent, true);
 #endif
     if (n.prev)
         nodes[n.prev].next = n.next;
@@ -459,8 +654,11 @@ void link(int parent, int id, bool front = false) {
     Node &n = nodes[id];
     Node &p = nodes[parent];
     n.parent = parent;
+#if WITH_SPACE && WITH_PHYSICS_MODES
+    bodyModesChanged = true;
+#endif
 #if WITH_SPACE
-    requestBodySync(parent);
+    requestBodySync(parent, true);
 #endif
 #if WITH_LAYOUT
     needsSort = true;
@@ -501,10 +699,20 @@ int create(int type, int script, int parent) {
     auto kind = defs[type].kind;
     scheduleScript(id, script);
     castSlots.set(id, kind == K_RayCast3D || kind == K_ShapeCast3D);
+#ifdef APP_SPRING_ARMS
+    springSlots.set(id, kind == K_SpringArm3D);
+    armLengths[id] = 0;
+#endif
 #endif
     n.gen = ++generation;
     n.def = type;
     n.script = script;
+#if WITH_PROCESS_MODES
+    n.processMode = processModes[type];
+#endif
+#if WITH_PROCESS_FLAGS
+    n.callbacks = scriptTicks[script];
+#endif
 #if WITH_TOUCH_BUTTONS
     if (touchIndex[type]) touchIds[touchCount++] = id;
 #endif
@@ -525,10 +733,24 @@ int create(int type, int script, int parent) {
     if (lampSlots[type]) {
         const int slot = lampSlots[type] - 1;
         n.v[P_light_energy] = number(lampDefaults[slot]);
+#if WITH_LIVE_SUN
+        n.v[P_light_color] = rgba8(lampColor[slot]);
+#endif
         n.v[P_shadow_enabled] = boolean(lampShadows & (1u << slot));
     }
 #endif
+#if WITH_AUDIO
+    if (auto *player = soundPlayer(id)) {
+        n.v[P_pitch_scale] = number(player->pitch);
+        n.v[P_volume_db] = number(player->db);
+        n.v[P_stream] = player->stream ? V{SOUND_STREAM,player->stream} : V{};
+        n.v[P_playing] = boolean(false);
+    }
+#endif
     n.v[P_position] = n.v[P_size] = vec();
+#if WITH_LIVE_FOV
+    if (kind == K_Camera3D) n.v[P_fov] = number(__builtin_fabsf(cameraLens[type]));
+#endif
     if (parent)
         link(parent, id);
     if (script)
@@ -604,6 +826,9 @@ void ready(int id) {
 #endif
     for (int ch = n.first; ch; ch = nodes[ch].next)
         ready(ch);
+#if WITH_AUDIO
+    if (auto *player = soundPlayer(id); player && player->autoplay) soundPlay(id, *player, 0);
+#endif
     if (def(id).autostart)
         n.v[P_time_left] = n.v[P_wait_time];
     if (n.script) {
@@ -612,6 +837,9 @@ void ready(int id) {
     }
 }
 void destroy(int id) {
+#if WITH_AUDIO
+    if (soundPlayer(id)) soundStop(id);
+#endif
 #if WITH_TOUCH_BUTTONS
     if (touchIndex[nodes[id].def]) forgetTouch(id);
 #endif
@@ -620,6 +848,9 @@ void destroy(int id) {
 #endif
 #if WITH_SPACE
     castSlots.set(id, false);
+#ifdef APP_SPRING_ARMS
+    springSlots.set(id, false);
+#endif
     scheduleScript(id, 0);
 #if WITH_COMPOSITION
     forgetSpatial(id);
@@ -653,9 +884,13 @@ void change(int scene) {
         nodes[root].queued = true;
         flush();
     }
+#if WITH_ASTAR
+    resetAStar();
+#endif
 #if WITH_ACTION_INPUT || WITH_ACTION_EDGES
     if (root) for (auto &state : actionState) state = {};
 #endif
+    currentScene = scene;
     root = instantiate(scene);
 #if WITH_COMPOSITION
     if (root) link(viewportRoot, root);
@@ -674,8 +909,7 @@ void change(int scene) {
 bool touchZone(const Pad &pad) {
 #if WITH_CONTACTS
     for (const auto &p : fingers)
-        if (p.down && !p.handled && p.x >= pad.x - pad.w && p.x < pad.x + pad.w &&
-            p.y >= pad.y - pad.h && p.y < pad.y + pad.h)
+        if (p.down && !p.handled && onPad(p, pad))
             return true;
 #endif
     return false;
@@ -695,6 +929,9 @@ V readFile(V path) {
 #if WITH_LAYOUT
 
 void setOutside(int id) {
+#if WITH_AUDIO
+    if (soundPlayer(id)) soundStop(id);
+#endif
     nodes[id].inside = false;
 #if WITH_COMPOSITION
     forgetSpatial(id);
@@ -727,22 +964,130 @@ static float vectorRoot(float square) {
 #endif
 }
 
+#if WITH_MATH
+#include "math.h"
+#endif
+
 V fileError, parsed;
+bool inGroup(int id, const char *name) {
+    for (const auto &entry : nodeGroups)
+        if (entry.def && entry.def == nodes[id].def && same(entry.name, name)) return true;
+    return false;
+}
+V groupMembers(const V &group) {
+    V result = array();
+    auto visit = [&](int top) {
+        // Walk the current tree, including reordered children, without recursion.
+        for (int id=top; id && !error;) {
+            if (nodes[id].inside && inGroup(id, str(group))) append(result, node(id));
+            if (nodes[id].first) {
+                id = nodes[id].first;
+                continue;
+            }
+            while (id && id != top && !nodes[id].next) id = nodes[id].parent;
+            if (!id || id == top) break;
+            id = nodes[id].next;
+        }
+    };
+    for (int i=1; i<GLOBAL_COUNT; ++i) visit(globals[i]);
+#if WITH_COMPOSITION
+    visit(viewportRoot);
+#else
+    visit(root);
+#endif
+    return result;
+}
+V callGroup(const V &group, int key, const Args &args) {
+    // Snapshot before dispatch. A callback may change the tree.
+    V members = groupMembers(group);
+    for (int i=0; !error && i<length(members); ++i) {
+        V target = at(members, i);
+        if (validNode(target) && nodes[target.i].inside) invoke(target, key, args);
+    }
+    return {};
+}
 V builtin(const V &receiver, int method, const Args &args) {
     V base = receiver;
     V a = args.a[0], b = args.a[1], c = args.a[2];
     if (error)
         return {};
+#if INPUT_HOOK || UNHANDLED_HOOK
+    if (base.t == ACTION_EVENT || base.t == MOUSE_MOTION || base.t == SCREEN_TOUCH || base.t == SCREEN_DRAG || base.t == EVENT) {
+        bool pressed = base.t == ACTION_EVENT ? base.x != 0 :
+                       base.t == EVENT || (base.t == SCREEN_TOUCH && (base.i & 1));
+        bool matches = base.t == ACTION_EVENT && same(str({STR, base.i}), str(a));
+        switch (method) {
+        case M_is_action: return boolean(matches);
+        case M_is_action_pressed: return boolean(matches && pressed);
+        case M_is_action_released: return boolean(matches && !pressed);
+        case M_get_action_strength: return number(matches && pressed ? base.y : 0);
+        case M_is_pressed: return boolean(pressed);
+        case M_is_echo: return boolean(false);
+        }
+    }
+#endif
 #if WITH_SPACE
     if (base.t == OBJECT && (method == M_play || method == M_stop)) {
         int id = idOf(base);
         if (def(id).kind == K_AudioStreamPlayer || def(id).kind == K_AudioStreamPlayer3D) {
+#if WITH_AUDIO
+            if (auto *player = soundPlayer(id); player && method == M_play) soundPlay(id, *player, a.real());
+            else soundStop(id);
+#else
             nodes[id].v[P_playing] = boolean(method == M_play);
+#endif
             return {};
         }
     }
 #endif
     switch (method) {
+#if WITH_AUDIO
+    case M_get_bus_index:
+        for (int i=0; i<busCount; ++i) if (same(buses[i].name,str(a))) return integer(i);
+        return integer(-1);
+    case M_get_bus_volume_linear:
+    case M_set_bus_volume_linear:
+    case M_is_bus_mute:
+    case M_set_bus_mute: {
+        int index = int(a.num());
+        if (index < 0 || index >= busCount) { fail(107); return {}; }
+        auto &bus = buses[index];
+        if (method==M_get_bus_volume_linear) return number(bus.gain);
+        if (method==M_is_bus_mute) return boolean(bus.muted);
+        if (method==M_set_bus_mute) bus.muted = truth(b);
+        else bus.gain = b.real() > 0 ? b.real() : 0;
+        return {};
+    }
+#endif
+#if WITH_GRADIENT
+    case M_sample: {
+        if (base.t != GRADIENT) { fail(98); return {}; }
+        const auto &g = ramps[base.i];
+        const auto *p = stops + g.first;
+        float x = a.real();
+        if (x <= p->at) return rgba8(p->color);
+        for (int i = 1; i < g.count; ++i, ++p) {
+            if (x >= p[1].at) continue;
+            if (g.constant) return rgba8(p->color);
+            return mixColor(rgba8(p->color), rgba8(p[1].color), (x - p->at) / (p[1].at - p->at));
+        }
+        return rgba8(p->color);
+    }
+#endif
+#if WITH_REMAP
+    case M_remap: {
+        float t = (a.real() - b.real()) / (c.real() - b.real());
+        return number(args.a[3].real() + t * (args.a[4].real() - args.a[3].real()));
+    }
+#endif
+#if WITH_DYNAMIC_INK
+    case M_add_theme_color_override:
+        if (b.t != COLOR) fail(99);
+        else if (same(str(a), "font_color")) nodes[idOf(base)].v[P_font_ink] = b;
+        else if (same(str(a), "font_outline_color")) nodes[idOf(base)].v[P_outline_ink] = b;
+        else fail(99);
+        return {};
+#endif
 #if WITH_VALIDITY
     case M_is_instance_valid:
         return boolean(validNode(a) || a.t == RAY_QUERY || a.t == WORLD_3D || a.t == DIRECT_SPACE);
@@ -764,7 +1109,12 @@ V builtin(const V &receiver, int method, const Args &args) {
     case M_get_node_or_null:
     case M_has_node: {
         const char *path = str(a);
-        int id = find(*path ? idOf(base) : 0, path, method == M_get_node);
+        // Godot reports a missing NodePath but still returns null to the script.
+        int id = find(*path ? idOf(base) : 0, path, false);
+        if (!id && method == M_get_node && screen->log) {
+            screen->log("get_node: Node not found");
+            screen->log(path);
+        }
         return method == M_has_node ? boolean(id != 0) : node(id);
     }
     case M_get_parent:
@@ -783,6 +1133,37 @@ V builtin(const V &receiver, int method, const Args &args) {
     }
     case M_is_inside_tree:
         return boolean(nodes[idOf(base)].inside);
+    case M_is_visible_in_tree: {
+        int id = idOf(base);
+        for (int i = id; i; i = nodes[i].parent)
+            if (!nodes[i].inside || !truth(nodes[i].v[P_visible]))
+                return boolean(false);
+        return boolean(id != 0);
+    }
+#if WITH_META
+    case M_has_meta:
+    case M_get_meta: {
+        int id = idOf(base);
+        int d = id ? nodes[id].def : 0;
+        const char *key = str(a);
+        for (const auto &entry : nodeMeta) {
+            if (entry.def == d && same(entry.key, key)) {
+                if (method == M_has_meta) return boolean(true);
+                switch (entry.kind) {
+                case 1: return boolean(entry.i != 0);
+                case 2: return integer(entry.i);
+                case 3: return number(entry.x);
+                case 4: return text(entry.s);
+                case 5: return vec(entry.x, entry.y);
+#if WITH_SPACE
+                case 6: return vec3(entry.x, entry.y, entry.z);
+#endif
+                }
+            }
+        }
+        return method == M_has_meta ? boolean(false) : (args.count >= 2 ? b : V{});
+    }
+#endif
     case M_is_queued_for_deletion:
         return boolean(nodes[idOf(base)].queued);
     case M_get_child: {
@@ -800,6 +1181,18 @@ V builtin(const V &receiver, int method, const Args &args) {
         if (!k)
             fail(26);
         return node(k);
+    }
+    case M_is_in_group:
+        return boolean(inGroup(idOf(base), str(a)));
+    case M_get_nodes_in_group:
+        return groupMembers(a);
+    case M_has_group:
+        return boolean(length(groupMembers(a)) > 0);
+    case M_get_node_count_in_group:
+        return integer(length(groupMembers(a)));
+    case M_get_first_node_in_group: {
+        V members = groupMembers(a);
+        return length(members) ? at(members, 0) : V{};
     }
     case M_get_children: {
         V result = array();
@@ -831,8 +1224,53 @@ V builtin(const V &receiver, int method, const Args &args) {
         nodes[idOf(base)].queued = true;
         break;
     case M_get_viewport:
-    case M_get_tree:
         return base;
+    case M_get_tree:
+        return {SCENE_TREE, 1};
+    case M_get_current_scene:
+        return node(root);
+    case M_is_paused:
+        return boolean(base.t == SCENE_TREE ? treePaused : truth(read(base, P_paused)));
+    case M_set_paused:
+        write(base, P_paused, boolean(truth(a)));
+        break;
+    case M_set_pause:
+        treePaused = truth(a);
+        break;
+#if WITH_PROCESS_MODES
+#if WITH_PHYSICS_MODES
+    case M_get_disable_mode:
+        return integer(nodes[idOf(base)].v[P_disable_mode].num());
+    case M_set_disable_mode:
+        write(base, P_disable_mode, a);
+        break;
+#endif
+    case M_can_process:
+        return boolean(canProcess(idOf(base)));
+    case M_get_process_mode:
+        return integer(nodes[idOf(base)].processMode);
+    case M_set_process_mode:
+        setProcessMode(idOf(base), a.num());
+        break;
+#endif
+#if WITH_PROCESS_FLAGS
+    case M_is_processing:
+    case M_is_physics_processing:
+    case M_is_processing_input:
+    case M_is_processing_unhandled_input:
+    case M_set_process:
+    case M_set_physics_process:
+    case M_set_process_input:
+    case M_set_process_unhandled_input: {
+        auto &flags = nodes[idOf(base)].callbacks;
+        int bit = method == M_set_process || method == M_is_processing ? 1 :
+                  method == M_set_physics_process || method == M_is_physics_processing ? 2 :
+                  method == M_set_process_input || method == M_is_processing_input ? 8 : 16;
+        if (!args.count) return boolean(flags & bit);
+        flags = truth(a) ? flags | bit : flags & ~bit;
+        break;
+    }
+#endif
     case M_get_viewport_rect:
     case M_get_visible_rect:
         return vec(WIDTH, HEIGHT);
@@ -849,6 +1287,13 @@ V builtin(const V &receiver, int method, const Args &args) {
     case M_hide:
         write(base, P_visible, boolean(method == M_show));
         break;
+    case M_change_scene_to_packed:
+        if (a.t != RESOURCE || a.i <= 0) return integer(2); // ERR_UNAVAILABLE
+        nextScene = a.i;
+        return integer(0);
+    case M_reload_current_scene:
+        nextScene = currentScene;
+        return integer(0);
     case M_change_scene_to_file:
         nextScene = sceneId(str(a));
         return integer(0);
@@ -892,7 +1337,7 @@ V builtin(const V &receiver, int method, const Args &args) {
 #endif
         break;
     }
-#if INPUT_HOOK
+#if INPUT_HOOK || UNHANDLED_HOOK
     case M_set_input_as_handled:
         inputHandled = true;
         break;
@@ -1033,7 +1478,31 @@ V builtin(const V &receiver, int method, const Args &args) {
             }
         break;
     }
+#if WITH_FOCUS
+    case M_grab_focus:
+        setFocus(idOf(base));
+        break;
+    case M_has_focus:
+        return boolean(focusOwner && focusOwner == idOf(base));
+    case M_release_focus:
+        if (focusOwner == idOf(base)) setFocus(0);
+        break;
+#endif
+#if WITH_DEFERRED
+    case M_call_deferred:
+        if (base.t != CALLABLE || !base.i || args.count || deferredCount >= MAX_DEFERRED)
+            fail(107);
+        else
+            deferred[deferredCount++] = {base.i, nodes[base.i].gen, int(base.x), {}};
+        break;
+#endif
     case M_connect:
+#if WITH_TWEENS
+        if (base.t == TWEEN_SIGNAL) {
+            tweenFinished(base, a);
+            break;
+        }
+#endif
         if (base.t != CALLABLE || a.t != CALLABLE) {
             fail(28);
             break;
@@ -1086,6 +1555,11 @@ V builtin(const V &receiver, int method, const Args &args) {
     case M_mini:
         return integer(lo(a.num(), b.num()));
     case M_clamp:
+#if WITH_MATH
+        if (base.vector()) // Vector2.clamp(min, max): the value is the receiver
+            return vec(base.x < a.x ? a.x : base.x > b.x ? b.x : base.x,
+                       base.y < a.y ? a.y : base.y > b.y ? b.y : base.y, base.t);
+#endif
         return a.real() < b.real() ? b : a.real() > c.real() ? c : a;
     case M_wrapi: {
         int size = c.num() - b.num();
@@ -1181,6 +1655,8 @@ V builtin(const V &receiver, int method, const Args &args) {
     default:
 #if WITH_SPACE
         return spatialCall(base, method, args);
+#elif WITH_MATH
+        return mathCall(base, method, args);
 #else
         fail(32);
 #endif

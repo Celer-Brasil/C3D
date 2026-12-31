@@ -1,6 +1,7 @@
 """Cena extraida pelo addon Godot -> pacote C3M1 e aplicativo CelerOS."""
 import argparse
 import base64
+import glob
 import io
 import json
 import math
@@ -19,6 +20,35 @@ from modelkit import Mesh, DOUBLE, GLOW, VERTEX_RGB, linear, texture565, write_p
 from platforms.godot.gdscript import compile_behavior, referenced_nodes
 from platforms.godot import bundle, device, world
 from platforms.godot.archive import archive
+from platforms.godot.noderun import node, run_node
+from platforms.godot.report import failure as report_failure
+
+
+ADAPTIVE = dict(max_scale=6, budget_ms=18.0, recover_ms=15.5)
+
+
+def adaptive_scale(scene):
+    """(ampliacao maxima, orcamento_ms, recuperacao_ms) da resolucao adaptativa,
+    ou (0, 0, 0) quando o projeto desliga. O guia recomenda 6x: em 8x o quadro
+    interno cai para 128 x 75 e a perda de detalhe nao rendeu FPS na placa."""
+    options = scene.get("adaptive", ADAPTIVE)
+    if options is False:
+        return 0, 0.0, 0.0
+    if not isinstance(options, dict) or options.keys() - ADAPTIVE.keys():
+        raise ValueError("adaptive: use false ou um objeto com max_scale, budget_ms e recover_ms")
+    scale, budget, recover = (options.get(k, v) for k, v in ADAPTIVE.items())
+    if type(scale) is not int or scale not in (4, 6, 8):
+        raise ValueError("adaptive.max_scale: use 4, 6 ou 8")
+    if not (isinstance(budget, (int, float)) and isinstance(recover, (int, float))
+            and 0 < recover < budget <= 1000):
+        raise ValueError("adaptive: recover_ms precisa ser positivo e menor que budget_ms")
+    return scale, float(budget), float(recover)
+
+
+def offenders(models, labels, count=3):
+    """Os caminhos no Godot e o tamanho das maiores malhas, para o limite dizer onde cortar."""
+    ranked = sorted(models.items(), key=lambda item: -len(item[1].faces))[:count]
+    return ", ".join(f"{labels.get(name, name)} ({len(mesh.faces)} tris)" for name, mesh in ranked) + "."
 
 
 def camera_options(cameras, objects):
@@ -37,7 +67,11 @@ def camera_options(cameras, objects):
     target = [e + distance * d for e, d in zip(eye, forward)]
     focal = 0.5 / math.tan(math.radians(camera["fov"]) / 2)
     if camera["vertical"]:
-        focal *= 600 / 1024
+        # O foco do C3D vale para a largura. Godot abre o campo vertical e
+        # mostra na horizontal a proporcao da viewport do projeto, nao a do
+        # painel da S31: e o enquadramento que o jogador ve no PC e no celular.
+        width, height = camera.get("viewport") or (1024, 600)
+        focal *= height / width
     return dict(target=target, distance=distance, maxDistance=max(32, distance * 2),
                 yaw=math.degrees(math.atan2(-y, -x)), pitch=pitch, focal=focal)
 
@@ -50,6 +84,7 @@ def convert(obj, textures=(), cache=None):
         raise ValueError(obj["path"] + ": hierarquia de ossos invalida.")
     model = Mesh([(b["name"], bones[b["parent"]]["name"] if b["parent"] >= 0 else None, b["offset"])
                   for b in bones] or [("root", None, (0, 0, 0))])
+    model.reflective = bool(obj.get("metal"))
     for surface in obj["surfaces"]:
         points, indices = surface["points"], surface["indices"]
         if len(points) + len(model.verts) > 2048:
@@ -68,10 +103,10 @@ def convert(obj, textures=(), cache=None):
                  for i in range(0, len(indices), 3)]
         if "texture" in surface:
             from PIL import Image
-            key = (surface["texture"], surface["repeat"])
+            key = (surface["texture"], surface["repeat"], surface.get("alpha"), surface.get("cutoff"))
             if key not in cache:
                 with Image.open(io.BytesIO(base64.b64decode(textures[key[0]]))) as image:
-                    cache[key] = texture565(image, repeat=(key[1],) * 2, mipmaps=4)
+                    cache[key] = texture565(image, repeat=(key[1],) * 2, mipmaps=4, alpha=key[2], cutoff=key[3])
             model.add(model.names[0], points, faces, uv=surface["uv"], texture=cache[key])
         else:
             model.add(model.names[0], points, faces)
@@ -103,7 +138,7 @@ def convert(obj, textures=(), cache=None):
         raise ValueError(obj["path"] + ": malha sem triangulos validos.")
     # Uma cor comum aos tres cantos cabe na propria face. Em regioes
     # emissivas sem UV, a normal nao afeta a cor e as posicoes podem ser unidas.
-    if not obj.get("deform") and not model.uv and not bones and all(f[4] & GLOW and
+    if not model.reflective and not obj.get("deform") and not model.uv and not bones and all(f[4] & GLOW and
             (not f[4] & VERTEX_RGB or model.colors[f[0]] == model.colors[f[1]] == model.colors[f[2]])
             for f in model.faces):
         model.faces = [(a, b, c, model.colors[a] if fl & VERTEX_RGB else color, fl & ~VERTEX_RGB)
@@ -203,6 +238,7 @@ def level(scene, prefix, destinations):
     grouped = [o for o in scenery if o["path"] not in references]
     batches = list(static_batches(grouped))
     objects = [part for obj in scene["objects"] for part in particle_batches(obj)] + separate + batches
+    triangle_budget = scene.get("triangle_budget", world.TRIANGLES) if scene.get("app1") else world.TRIANGLES
     limit = 64 if "canvas" in scene and (not regions or scene.get("app1")) else world.SLOTS
     if (not objects and not regions) or len(objects) > limit or len(scene["lights"]) > 6:
         raise ValueError(f"Use de 1 a {limit} objetos apos o agrupamento e ate 6 luzes visiveis.")
@@ -230,7 +266,7 @@ def level(scene, prefix, destinations):
                     or not all(0.1 <= d <= 128 for d in arms)):
                 raise ValueError(obj["path"] + ": c3d_buoyancy exige corpo no oceano e apoios em metros.")
             scripts.buoyancy[slot] = arms
-    if scripts.ocean:
+    if scripts.ocean and not scene.get("app1"):
         if (follow is None or current["eye"][2] < 2 or
                 camera["pitch"] < 5 + math.degrees(math.atan(300 / (1024 * camera["focal"])))):
             raise ValueError("c3d_ocean exige camera de seguimento acima do mar, sem horizonte.")
@@ -287,9 +323,9 @@ def level(scene, prefix, destinations):
             ordinary.append(fixed_models[i])
             continue
         m = fixed_models[i]
-        if (actor < 0 or not obj.get("script") or obj.get("bones") or m.uv or "radius" in obj
+        if ((not scene.get("app1") and (actor < 0 or not obj.get("script"))) or obj.get("bones") or m.uv or "radius" in obj
                 or "particles" in obj
-                or "clip" in obj or len(m.faces) > world.TRIANGLES//2
+                or "clip" in obj or len(m.faces) > triangle_budget//2
                 or abs(current["forward"][1]) > 0.00001 or any(not f[4] & GLOW for f in m.faces)):
             raise ValueError(obj["path"] + ": c3d_sway exige camera alinhada a X e malha simples sem luz ou textura")
         if follow is not None:
@@ -313,18 +349,23 @@ def level(scene, prefix, destinations):
     if scripts.sway:
         details = sum(len(m.faces) for m in fixed_models)-triangles
         scripts.dense = follow is None and details >= 10000
-        print(f"C3D: detalhes ao vento={details} (LOD ate {10000 if scripts.dense else world.TRIANGLES})")
+        print(f"C3D: detalhes ao vento={details} (LOD ate {10000 if scripts.dense else triangle_budget})")
     table, (slots, extra, left, right), total = world.prepare(
         regions, models, prefix, lambda obj: convert(obj, scene.get("textures", []), texture_cache))
+    # Nomes das malhas no indice -> caminhos no Godot, para as mensagens de limite.
+    labels = {positions[i]["mesh"]: objects[i]["path"] for i in range(len(objects))}
+    labels.update({row[0]: item["path"] for row, item in zip(table, regions)})
     if len(objects) + slots > limit:
-        raise ValueError(f"{len(objects)+slots} objetos simultaneos. Reduza Visibility Range (limite {limit}).")
-    if triangles + extra > world.TRIANGLES:
-        raise ValueError(f"{triangles+extra} triangulos simultaneos: limite de {world.TRIANGLES}. "
-                         "Reduza Visibility Range ou a geometria.")
+        raise ValueError(f"{len(objects)+slots} objetos simultaneos. Reduza Visibility Range (limite {limit}). "
+                         "Objetos da cena: " + ", ".join(o["path"] for o in objects[:4])
+                         + (", ..." if len(objects) > 4 else "") + ".")
+    if triangles + extra > triangle_budget:
+        raise ValueError(f"{triangles+extra} triangulos simultaneos: limite de {triangle_budget}. "
+                         "Reduza Visibility Range ou a geometria de " + offenders(models, labels))
     load = [left, right]
     for model in sorted(ordinary, key=lambda m: -len(m.faces)):
         split = min(model.cuts, key=lambda cut: max(load[0] + cut[1], load[1] + len(model.faces) - cut[1]))
-        if max(load[0] + split[1], load[1] + len(model.faces) - split[1]) > world.TRIANGLES//2:
+        if max(load[0] + split[1], load[1] + len(model.faces) - split[1]) > triangle_budget//2:
             # Nao dividir ao meio se um nucleo ja recebeu mais geometria.
             target = (load[1] + len(model.faces) - load[0]) // 2
             world.split_mesh(model, max(0, min(len(model.faces), target)))
@@ -332,8 +373,9 @@ def level(scene, prefix, destinations):
         model.cuts = [split]
         load[0] += split[1]
         load[1] += len(model.faces) - split[1]
-    if max(load) > world.TRIANGLES//2:
-        raise ValueError("Mais de 2500 triangulos em um lote. Divida a malha em partes menores.")
+    if max(load) > triangle_budget//2:
+        raise ValueError(f"Mais de {triangle_budget//2} triangulos em um lote. Divida em partes menores "
+                         "as malhas de " + offenders(models, labels))
     if scene.get("compact_opaque"):
         removed = sum(world.compact_opaque(m) for m in ordinary)
         if removed:
@@ -405,7 +447,7 @@ def package(scene, out):
     # Normais nunca consultadas em malhas inteiramente sem iluminacao.
     # Zerar esses bytes antes do LZ4 sem alterar os indices ou a precisao.
     for model in models.values():
-        if all(face[4] & GLOW for face in model.faces):
+        if not getattr(model, "reflective", False) and all(face[4] & GLOW for face in model.faces):
             model.verts = [(p, (0, 0, 0), bone) for p, _, bone in model.verts]
     index = write_pack(path, models)
     if path.stat().st_size >= 1024 * 1024:
@@ -415,15 +457,30 @@ def package(scene, out):
     module = out / "models.js"
     wide = "canvas" in scene and (len(settings[0]["objects"]) > world.SLOTS or (scene.get("app1") and bool(settings[0]["regions"])))
     module.write_text("module.exports=" + json.dumps(dict(meshes=index, slots=64 if wide else world.SLOTS)) + ";\n")
-    commands = json.loads(subprocess.check_output(["node", HERE / "setup.js"], input=json.dumps(settings),
-                          text=True, env=dict(os.environ, NODE_PATH=str(out.resolve())), timeout=10))
+    generated = run_node([HERE / "setup.js"], input=json.dumps(settings), timeout=10,
+                         env=dict(os.environ, NODE_PATH=str(out.resolve())))
+    if generated is None:
+        raise ValueError("setup.js nao respondeu.")
+    generated.check_returncode()
+    commands = json.loads(generated.stdout)
     sway = any(program[0].sway for program in programs)
     ocean = any(program[0].ocean for program in programs)
     large = ocean or sway or any(cfg["budget"] > 4000 for cfg in settings)
-    arena = 896 + (128 if large else 0)
     for program, cfg in zip(programs, settings):
         program[0].regions = world.selection(cfg["regions"], len(cfg["objects"]), index)
-    scripts = bundle.native(programs, commands, large)
+    # APP1 links its own arena. Size it to the conservative peak over
+    # both cores, independently of the requested simplification budget.
+    capacity = max(world.TRIANGLES, *(cfg["budget"] for cfg in settings)) if large else 4000
+    if scene.get("app1") and "C3D_APP_RASTER_TRIANGLES" in os.environ:
+        # Opt-in cap on post-clip storage, independent from source faces.
+        capacity = int(os.environ["C3D_APP_RASTER_TRIANGLES"])
+        if capacity not in range(1024, 16001, 2):
+            raise ValueError("C3D_APP_RASTER_TRIANGLES deve ser par entre 1024 e 16000")
+        large = True
+    # Match core.cpp: Tri (84 B), row bounds (4 B) and six 16-bit refs.
+    arena = 896 + (128 if capacity > 4000 else 0)
+    arena += (max(0, capacity - 5000) * 100 + 1023) // 1024
+    scripts = bundle.native(programs, commands, large, capacity)
     if any(o.get("deform") for o in scene.get("objects", [])):
         scripts = "#define C3D_DEFORM_MESH\n" + scripts
     if wide:
@@ -431,8 +488,8 @@ def package(scene, out):
         scripts = "#define C3D_WIDE_BODIES\n" + scripts
     # Cor uniforme por face. Verificar os modelos ja convertidos, inclusive
     # particulas e instancias. O perfil Godot nao exporta nevoa ou sombras.
-    if not any(p[0].atmosphere for p in programs) and all(
-           not mesh.uv and all((face[4] & (GLOW | VERTEX_RGB)) == GLOW for face in mesh.faces)
+    if not any(p[0].atmosphere for p in programs) and not scene.get("app_atmosphere") and all(
+           not getattr(mesh, "reflective", False) and not mesh.uv and all((face[4] & (GLOW | VERTEX_RGB)) == GLOW for face in mesh.faces)
            for mesh in models.values()):
         scripts = "#define C3D_FLAT_MATERIALS\n" + scripts
     if any(program[3][2] for program in programs):
@@ -452,8 +509,28 @@ def package(scene, out):
             scripts = (f"#define C3D_LZ4_BYTES {len(packed)}\n#define C3D_MODEL_BYTES {len(raw)}\n" + scripts)
             arena += (len(raw)+1023)//1024
             print(f"C3D: pacote LZ4 {len(raw)} -> {len(packed)} bytes")
+    # O que a S31 faz sozinha com esta cena. O relatorio de compatibilidade
+    # mostra a lista ao lado das perdas, e nada aqui exige opcao do projeto.
+    scale, budget, recover = adaptive_scale(scene)
+    auto = scene.setdefault("auto", [
+        "Mipmaps por triângulo em texturas minificadas",
+        "Saída RGB565 por XespV no hart 1 nas escalas 2× e 4×, com autoteste e fallback escalar",
+        "Geometria e pintura nos dois núcleos quando o firmware oferece forkFrame",
+        "Luz difusa de malhas paradas reutilizada enquanto a câmera orbita",
+    ])
+    if scale:
+        auto.insert(0, f"Resolução adaptativa: 2× → até {scale}× pelo custo medido de cada quadro")
+    if "C3D_LZ4_BYTES" in scripts:
+        auto.append("Pacote de modelos comprimido com LZ4")
+    if os.environ.get("C3D_APP_FAST_PAINT", "1") == "1":
+        scripts = "#define C3D_FAST_PAINT\n" + scripts
+        auto.append("Faixas vazias aparadas por triângulo (C3D_FAST_PAINT)")
+    if any(program[3][2] for program in programs):
+        auto.append("Fundo estático com cor e profundidade em cache (camada de 512 × 300)")
+    if any(cfg["regions"] for cfg in settings):
+        auto.append("Visibility Range como LOD por distância")
     metadata[0]["kb"] = arena + max(128, path.stat().st_size//1024 + 1)
-    print(f"C3D: reserva={metadata[0]['kb']} KiB, lotes comuns={world.TRIANGLES if large else 4000} triangulos")
+    print(f"C3D: reserva={metadata[0]['kb']} KiB, lotes comuns={capacity} triangulos")
     if bundle.warm_level(programs) is not None:
         metadata[0]["prewarm"] = True
     if "canvas" in scene:
@@ -464,8 +541,19 @@ def package(scene, out):
         scripts = (f"#define C3D_CANVAS_OFFSET {offset}\n#define C3D_CANVAS_W {w}\n"
                    f"#define C3D_CANVAS_H {h}\n#define C3D_CANVAS_KEY {key}\n" + scripts)
     catalog = dict(levels=metadata)
+    # Teclado, mouse e gamepad do InputMap entram pelo barramento Input, que o
+    # firmware so expoe com a permissao "input". Pedir apenas quando o projeto os usa.
+    for item, meta in zip(levels, metadata):
+        meta["bus"] = item.get("bus") or {}
     if wide:
         catalog["slots"] = 64
+    # main.js liga a escala adaptativa do c3d.js com estes limites. False desliga.
+    catalog["adaptive"] = (dict(max_scale=scale, budget_ms=budget, recover_ms=recover)
+                           if scale else False)
+    scene["adaptive_config"] = catalog["adaptive"]
+    scene["stats"] = dict(triangles=sum(len(m.faces) for m in models.values()), meshes=len(models),
+                          objects=sum(len(cfg["objects"]) for cfg in settings),
+                          reserve_kib=metadata[0]["kb"], models_bytes=path.stat().st_size)
     # Limite do CelerOS por arquivo de dados. O indice do pack continua absoluto.
     chunk = 128 * 1024
     if path.stat().st_size > chunk:
@@ -485,6 +573,8 @@ def package(scene, out):
                     boards=["guition-s31"], requires=["native", "psram"], permissions=[], topbar=False)
     if metadata[0]["tap"]:
         manifest["description"] = "Arraste para andar, toque para agir e use dois dedos para sair."
+    if any(meta["bus"] for meta in metadata):
+        manifest["permissions"].append("input")
     if scene.get("game"):
         manifest.update(type="Game", category="Games")
     (out / "app.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -496,11 +586,14 @@ def preview(app, image, ms, poses=None):
     # Os comandos da propria API ES5 alimentam a mesma unidade C++ da S31.
     exe = app.parent / ".preview"
     subprocess.run(["c++", "-std=c++17", "-O2", "-I", app.parent, HERE / "preview.cpp", "-o", exe], check=True)
-    # Node 24 can segfault on the long Atol touch replay. Only the command
+    # Node 24 can crash on the long Atol touch replay. Only the command
     # generator runs here. The C++ preview still handles physics and drawing.
-    node = ["node", "--jitless"] if os.getenv("C3D_TOUCH_TRACE") else ["node"]
-    commands = subprocess.check_output([*node, HERE / "preview.js", app] + ([HERE / "main.js"] if poses is not None else []),
-                                       env=dict(os.environ, NODE_PATH=str(app)), timeout=10)
+    generated = run_node([HERE / "preview.js", app] + ([HERE / "main.js"] if poses is not None else []),
+                         env=dict(os.environ, NODE_PATH=str(app)), timeout=10, stable=bool(os.getenv("C3D_TOUCH_TRACE")))
+    if generated is None:
+        raise ValueError("preview.js nao respondeu.")
+    generated.check_returncode()
+    commands = generated.stdout.encode()
     if poses is not None:
         commands += ("".join(f"{key} {value}\n" for key, value in poses)).encode()
     ppm = app.parent / "frame.ppm"
@@ -519,23 +612,82 @@ def deploy(sdk, port, app):
     print(board.transfer(app, True))
 
 
-def compile_renderer(app, folder):
+def lint(sdk, app):
+    """O verificador so le o pacote temporario. Uma queda ou trava do Node nao e
+    erro do app: run_node repete sem JIT e nunca repete um erro de validacao."""
+    checker = sdk / "tools/app_lint/lint.js"
+    if checker.is_file():
+        node([checker, app], timeout=30)
+
+
+def sdk_path():
+    """O CelerOS escolhido em CELEROS_ROOT, ou o irmão desta pasta, se tiver o builder."""
     sdk = Path(os.environ.get("CELEROS_ROOT", ROOT.parent / "CelerOS")).resolve()
-    builder = sdk / "tools/native/build_core.py"
-    if not builder.is_file():
+    return sdk if (sdk / "tools/native/build_core.py").is_file() else None
+
+
+def toolchain():
+    """O GCC RISC-V do ESP-IDF, no PATH ou em ~/.espressif, como o build_core.py procura."""
+    if shutil.which("riscv32-esp-elf-gcc"):
+        return True
+    return bool(glob.glob(os.path.expanduser("~/.espressif/tools/riscv32-esp-elf/*/*/bin/riscv32-esp-elf-gcc")))
+
+
+def image_limit():
+    """Bytes de imagem que o loader da S31 aceita, pelo firmware escolhido."""
+    from platforms.godot.dynamics.build_native import s31_limits
+    return s31_limits()[0] * 1024
+
+
+def compile_renderer(app, folder, scene=None):
+    """Compila o c3d.bin e confere as entradas e o orçamento do loader. Uma imagem
+    grande demais recompila sem as faixas aparadas e, se ainda não couber, é
+    recusada aqui em vez de falhar na hora de abrir o app na placa."""
+    sdk = sdk_path()
+    if not sdk:
         raise ValueError("Defina CELEROS_ROOT com o caminho do CelerOS.")
-    native = subprocess.check_output(
-        [sys.executable, builder, "--target", "esp32s31", "--io", "--video", "--swap",
-         "--include", folder, "--src", HERE / "core.cpp", "--out", app / "c3d.bin"], text=True)
-    print(native, end="")
-    # O carregador CLRN so conhece indices. Conferir a ordem antes de instalar.
-    entries = re.findall(r"\[\d+\]\s+(core_\w+)", native)
-    if entries != ["core_set", "core_get", "core_frame", "core_slide", "core_sight", "core_step"]:
-        raise ValueError("Entradas CLRN inesperadas. Confira a versao do SDK e a ordem de link.")
-    return sdk
+    command = [sys.executable, sdk / "tools/native/build_core.py", "--target", "esp32s31", "--io", "--video", "--swap",
+               "--include", folder, "--src", HERE / "core.cpp", "--out", app / "c3d.bin"]
+
+    def compile_module():
+        proc = subprocess.run(command, text=True, capture_output=True)
+        if proc.returncode:
+            raise ValueError("compilação do módulo S31 falhou:\n" + proc.stderr[-3000:])
+        print(proc.stdout, end="")
+        # O carregador CLRN so conhece indices. Conferir a ordem antes de instalar.
+        entries = re.findall(r"\[\d+\]\s+(core_\w+)", proc.stdout)
+        if entries != ["core_set", "core_get", "core_frame", "core_slide", "core_sight", "core_step"]:
+            raise ValueError("Entradas CLRN inesperadas. Confira a versao do SDK e a ordem de link.")
+        return proc.stdout
+
+    native = compile_module()
+    image, limit = app / "c3d.bin", image_limit()
+    behaviors = app.parent / "behaviors.inc"
+    if image.stat().st_size > limit and "#define C3D_FAST_PAINT\n" in behaviors.read_text():
+        print(f"C3D: imagem de {image.stat().st_size} B excede os {limit // 1024} KiB do loader. "
+              "Recompilando sem faixas aparadas.")
+        behaviors.write_text(behaviors.read_text().replace("#define C3D_FAST_PAINT\n", ""))
+        if scene is not None:
+            scene["auto"] = [item for item in scene.get("auto", []) if "C3D_FAST_PAINT" not in item]
+        native = compile_module()
+    if image.stat().st_size > limit:
+        raise ValueError(f"c3d.bin tem {image.stat().st_size} B e o loader aceita {limit} B. "
+                         "Reduza os scripts e controles do HUD, ou use um firmware com CLRN de 12 MiB.")
+    return sdk, native
 
 
-def build(scene, desktop, ms=0, port=None, path=None, store=False, check=False):
+def write_report(path, scene, app=None):
+    """Fundir o que o Python sabe no relatório JSON. O addon acrescenta erros e avisos depois."""
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    data.update(auto=scene.get("auto", []), adaptive=scene.get("adaptive_config"), stats=scene.get("stats", {}))
+    if app is not None and (app / "c3d.bin").is_file():
+        data["image_bytes"] = (app / "c3d.bin").stat().st_size
+        data["image_limit_bytes"] = image_limit()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def build(scene, desktop, ms=0, port=None, path=None, store=False, check=False, report=None):
     name = scene["name"]
     if not re.fullmatch("[A-Za-z][A-Za-z0-9]{0,23}", name):
         raise ValueError("Nomeie o no raiz com 1 a 24 letras ASCII ou digitos, iniciando por letra.")
@@ -545,15 +697,31 @@ def build(scene, desktop, ms=0, port=None, path=None, store=False, check=False):
         app = Path(folder) / name
         app.mkdir()
         (app.parent / "behaviors.inc").write_text(package(scene, app))
+        # O que a S31 fara sozinha com esta cena, visivel na saida e no relatorio.
+        for item in scene.get("auto", []):
+            print("C3D AUTO: " + item)
         if check:
             subprocess.run(["c++", "-std=c++17", "-fsyntax-only", "-I", folder, HERE / "preview.cpp"], check=True)
+            # Com o SDK e a toolchain instalados, conferir também o módulo da S31:
+            # entradas CLRN, tamanho da imagem e compilação RISC-V, sem placa.
+            if sdk_path() and toolchain():
+                compile_renderer(app, folder, scene)
+                print(f"C3D: módulo S31 compilado: {(app / 'c3d.bin').stat().st_size} bytes.")
+            else:
+                print("C3D: SDK CelerOS ou toolchain RISC-V ausente. Módulo S31 não compilado.")
+            if report:
+                write_report(report, scene, app)
             print("C3D: conversao e verificacao C++ concluidas.")
             return
         if desktop:
+            if report:
+                write_report(report, scene)
             preview(app, base / (name + ".png"), ms)
             return
-        sdk = compile_renderer(app, folder)
-        subprocess.run(["node", sdk / "tools/app_lint/lint.js", app], check=True)
+        sdk, _ = compile_renderer(app, folder, scene)
+        lint(sdk, app)
+        if report:
+            write_report(report, scene, app)
         if path:
             if path.resolve().is_relative_to((base/name).resolve()):
                 raise ValueError("Grave o ZIP fora da pasta do app")
@@ -590,10 +758,13 @@ if __name__ == "__main__":
     parser.add_argument("--store-zip",action="store_true")
     mode.add_argument("--deploy", metavar="PORTA")
     parser.add_argument("--ms", type=int, default=0)
+    parser.add_argument("--report", type=Path, help="gravar otimizações automáticas e medidas neste JSON")
     args = parser.parse_args()
     try:
         if not 0 <= args.ms <= 60000:
             raise ValueError("Use previa entre 0 e 60000 ms.")
-        build(json.loads(args.scene.read_text()), args.preview, args.ms, args.deploy, args.s31_zip, args.store_zip, args.check)
+        build(json.loads(args.scene.read_text()), args.preview, args.ms, args.deploy, args.s31_zip, args.store_zip, args.check,
+              args.report)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
+        report_failure(str(error))
         sys.exit(f"C3D: {error}")

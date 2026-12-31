@@ -1,8 +1,11 @@
 // Store action indices, never pointers into the script string arena.
 // An input can be pressed and released between two physics ticks. Godot
 // reports both transitions on that next tick and separately in _process.
-#if WITH_ACTION_INPUT || WITH_ACTION_EDGES
+#if WITH_ACTION_INPUT || WITH_ACTION_EDGES || WITH_PAD_EVENTS
 struct ActionState {
+#if WITH_PAD_EVENTS
+    bool padDown;
+#endif
 #if WITH_ACTION_INPUT
     float value;
     bool scriptDown;
@@ -27,6 +30,20 @@ static bool actionPressed(const char *name) {
 #endif
     return strength(name) > 0;
 }
+#if WITH_VIRTUAL_STICK
+static float stickX, stickY;
+static bool stickDown, stickDragged, virtualTap;
+static int stickTrack, stickOriginX, stickOriginY;
+static uint32_t stickDownMs;
+static float virtualStickStrength(const char *name) {
+    if (same(name, STICK_NEG_X)) return stickX < 0 ? -stickX : 0.f;
+    if (same(name, STICK_POS_X)) return stickX > 0 ? stickX : 0.f;
+    if (same(name, STICK_NEG_Y)) return stickY < 0 ? -stickY : 0.f;
+    if (same(name, STICK_POS_Y)) return stickY > 0 ? stickY : 0.f;
+    if (STICK_TAP[0] && same(name, STICK_TAP)) return virtualTap ? 1.f : 0.f;
+    return 0.f;
+}
+#endif
 
 #if WITH_ACTION_EDGES
 static bool inPhysicsStep;
@@ -80,32 +97,63 @@ struct Finger {
     bool down, handled;
 };
 static Finger fingers[5];
+static bool onPad(const Finger &p, const Pad &pad) {
+    return pad.w && p.x >= pad.x - pad.w && p.x < pad.x + pad.w &&
+           p.y >= pad.y - pad.h && p.y < pad.y + pad.h;
+}
+#if WITH_TOUCH_BUTTONS
+static void touchButton(int id, int index, float x, float y, bool down, bool begin);
+#endif
 #endif
 
-#if INPUT_HOOK
+#if INPUT_HOOK || UNHANDLED_HOOK
 static bool inputHandled;
-static void sendScreenEvent(int id, V event) {
+static void sendScreenEvent(int id, V event, int hook) {
     if (!id || !nodes[id].inside || nodes[id].queued) return;
     // Godot propagates _input in reverse depth-first order, even to hidden
     // Controls (a dynamic joystick can show itself on first touch).
     for (int child = nodes[id].last; child && !inputHandled;) {
         int previous = nodes[child].prev;
-        sendScreenEvent(child, event);
+        sendScreenEvent(child, event, hook);
         child = previous;
     }
-    if (!inputHandled && nodes[id].script && !nodes[id].queued)
-        invoke(node(id), INPUT_HOOK, {event});
+    if (inputHandled || nodes[id].queued || !canProcess(id)) return;
+#if WITH_TOUCH_BUTTONS
+    if (hook == INPUT_HOOK && (event.t == SCREEN_TOUCH || event.t == SCREEN_DRAG) &&
+        def(id).kind == K_TouchScreenButton)
+        touchButton(id, event.i >> 1, event.x, event.y, event.i & 1, event.t == SCREEN_TOUCH);
+#endif
+#if WITH_PROCESS_FLAGS
+    if (!(nodes[id].callbacks & (hook == INPUT_HOOK ? 8 : 16))) return;
+#endif
+    if (hook && !inputHandled && nodes[id].script && !nodes[id].queued)
+        invoke(node(id), hook, {event});
 }
-static bool screenContact(int index, float x, float y, bool down, bool drag) {
-    V event = {drag ? SCREEN_DRAG : SCREEN_TOUCH, index * 2 + int(down), x, y};
+static bool dispatchInput(V event, int hook) {
+    // A scene button participates in the same reverse tree walk as _input,
+    // even when the only scripted listener is _unhandled_input.
+    if (!hook && !(WITH_TOUCH_BUTTONS && !INPUT_HOOK && event.t != ACTION_EVENT)) return false;
+    bool previous = inputHandled;
     inputHandled = false;
 #if WITH_COMPOSITION
-    sendScreenEvent(viewportRoot, event);
+    sendScreenEvent(viewportRoot, event, hook);
 #else
-    sendScreenEvent(root, event);
+    sendScreenEvent(root, event, hook);
 #endif
     for (int i = GLOBAL_COUNT - 1; i && !inputHandled; --i)
-        sendScreenEvent(globals[i], event);
-    return inputHandled;
+        sendScreenEvent(globals[i], event, hook);
+    bool handled = inputHandled;
+    inputHandled = previous;
+    return handled;
+}
+static void sendActionEvent(V name, bool down) {
+    if (name.t != STR || !*str(name)) return;
+    // The strength property of a button release remains 1. The query
+    // get_action_strength() returns zero for a released event.
+    V event = {ACTION_EVENT, name.i, float(down), 1.f};
+    // Godot stops propagating the enclosing touch when the nested action
+    // was consumed. Outside a touch dispatch this flag is reset on entry.
+    if (dispatchInput(event, INPUT_HOOK) || dispatchInput(event, UNHANDLED_HOOK))
+        inputHandled = true;
 }
 #endif

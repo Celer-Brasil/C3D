@@ -4,6 +4,7 @@
 #endif
 using namespace app;
 static_assert((WORLD_ONLY || (WITH_TOUCH_BUTTONS && INPUT_HOOK)) && WITH_LABEL3 && WITH_UNIQUE_NAMES && WITH_MOVING_COPIES);
+extern "C" int rasterProbes(bool, uint16_t*);
 extern "C" int rasterCopyPose(int, float *);
 
 static void checkPhysicsSlots() {
@@ -170,7 +171,8 @@ static void comparePoses(int coins) {
         stepHost(0);
         for (int i = 0; i < 2; ++i) {
             float v[12]{};
-            assert(rasterCopyPose(i, v) == 73);
+            constexpr int stageCopies = WITH_BILLBOARDS ? 2 : 0;
+            assert(rasterCopyPose(i+stageCopies, v) == 73+stageCopies);
             // Invert the axis change (-Z, -X, Y) for both basis and origin.
             printf("POSE [%d,%d,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g]\n",
                    sample, i, -v[1], v[2], -v[0], v[7], -v[8], v[6],
@@ -197,6 +199,22 @@ static void checkSpin(int coins) {
         if (!sample) {
             memcpy(before, pixels, sizeof(pixels));
             capture("spin-a.raw");
+#if WITH_BILLBOARDS
+            uint16_t faces[6]{};
+            assert(rasterProbes(false,faces)==7);
+            stepHost(0);
+            int different=0;
+            for (unsigned i=0; i<sizeof(pixels)/sizeof(*pixels); ++i)
+                different += pixels[i]!=before[i];
+            printf("PROBES %d",different);
+            for (auto c : faces) printf(" %04x",c);
+            printf("\n");
+            fflush(stdout);
+            assert(different>0);
+            rasterProbes(true,faces);
+            stepHost(0);
+            assert(!memcmp(before,pixels,sizeof(pixels)));
+#endif
         } else if (sample == 1) {
             int changed = 0;
             for (unsigned i = 0; i < sizeof(pixels)/sizeof(*pixels); ++i)
@@ -339,6 +357,31 @@ int main() {
     assert(player && label && coins && bodyFor[player] > 63);
     comparePoses(coins);
     for (int i = 0; i < 12; ++i) stepHost(65);
+#if WITH_BILLBOARDS
+    static_assert(sizeof(billboards)/sizeof(*billboards) == 1);
+    static_assert(sizeof(billboardTex)/sizeof(*billboardTex) == 1);
+    assert(find(root, "Stage/Reflection7") && find(root, "Stage/Label3D"));
+    int billCount = 0;
+    for (int i=1; i<=high; ++i) {
+        if (!billboardIndex[nodes[i].def]) continue;
+        V pose = transformAt(i,true), center = nodes[nodes[i].parent].v[P_position];
+        assert(__builtin_fabsf(pose.x-center.x) < .001f && __builtin_fabsf(pose.y-center.y-.5f) < .001f);
+        ++billCount;
+    }
+    assert(billCount == 73);
+    assert(labels3[0].overlay.depth && labels3[0].overlay.end == 8.5f);
+    // A real opaque surface must hide a glyph behind it, yet leave the
+    // foreground and the player's no_depth_test counter untouched.
+    float surface = overlaySurface(512,300);
+    assert(surface > .4f && surface < 100);
+    TextPlane plane{};
+    plane.depth = surface + .25f;
+    assert(!plane.visibleAt(512,300));
+    plane.depth = surface - .25f;
+    assert(plane.visibleAt(512,300));
+    plane.depth = 0;
+    assert(plane.visibleAt(512,300));
+#else
     assert(textTop < textBottom);
     WorldText style = labels3[0];
     assert(style.billboard && style.fixed);
@@ -370,6 +413,7 @@ int main() {
     assert(projectText(style, anchor, turned));
     assert(projectText(style, transformAt(label,true), front));
     assert(__builtin_fabsf(front.ax-turned.ax) > 0.001f);
+#endif
     capture("initial.raw");
     // The script is signal-only. The original looping track runs on idle frames.
     int coin = nodes[coins].last, animation = find(coin, "Animation");
@@ -406,18 +450,32 @@ int main() {
         assert(hidden == v[FIELD_coins].num());
         assert(!truth(nodes[find(id, "Circle")].v[P_visible]));
         if (count == 1) {
+#if WITH_BILLBOARDS
+            static uint16_t glowPixels[(1024/BILLBOARD_SCALE)*(600/BILLBOARD_SCALE)];
+            drawBillboards(glowPixels);
+            int lit = 0;
+            for (auto c : glowPixels) lit += c != 0;
+            printf("GLOW %d\n", lit);
+            assert(lit);
+            int glow = find(id, "GlowSprite");
+            float fade = nodes[glow].v[P_transparency].real();
+            assert(fade > 0 && fade < 1 && truth(nodes[glow].v[P_visible]));
+#endif
             capture("first.raw");
             checkBurst(id);
             checkSpin(coins);
         }
     }
     assert(count == 73 && same(str(nodes[label].v[P_text]), "73"));
+#if WITH_BILLBOARDS
+    assert(!truth(nodes[find(nodes[coins].first,"GlowSprite")].v[P_visible]));
+#endif
     capture("last.raw");
 #ifdef C3D_SD_ASSETS
     assert(assetReads == bootReads);
     printf("ASSETS reads=%u during_play=0\n", bootReads);
 #endif
-    for (int i = 0; i < 12; ++i) stepHost(100);
+    for (int i = 0; i < 24; ++i) stepHost(50);
     for (int ch = nodes[coins].first; ch; ch = nodes[ch].next) {
         int emitter = find(ch, "CPUParticles3D");
         assert(seenBurst[emitter] && !truth(nodes[emitter].v[P_emitting]));
@@ -476,7 +534,16 @@ int main() {
     assert(!error && !lists[listRoot.i].marked);
 #if WITH_TOUCH_BUTTONS
     change(sceneId("res://game.tscn"));
-    for (int k=0; k<14; ++k) stepHost(84);
+    // Keep the scripted touch durations identical when the original project
+    // caps physics at eight 120 Hz ticks per frame.
+    auto advanceTouch = [](int ms, int x=-1, int y=-1) {
+        if (ms*TICKS > 1000*MAX_STEPS) {
+            stepHost(ms/2,x,y);
+            ms -= ms/2;
+        }
+        stepHost(ms,x,y);
+    };
+    for (int k=0; k<14; ++k) advanceTouch(84);
     player = find(root,"Player");
     assert(touchCount == 2 && find(root,"TouchScreenUI/Virtual Joystick/Base/Tip"));
     checkFilter(find(root,"TouchScreenUI/Virtual Joystick/Base"));
@@ -485,18 +552,18 @@ int main() {
     auto start = nodes[player].v[P_position];
     stepHost(34,133,414);
     assert(strength("move_forward") > .37f && strength("move_forward") < .38f);
-    for (int k=0; k<5; ++k) stepHost(84,133,333);
+    for (int k=0; k<5; ++k) advanceTouch(84,133,333);
     assert(strength("move_forward") > .99f && nodes[player].v[P_position].x > start.x + .5f);
     capture("walk.raw");
     stepHost(0);
-    stepHost(84,850,285);
+    advanceTouch(84,850,285);
     assert(strength("jump") && !strength("move_forward") && nodes[player].v[P_position].y > start.y);
     capture("leap.raw");
     stepHost(34);
     for (int k=0; k<4; ++k) {
-        stepHost(84,965,285);
+        advanceTouch(84,965,285);
         assert(strength("shoot"));
-        stepHost(84);
+        advanceTouch(84);
     }
     assert(high > 540 && !error);
     capture("fire.raw");
@@ -507,7 +574,7 @@ int main() {
     // allowing for the single gravity step after the script teleports it.
     auto spawn = nodes[player].v[FIELD_initial_position];
     assert(__builtin_fabsf(nodes[player].v[P_position].x - spawn.x) > .5f);
-    stepHost(84,960,64);
+    advanceTouch(84,960,64);
     auto back = nodes[player].v[P_position];
     assert(strength("reset_position") && !strength("shoot"));
     assert(__builtin_fabsf(back.x - spawn.x) < .001f && __builtin_fabsf(back.z - spawn.z) < .001f);

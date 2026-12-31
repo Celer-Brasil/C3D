@@ -1,4 +1,4 @@
-"""GDScript restrito -> C++ para CLRN. Somente simbolos gerados e literais validados."""
+"""GDScript restrito -> C++ para CLRN. Simbolos gerados, literais e constantes do Godot validados."""
 import ast
 from dataclasses import dataclass, field
 from graphlib import TopologicalSorter, CycleError
@@ -20,6 +20,129 @@ AXES = {("left", "right"): "axisX", ("up", "down"): "axisZ"}
 DIRECTIONS_INPUT = {"left": "-axisX", "right": "axisX", "up": "-axisZ", "down": "axisZ"}
 POSITION = {"x": ("y", "-", 0), "y": ("z", "", 1), "z": ("x", "-", 2)}
 CALLBACKS = ("_ready", "_physics_process", "_process")
+
+
+def sequence(prefix, start, names):
+    """PREFIXO_A = inicio, PREFIXO_B = inicio + 1..., na ordem do enum do Godot."""
+    return {prefix + name: start + i for i, name in enumerate(names.split())}
+
+
+# Constantes inteiras do Godot 4.8 (@GlobalScope e Classe.MEMBRO). Os valores sao conferidos
+# com o proprio engine em tests/godot_gdscript_parity.py; KEY_A..Z e KEY_0..9 seguem a ASCII.
+GLOBAL_CONSTANTS = {
+    "OK": 0, "FAILED": 1, "CLOCKWISE": 0, "COUNTERCLOCKWISE": 1,
+    "KEY_NONE": 0, "KEY_PLUS": 43, "KEY_MINUS": 45, "KEY_EQUAL": 61,
+    **sequence("KEY_", 4194304, "SPECIAL ESCAPE TAB BACKTAB BACKSPACE ENTER KP_ENTER INSERT DELETE PAUSE PRINT SYSREQ "
+               "CLEAR HOME END LEFT UP RIGHT DOWN PAGEUP PAGEDOWN SHIFT CTRL META ALT CAPSLOCK NUMLOCK SCROLLLOCK"),
+    **sequence("KEY_", 4194370, "MENU HYPER"), "KEY_HELP": 4194373,
+    **sequence("KEY_", 4194376, "BACK FORWARD STOP REFRESH"),
+    **sequence("KEY_LAUNCH", 4194400, "0 1 2 3 4 5 6 7 8 9 A B C D E F"),
+    **sequence("KEY_", 4194416, "GLOBE KEYBOARD"),
+    **sequence("KEY_KP_", 4194433, "MULTIPLY DIVIDE SUBTRACT PERIOD ADD 0 1 2 3 4 5 6 7 8 9"),
+    **{"KEY_" + c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"},
+    **{"KEY_F" + str(i): 4194331 + i for i in range(1, 36)},
+    **{"KEY_MASK_" + k: 1 << b for k, b in (("CMD_OR_CTRL", 24), ("SHIFT", 25), ("ALT", 26), ("META", 27),
+                                            ("CTRL", 28), ("KPAD", 29))},
+    **sequence("KEY_LOCATION_", 0, "UNSPECIFIED LEFT RIGHT"),
+    **sequence("MOUSE_BUTTON_", 0, "NONE LEFT RIGHT MIDDLE WHEEL_UP WHEEL_DOWN WHEEL_LEFT WHEEL_RIGHT "
+               "XBUTTON1 XBUTTON2"),
+    "MOUSE_BUTTON_MASK_LEFT": 1, "MOUSE_BUTTON_MASK_RIGHT": 2, "MOUSE_BUTTON_MASK_MIDDLE": 4,
+    **sequence("JOY_BUTTON_", 0, "A B X Y BACK GUIDE START LEFT_STICK RIGHT_STICK LEFT_SHOULDER RIGHT_SHOULDER "
+               "DPAD_UP DPAD_DOWN DPAD_LEFT DPAD_RIGHT MISC1 PADDLE1 PADDLE2 PADDLE3 PADDLE4 TOUCHPAD "
+               "MISC2 MISC3 MISC4 MISC5 MISC6"),
+    "JOY_AXIS_INVALID": -1, **sequence("JOY_AXIS_", 0, "LEFT_X LEFT_Y RIGHT_X RIGHT_Y TRIGGER_LEFT TRIGGER_RIGHT"),
+    **sequence("TYPE_", 0, "NIL BOOL INT FLOAT STRING VECTOR2 VECTOR2I RECT2 RECT2I VECTOR3 VECTOR3I TRANSFORM2D "
+               "VECTOR4 VECTOR4I PLANE QUATERNION AABB BASIS TRANSFORM3D PROJECTION COLOR STRING_NAME NODE_PATH RID "
+               "OBJECT CALLABLE SIGNAL DICTIONARY ARRAY PACKED_BYTE_ARRAY PACKED_INT32_ARRAY PACKED_INT64_ARRAY "
+               "PACKED_FLOAT32_ARRAY PACKED_FLOAT64_ARRAY PACKED_STRING_ARRAY PACKED_VECTOR2_ARRAY "
+               "PACKED_VECTOR3_ARRAY PACKED_COLOR_ARRAY PACKED_VECTOR4_ARRAY"),
+    **sequence("ERR_", 2, "UNAVAILABLE UNCONFIGURED UNAUTHORIZED"), "ERR_OUT_OF_MEMORY": 6,
+    **sequence("ERR_", 7, "FILE_NOT_FOUND FILE_BAD_DRIVE FILE_BAD_PATH FILE_NO_PERMISSION FILE_ALREADY_IN_USE "
+               "FILE_CANT_OPEN FILE_CANT_WRITE FILE_CANT_READ FILE_UNRECOGNIZED FILE_CORRUPT "
+               "FILE_MISSING_DEPENDENCIES FILE_EOF CANT_OPEN CANT_CREATE QUERY_FAILED ALREADY_IN_USE LOCKED "
+               "TIMEOUT CANT_CONNECT CANT_RESOLVE CONNECTION_ERROR CANT_ACQUIRE_RESOURCE CANT_FORK INVALID_DATA "
+               "INVALID_PARAMETER ALREADY_EXISTS DOES_NOT_EXIST DATABASE_CANT_READ DATABASE_CANT_WRITE "
+               "COMPILATION_FAILED METHOD_NOT_FOUND LINK_FAILED SCRIPT_FAILED CYCLIC_LINK INVALID_DECLARATION "
+               "DUPLICATE_SYMBOL PARSE_ERROR BUSY SKIP HELP BUG PRINTER_ON_FIRE"),
+    **sequence("SIDE_", 0, "LEFT TOP RIGHT BOTTOM"),
+    **sequence("CORNER_", 0, "TOP_LEFT TOP_RIGHT BOTTOM_RIGHT BOTTOM_LEFT"),
+    **sequence("HORIZONTAL_ALIGNMENT_", 0, "LEFT CENTER RIGHT FILL"),
+    **sequence("VERTICAL_ALIGNMENT_", 0, "TOP CENTER BOTTOM FILL"),
+    **sequence("EULER_ORDER_", 0, "XYZ XZY YXZ YZX ZXY ZYX"),
+}
+# Membros de enums de classes 3D usuais, acessados como Classe.MEMBRO.
+CLASS_ENUMS = {
+    "Vector3": {"AXIS_X": 0, "AXIS_Y": 1, "AXIS_Z": 2}, "Vector3i": {"AXIS_X": 0, "AXIS_Y": 1, "AXIS_Z": 2},
+    "Vector2": {"AXIS_X": 0, "AXIS_Y": 1}, "Vector2i": {"AXIS_X": 0, "AXIS_Y": 1},
+    "Object": {"CONNECT_" + k: 1 << b for k, b in (("DEFERRED", 0), ("PERSIST", 1), ("ONE_SHOT", 2),
+                                                   ("REFERENCE_COUNTED", 3), ("APPEND_SOURCE_OBJECT", 4))},
+    "Node": {**sequence("PROCESS_MODE_", 0, "INHERIT PAUSABLE WHEN_PAUSED ALWAYS DISABLED"),
+             **sequence("INTERNAL_MODE_", 0, "DISABLED FRONT BACK"),
+             "DUPLICATE_SIGNALS": 1, "DUPLICATE_GROUPS": 2, "DUPLICATE_SCRIPTS": 4, "DUPLICATE_USE_INSTANTIATION": 8,
+             "DUPLICATE_DEFAULT": 15, "DUPLICATE_INTERNAL_STATE": 16},
+    "Node3D": sequence("ROTATION_EDIT_MODE_", 0, "EULER QUATERNION BASIS"),
+    "Timer": sequence("TIMER_PROCESS_", 0, "PHYSICS IDLE"),
+    "Area3D": sequence("SPACE_OVERRIDE_", 0, "DISABLED COMBINE COMBINE_REPLACE REPLACE REPLACE_COMBINE"),
+    "CollisionObject3D": sequence("DISABLE_MODE_", 0, "REMOVE MAKE_STATIC KEEP_ACTIVE"),
+    "CharacterBody3D": {**sequence("MOTION_MODE_", 0, "GROUNDED FLOATING"),
+                        **sequence("PLATFORM_ON_LEAVE_", 0, "ADD_VELOCITY ADD_UPWARD_VELOCITY DO_NOTHING")},
+    "RigidBody3D": {**sequence("CENTER_OF_MASS_MODE_", 0, "AUTO CUSTOM"),
+                    **sequence("DAMP_MODE_", 0, "COMBINE REPLACE"), **sequence("FREEZE_MODE_", 0, "STATIC KINEMATIC")},
+    "GeometryInstance3D": {**sequence("SHADOW_CASTING_SETTING_", 0, "OFF ON DOUBLE_SIDED SHADOWS_ONLY"),
+                           **sequence("GI_MODE_", 0, "DISABLED STATIC DYNAMIC"),
+                           **sequence("VISIBILITY_RANGE_FADE_", 0, "DISABLED SELF DEPENDENCIES")},
+    "Light3D": sequence("PARAM_", 0, "ENERGY INDIRECT_ENERGY VOLUMETRIC_FOG_ENERGY SPECULAR RANGE SIZE ATTENUATION "
+                       "SPOT_ANGLE SPOT_ATTENUATION SHADOW_MAX_DISTANCE SHADOW_SPLIT_1_OFFSET SHADOW_SPLIT_2_OFFSET "
+                       "SHADOW_SPLIT_3_OFFSET SHADOW_FADE_START SHADOW_NORMAL_BIAS SHADOW_BIAS SHADOW_PANCAKE_SIZE "
+                       "SHADOW_OPACITY SHADOW_BLUR TRANSMITTANCE_BIAS INTENSITY CONTACT_SHADOW_BLUR MAX"),
+    "DirectionalLight3D": {**sequence("SHADOW_", 0, "ORTHOGONAL PARALLEL_2_SPLITS PARALLEL_4_SPLITS"),
+                           **sequence("SKY_MODE_", 0, "LIGHT_AND_SKY LIGHT_ONLY SKY_ONLY")},
+    "Camera3D": {**sequence("PROJECTION_", 0, "PERSPECTIVE ORTHOGONAL FRUSTUM"),
+                 **sequence("KEEP_", 0, "WIDTH HEIGHT")},
+    "Input": sequence("MOUSE_MODE_", 0, "VISIBLE HIDDEN CAPTURED CONFINED CONFINED_HIDDEN MAX"),
+    "Tween": {**sequence("TRANS_", 0, "LINEAR SINE QUINT QUART QUAD EXPO ELASTIC CUBIC CIRC BOUNCE BACK SPRING"),
+              **sequence("EASE_", 0, "IN OUT IN_OUT OUT_IN"), **sequence("TWEEN_PROCESS_", 0, "PHYSICS IDLE"),
+              **sequence("TWEEN_PAUSE_", 0, "BOUND STOP PROCESS")},
+    "BaseButton": sequence("ACTION_MODE_", 0, "BUTTON_PRESS BUTTON_RELEASE"),
+    "PathFollow3D": sequence("ROTATION_", 0, "NONE Y XY XYZ ORIENTED"),
+    "AudioStreamPlayer": sequence("MIX_TARGET_", 0, "STEREO SURROUND CENTER"),
+    "AudioStreamPlayer3D": {**sequence("ATTENUATION_", 0, "INVERSE_DISTANCE INVERSE_SQUARE_DISTANCE LOGARITHMIC "
+                                        "DISABLED"),
+                            **sequence("DOPPLER_TRACKING_", 0, "DISABLED IDLE_STEP PHYSICS_STEP")},
+    "Label3D": {**sequence("ALPHA_CUT_", 0, "DISABLED DISCARD OPAQUE_PREPASS HASH"), "FLAG_SHADED": 0,
+                "FLAG_DOUBLE_SIDED": 1, "FLAG_DISABLE_DEPTH_TEST": 2, "FLAG_FIXED_SIZE": 3, "FLAG_MAX": 4},
+    "SpriteBase3D": {**sequence("ALPHA_CUT_", 0, "DISABLED DISCARD OPAQUE_PREPASS HASH"), "FLAG_TRANSPARENT": 0,
+                     "FLAG_SHADED": 1, "FLAG_DOUBLE_SIDED": 2, "FLAG_DISABLE_DEPTH_TEST": 3, "FLAG_FIXED_SIZE": 4,
+                     "FLAG_MAX": 5},
+    "Decal": sequence("TEXTURE_", 0, "ALBEDO NORMAL ORM EMISSION MAX"),
+    "ReflectionProbe": {**sequence("AMBIENT_", 0, "DISABLED ENVIRONMENT COLOR"),
+                        **sequence("UPDATE_", 0, "ONCE ALWAYS")},
+    "SceneTree": {"GROUP_CALL_DEFAULT": 0, "GROUP_CALL_REVERSE": 1, "GROUP_CALL_DEFERRED": 2, "GROUP_CALL_UNIQUE": 4},
+}
+# Funcoes globais numericas: molde C++ com {n} por argumento, tipos e resultado. Um molde que
+# repete {0} exige um argumento sem chamadas, para nao avaliar a expressao duas vezes.
+FUNCTIONS = {
+    "absi": ("(({0}) < 0 ? int64_t(uint64_t(0) - uint64_t({0})) : ({0}))", ["int"], "int"),
+    "sqrt": ("root({0})", ["float"], "float"),
+    "floor": ("float(floorInt({0}))", ["float"], "float"),
+    "ceil": ("float(ceilInt({0}))", ["float"], "float"),
+    "round": ("(({0}) >= 0.0f ? float(floorInt(({0}) + 0.5f)) : -float(floorInt(-({0}) + 0.5f)))", ["float"], "float"),
+    "floori": ("int64_t(floorInt({0}))", ["float"], "int"),
+    "ceili": ("int64_t(ceilInt({0}))", ["float"], "int"),
+    "roundi": ("int64_t(({0}) >= 0.0f ? floorInt(({0}) + 0.5f) : -floorInt(-({0}) + 0.5f))", ["float"], "int"),
+    "signf": ("(({0}) > 0.0f ? 1.0f : ({0}) < 0.0f ? -1.0f : 0.0f)", ["float"], "float"),
+    "signi": ("(({0}) > 0 ? int64_t(1) : ({0}) < 0 ? int64_t(-1) : int64_t(0))", ["int"], "int"),
+    "deg_to_rad": ("(({0}) * 0.017453292f)", ["float"], "float"),
+    "rad_to_deg": ("(({0}) * 57.295776f)", ["float"], "float"),
+    "is_zero_approx": ("(size({0}) < 1e-5f)", ["float"], "bool"),
+    "is_equal_approx": ("(({0}) == ({1}) || size(({0}) - ({1})) < max(1e-5f, 1e-5f * size({0})))", ["float", "float"],
+                        "bool"),
+}
+# abs, sign, clamp, min e max escolhem a versao int ou float pelo primeiro argumento; lerp
+# tambem aceita vetores. O metodo do script com o mesmo nome tem prioridade, como no Godot.
+GENERIC = {"abs": ("absi", "absf"), "sign": ("signi", "signf"), "clamp": ("clampi", "clampf"),
+           "min": ("mini", "minf"), "max": ("maxi", "maxf"), "lerp": ("lerpf", "lerpf")}
+MATCH, ENUM = "__c3d_match_", "c3d_enum"
 
 
 @dataclass(frozen=True)
@@ -57,11 +180,13 @@ def vector(kind, components):
     return Value("GDVector{" + ", ".join(components + ["0.0f"] * (3 - len(components))) + "}", kind)
 
 
-def annotation(node, default):
+def annotation(node, default, enums=()):
     if node is None:
         return default
     if isinstance(node, ast.Name) and node.id in ("float", "int", "bool", *VECTORS, "PackedVector3Array", default):
         return node.id
+    if isinstance(node, ast.Name) and node.id in enums:
+        return "int"
     raise ValueError("use float, int, bool, Vector2 ou Vector3")
 
 
@@ -82,12 +207,103 @@ def arithmetic(left, op, right):
     return Value(f"({left.code} {MATH[type(op)]} {right.code})", "float")
 
 
+def comment_free(raw):
+    """Corta o comentario, preservando o # dentro de strings."""
+    quote, i = "", 0
+    while i < len(raw):
+        char = raw[i]
+        if quote:
+            if char == "\\":
+                i += 1
+            elif char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return raw[:i].rstrip()
+        i += 1
+    return raw.rstrip()
+
+
+def without_self(tree):
+    """self.campo equivale a campo em GDScript."""
+
+    class This(ast.NodeTransformer):
+        def visit_Attribute(self, node):
+            self.generic_visit(node)
+            if isinstance(node.value, ast.Name) and node.value.id == "self":
+                return ast.copy_location(ast.Name(id=node.attr, ctx=node.ctx), node)
+            return node
+
+    return This().visit(tree)
+
+
+def branch(state, i, raw, indent, text):
+    """Um cabecalho de ramo de match vira if, elif ou else do Python."""
+    key = f"{MATCH}{state[0]}"
+    head = text[:-1].strip()
+    if not text.endswith(":") or head.startswith(("[", "{")) or re.search(r"\bvar\b", head):
+        raise SyntaxError("match suporta literais, constantes e expressoes simples", ("", i, 1, raw))
+    parts, depth, start = [], 0, 0
+    for k, char in enumerate(head):
+        depth += (char in "([{") - (char in ")]}")
+        if char == "," and not depth:
+            parts.append(head[start:k])
+            start = k + 1
+    patterns = [p.strip() for p in parts + [head[start:]]]
+    if "_" in patterns:
+        if patterns != ["_"] or not state[3]:
+            raise SyntaxError("use _ sozinho como ultimo ramo do match", ("", i, 1, raw))
+        return indent + "else:"
+    # O sujeito e avaliado uma vez, no primeiro ramo, como no Godot.
+    subject = f"{key}(({state[4]}))" if not state[3] else key
+    state[3] += 1
+    terms = [f"{subject} == ({patterns[0]})"] + [f"{key} == ({p})" for p in patterns[1:]]
+    return f"{indent}{'if' if state[3] == 1 else 'elif'} {' or '.join(terms)}:"
+
+
 def parse(source):
     # A AST preserva linhas e blocos. Cada no e validado antes de emitir codigo.
-    lines, declarations = [], {}
+    if "__c3d_" in source:
+        raise ValueError("o prefixo __c3d_ e reservado")
+    lines, declarations, closes, matchers, open_enum = [], {}, "", [], None
     for i, raw in enumerate(source.splitlines(), 1):
-        line = raw.partition("#")[0].rstrip()
-        line = re.sub(r"^@export_range\([^)]*\)\s+var ", "@export var ", line)
+        if open_enum:
+            # O corpo de um enum com varias linhas volta para a linha da declaracao.
+            body = comment_free(raw)
+            lines.append("")
+            if "}" in body:
+                declarations[open_enum[0]] = "enum"
+                text = (open_enum[2] + " " + body.partition("}")[0]).strip()
+                lines[open_enum[0] - 1] = f"{open_enum[1]}: {ENUM} = {text!r}"
+                open_enum = None
+            else:
+                open_enum[2] += " " + body.strip()
+            continue
+        if closes:
+            # As linhas de uma string com varias linhas (docstring) passam intactas.
+            lines.append(raw)
+            if closes in raw:
+                closes = ""
+            continue
+        line = comment_free(raw)
+        indent = line[:len(line) - len(line.lstrip())]
+        text = line.strip()
+        quoted = next((q for q in ('"""', "'''") if text.startswith(q) and text.count(q) == 1), "")
+        if quoted:
+            closes = quoted
+            lines.append(raw)
+            continue
+        while matchers and text and len(indent) <= matchers[-1][1]:
+            matchers.pop()
+        if matchers and text:
+            state = matchers[-1]
+            if state[2] is None:
+                state[2] = indent
+            if indent == state[2]:
+                lines.append(branch(state, i, raw, indent, text))
+                continue
+        line = re.sub(r"^@export_(?:range|enum)\([^)]*\)\s+var ", "@export var ", line)
         signal = re.fullmatch(r"signal\s+(\w+)\s*(\(.*\))?", line)
         if signal:
             declarations[i] = "signal"
@@ -97,9 +313,9 @@ def parse(source):
         empty = re.fullmatch(r"(\s*(?:@export )?var\s+\w+\s*:\s*)(bool|int|float|Vector2|Vector3)", line)
         if empty:
             line += " = " + {"bool": "false", "int": "0", "float": "0.0", "Vector2": "Vector2.ZERO", "Vector3": "Vector3.ZERO"}[empty[2]]
-        match = re.fullmatch(r'(\s*)(@export var|@onready var|var|const)\s+(\w+)\s*(?::\s*(\w*)\s*)?=\s*(.+)', line)
-        if match:
-            indent, kind, name, hint, value = match.groups()
+        found = re.fullmatch(r'(\s*)(@export var|@onready var|var|const)\s+(\w+)\s*(?::\s*(\w*)\s*)?=\s*(.+)', line)
+        if found:
+            indent, kind, name, hint, value = found.groups()
             declarations[i] = kind
             if kind == "@onready var":
                 path = re.fullmatch(r'\$(?:"([^"]+)"|([\w/]+))|get_node\("([^"]+)"\)', value)
@@ -111,8 +327,25 @@ def parse(source):
             line = "def " + line[5:]
         elif line.startswith("extends "):
             line = "extends_" + line[8:]
+        elif re.fullmatch(r"class_name \w+|@tool|@icon\(.*\)|@export_(?:group|subgroup|category)\b.*", line):
+            line = ""
+        found = re.fullmatch(r"\s*enum\s*(\w+)?\s*\{(.*)", line)
+        if found:
+            name = found[1] or f"__c3d_enum_{i}"
+            if found[2].rstrip().endswith("}"):
+                declarations[i] = "enum"
+                line = f"{name}: {ENUM} = {found[2].rstrip()[:-1].strip()!r}"
+            else:
+                open_enum, line = [i, name, ""], ""
+        found = re.fullmatch(r"(\s*)match (.+):", line)
+        if found:
+            declarations[i] = "match"
+            matchers.append([i, len(found[1]), None, 0, found[2]])
+            line = found[1] + "if True:"
         lines.append(line)
-    return ast.parse("\n".join(lines)).body, declarations
+    if open_enum or closes:
+        raise SyntaxError("enum ou string sem fechamento", ("", len(lines), 1, raw))
+    return without_self(ast.parse("\n".join(lines))).body, declarations
 
 
 def referenced_nodes(objects):
@@ -144,6 +377,7 @@ class Script:
         self.constants = {"PI": literal(math.pi), "TAU": literal(math.tau),
                           "true": literal(True), "false": literal(False)}
         self.fields, self.refs, self.methods = {}, {}, {}
+        self.enums, self.int_values, self.pending = {}, {}, []
         self.singleton = obj.get("singleton")
         self.definitions = []
         self.events = events
@@ -161,14 +395,28 @@ class Script:
             items, self.declarations = parse(script["source"])
             self.names = self.constants
             self.method = None
+            declarations, seen = [], set()
+            # Os enums entram primeiro para servir de tipo em qualquer ordem do script.
+            for item in items:
+                if (isinstance(item, ast.AnnAssign) and self.declarations.get(item.lineno) == "enum"
+                        and not item.target.id.startswith("__c3d_enum_")):
+                    self.line = item.lineno
+                    name = item.target.id
+                    if name in self.enums or name in self.constants or self.reserved(name):
+                        raise ValueError("nome repetido: " + name)
+                    self.enums[name] = {}
+                    seen.add(name)
             for item in items:
                 self.line = item.lineno
-                if isinstance(item, ast.Expr) and isinstance(item.value, ast.Name) and item.value.id in (
-                        "extends_" + base, "extends_Node3D"):
+                if isinstance(item, ast.Expr) and (isinstance(item.value, ast.Constant)
+                                                  or isinstance(item.value, ast.Name)
+                                                  and item.value.id in ("extends_" + base, "extends_Node3D")):
                     continue
+                if isinstance(item, ast.If) and self.declarations.get(item.lineno) == "match":
+                    raise ValueError("use match dentro de funcoes")
                 if isinstance(item, ast.FunctionDef):
                     if self.declarations.get(item.lineno) == "signal":
-                        params = [annotation(a.annotation, "float") for a in item.args.args]
+                        params = [annotation(a.annotation, "float", self.enums) for a in item.args.args]
                         if item.args.defaults or item.args.vararg or item.args.kwarg or item.args.kwonlyargs:
                             raise ValueError("use parametros simples no sinal")
                         events.signals[self.path, item.name] = Signal(params)
@@ -177,66 +425,15 @@ class Script:
                     continue
                 if not isinstance(item, ast.AnnAssign) or item.lineno not in self.declarations:
                     raise ValueError("esperado extends, var, const ou func")
-                name, kind = item.target.id, self.declarations[item.lineno]
-                if name in self.fields or name in self.constants or self.reserved(name):
+                name = item.target.id
+                if (self.declarations[item.lineno] != "enum" and name in seen
+                        or name in self.constants or self.reserved(name)):
                     raise ValueError("nome repetido: " + name)
-                if (kind != "@onready var" and isinstance(item.annotation, ast.Name)
-                        and item.annotation.id in ("PackedScene", "MeshInstance3D")):
-                    if self.controller:
-                        raise ValueError("instancias requerem um controlador com malha")
-                    if not isinstance(item.value, ast.Constant) or item.value.value is not None:
-                        raise ValueError("declare a instancia sem valor inicial")
-                    if item.annotation.id == "PackedScene" and kind == "@export var" and name in script.get("templates", {}):
-                        self.templates[name] = script["templates"][name]
-                    elif item.annotation.id == "MeshInstance3D" and kind == "var":
-                        self.instances[name] = (f"child{slot}v{len(self.instances)}", None)
-                    else:
-                        raise ValueError("use @export var com PackedScene e var com MeshInstance3D")
-                    continue
-                if kind == "@onready var":
-                    rel = item.value.value
-                    path = posixpath.normpath(posixpath.join(self.path, rel))
-                    if rel.startswith("/"):
-                        raise ValueError("use caminho relativo")
-                    if self.actor and rel == obj.get("visual"):
-                        self.visuals.add(name)
-                        continue
-                    if path not in paths and posixpath.dirname(path) in paths:
-                        parent = paths[posixpath.dirname(path)]
-                        body = objects[parent]
-                        if body.get("buoyancy") and body.get("visual") == posixpath.basename(path):
-                            self.hulls[name] = parent
-                            continue
-                    if path in events.audio:
-                        self.acoustics[name] = events.audio[path]
-                        continue
-                    if path in events.hud:
-                        self.controls[name] = events.hud[path]
-                        continue
-                    if path in events.timer_names:
-                        self.timers[name] = events.timer_names[path]
-                        continue
-                    if rel.startswith("/") or path not in paths:
-                        raise ValueError("no ausente da cena exportada: " + rel)
-                    self.refs[name] = paths[path]
-                    continue
-                init = self.expr(item.value)
-                hint = annotation(item.annotation, "auto")
-                typ = init.kind if hint == "auto" else hint
-                code = init.as_type(typ)
-                if kind == "const":
-                    key = f"n{slot}c{len(self.definitions)}"
-                    self.definitions.append(f"[[maybe_unused]] const {TYPES[typ]} {key} = {code};")
-                    self.constants[name] = Value(key, typ)
-                else:
-                    if kind == "@export var":
-                        if name not in script["params"]:
-                            raise ValueError("parametro ausente no Inspector: " + name)
-                        value = script["params"][name]
-                        if typ == "int" and type(value) is float and value.is_integer():
-                            value = int(value)
-                        code = literal(value).as_type(typ)
-                    self.fields[name] = (f"n{slot}v{len(self.fields)}", typ, code)
+                seen.add(name)
+                declarations.append(item)
+            for item in self.ordered(declarations):
+                self.line = item.lineno
+                self.declare(item, paths, events)
             if self.singleton is not None:
                 if self.refs or any(k in CALLBACKS for k in self.methods):
                     raise ValueError("use Autoload de dados com metodos comuns, sem callbacks")
@@ -245,14 +442,169 @@ class Script:
         except (SyntaxError, ValueError) as exc:
             raise ValueError(f"{self.file}:{getattr(exc, 'lineno', self.line)}: {exc}") from exc
 
+    def ordered(self, declarations):
+        """Consts e enums primeiro, na ordem das dependencias; os campos seguem o fonte."""
+        kinds = self.declarations
+        pending = [d for d in declarations if kinds[d.lineno] in ("const", "enum")]
+        ready = []
+        while pending:
+            names = {d.target.id for d in pending if not d.target.id.startswith("__c3d_enum_")} | {
+                m for d in pending if d.target.id.startswith("__c3d_enum_") for m in self.members(d.value.value)}
+            progress = [d for d in pending if not self.dependencies(d) & names]
+            if not progress:
+                self.line = pending[0].lineno
+                raise ValueError("referencia circular entre constantes: " + pending[0].target.id)
+            ready += progress
+            pending = [d for d in pending if d not in progress]
+        return ready + [d for d in declarations if kinds[d.lineno] not in ("const", "enum")]
+
+    def dependencies(self, item):
+        nodes = [item.value] if self.declarations[item.lineno] == "const" else [
+            ast.parse(e.partition("=")[2].strip(), mode="eval").body
+            for e in item.value.value.split(",") if "=" in e]
+        found = set()
+        for node in nodes:
+            for part in ast.walk(node):
+                if isinstance(part, ast.Name):
+                    found.add(part.id)
+                elif isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name):
+                    found.add(part.value.id)
+        return found
+
+    @staticmethod
+    def members(text):
+        return [m.partition("=")[0].strip() for m in text.split(",") if m.strip()]
+
+    def declare(self, item, paths, events):
+        slot, script, obj = self.slot, self.obj["script"], self.obj
+        name, kind = item.target.id, self.declarations[item.lineno]
+        if kind == "enum":
+            self.declare_enum(None if name.startswith("__c3d_enum_") else name, item.value.value)
+            return
+        if name in self.fields or name in self.constants or name in self.enums or self.reserved(name):
+            raise ValueError("nome repetido: " + name)
+        if (kind != "@onready var" and isinstance(item.annotation, ast.Name)
+                and item.annotation.id in ("PackedScene", "MeshInstance3D")):
+            if self.controller:
+                raise ValueError("instancias requerem um controlador com malha")
+            if not isinstance(item.value, ast.Constant) or item.value.value is not None:
+                raise ValueError("declare a instancia sem valor inicial")
+            if item.annotation.id == "PackedScene" and kind == "@export var" and name in script.get("templates", {}):
+                self.templates[name] = script["templates"][name]
+            elif item.annotation.id == "MeshInstance3D" and kind == "var":
+                self.instances[name] = (f"child{slot}v{len(self.instances)}", None)
+            else:
+                raise ValueError("use @export var com PackedScene e var com MeshInstance3D")
+            return
+        if kind == "@onready var":
+            rel = item.value.value
+            path = posixpath.normpath(posixpath.join(self.path, rel))
+            if rel.startswith("/"):
+                raise ValueError("use caminho relativo")
+            if self.actor and rel == obj.get("visual"):
+                self.visuals.add(name)
+                return
+            if path not in paths and posixpath.dirname(path) in paths:
+                parent = paths[posixpath.dirname(path)]
+                body = self.objects[parent]
+                if body.get("buoyancy") and body.get("visual") == posixpath.basename(path):
+                    self.hulls[name] = parent
+                    return
+            if path in events.audio:
+                self.acoustics[name] = events.audio[path]
+                return
+            if path in events.hud:
+                self.controls[name] = events.hud[path]
+                return
+            if path in events.timer_names:
+                self.timers[name] = events.timer_names[path]
+                return
+            if rel.startswith("/") or path not in paths:
+                raise ValueError("no ausente da cena exportada: " + rel)
+            self.refs[name] = paths[path]
+            return
+        init = self.expr(item.value)
+        hint = annotation(item.annotation, "auto", self.enums)
+        typ = init.kind if hint == "auto" else hint
+        code = init.as_type(typ)
+        if kind == "const":
+            key = f"n{slot}c{len(self.definitions)}"
+            self.definitions.append(f"[[maybe_unused]] const {TYPES[typ]} {key} = {code};")
+            self.constants[name] = Value(key, typ)
+            value = self.int_value(item.value)
+            if typ == "int" and value is not None:
+                self.int_values[name] = value
+        else:
+            if kind == "@export var":
+                if name not in script["params"]:
+                    raise ValueError("parametro ausente no Inspector: " + name)
+                value = script["params"][name]
+                if typ == "int" and type(value) is float and value.is_integer():
+                    value = int(value)
+                code = literal(value).as_type(typ)
+            self.fields[name] = (f"n{slot}v{len(self.fields)}", typ, code)
+
+    def declare_enum(self, name, text):
+        """Membros de um enum nomeado ficam em Nome.MEMBRO; os de um enum anonimo viram constantes."""
+        scope, values, value = {}, {}, -1
+        for entry in text.split(","):
+            member, sep, expression = entry.strip().partition("=")
+            member = member.strip()
+            if not member:
+                continue
+            if not re.fullmatch(r"\w+", member) or member in values:
+                raise ValueError("membro de enum invalido: " + member)
+            if sep:
+                value = self.int_value(ast.parse(expression.strip(), mode="eval").body, scope)
+                if value is None:
+                    raise ValueError("use inteiros constantes no enum: " + member)
+            else:
+                value += 1
+            values[member] = scope[member] = value
+        if name is not None:
+            if name in self.constants or name in self.fields or self.reserved(name):
+                raise ValueError("nome repetido: " + name)
+            self.enums.setdefault(name, {})
+        for member, number in values.items():
+            if name is None and (member in self.constants or member in self.fields or self.reserved(member)):
+                raise ValueError("nome repetido: " + member)
+            key = f"n{self.slot}c{len(self.definitions)}"
+            self.definitions.append(f"[[maybe_unused]] const int64_t {key} = int64_t({number});")
+            self.int_values[f"{name}.{member}" if name else member] = number
+            (self.enums[name] if name else self.constants)[member] = Value(key, "int")
+
+    def int_value(self, node, scope=None):
+        """Valor inteiro constante de uma expressao simples, ou None."""
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value
+        if isinstance(node, ast.Name):
+            for table in (scope, self.int_values):
+                if table and node.id in table:
+                    return table[node.id]
+            if node.id not in self.names and node.id not in self.fields:
+                return GLOBAL_CONSTANTS.get(node.id)
+            return None
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in self.enums:
+                return self.int_values.get(f"{node.value.id}.{node.attr}")
+            return CLASS_ENUMS.get(node.value.id, {}).get(node.attr)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            value = self.int_value(node.operand, scope)
+            return None if value is None else -value if isinstance(node.op, ast.USub) else value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+            a, b = self.int_value(node.left, scope), self.int_value(node.right, scope)
+            if a is not None and b is not None:
+                return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b
+        return None
+
     def declare_method(self, fn):
         args = fn.args
         if (fn.decorator_list or args.defaults or args.vararg or args.kwarg or args.kwonlyargs
                 or args.posonlyargs or fn.name in self.methods):
             raise ValueError("assinatura de funcao nao suportada")
         params = ["Node3D" if isinstance(a.annotation, ast.Name) and a.annotation.id == "Node3D"
-                  else annotation(a.annotation, "float") for a in args.args]
-        ret = annotation(fn.returns, "void")
+                  else annotation(a.annotation, "float", self.enums) for a in args.args]
+        ret = annotation(fn.returns, "void", self.enums)
         if fn.name in CALLBACKS:
             if ret != "void" or params != ([] if fn.name == "_ready" else ["float"]):
                 raise ValueError("assinatura de callback invalida")
@@ -307,6 +659,10 @@ class Script:
             return literal(node.value)
         if isinstance(node, ast.Name) and node.id in self.names:
             return self.names[node.id]
+        if isinstance(node, ast.Name) and node.id in GLOBAL_CONSTANTS:
+            return Value(f"int64_t({GLOBAL_CONSTANTS[node.id]})", "int")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.startswith(MATCH):
+            return self.match_value(node)
         if isinstance(node, ast.Call) and not node.args and not node.keywords:
             if ast.unparse(node.func) == "AStar3D.new" and self.method is None:
                 return Value("GDAStar{}", "AStar3D")
@@ -333,6 +689,12 @@ class Script:
                 v = self.names[source]
                 if node.attr in tuple("xyz"[:VECTORS[v.kind]]):
                     return Value(f"({v.code}).{node.attr}", "float")
+            if source in self.enums:
+                if node.attr not in self.enums[source]:
+                    raise ValueError(f"membro ausente no enum {source}: {node.attr}")
+                return self.enums[source][node.attr]
+            if source in CLASS_ENUMS and node.attr in CLASS_ENUMS[source]:
+                return Value(f"int64_t({CLASS_ENUMS[source][node.attr]})", "int")
             if source in self.controls and node.attr == "visible":
                 return Value(f"vars.show{self.controls[source][0]}", "bool")
             if source in self.controls and node.attr == "position":
@@ -366,17 +728,10 @@ class Script:
         if isinstance(node, ast.BoolOp):
             op = " && " if isinstance(node.op, ast.And) else " || "
             return Value("(" + op.join(self.expr(v).as_type("bool") for v in node.values) + ")", "bool")
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+            return self.contains(node)
         if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in COMPARE:
-            a, b = self.expr(node.left), self.expr(node.comparators[0])
-            op = COMPARE[type(node.ops[0])]
-            if a.kind in VECTORS or b.kind in VECTORS:
-                if a.kind != b.kind or op not in ("==", "!="):
-                    raise ValueError("compare vetores da mesma dimensao")
-                return Value(f"({a.code} {op} {b.code})", "bool")
-            if "void" in (a.kind, b.kind) or (
-                    {a.kind, b.kind} & {"bool", "Node3D"} and not (a.kind == b.kind and op in ("==", "!="))):
-                raise ValueError("comparacao invalida")
-            return Value(f"({a.code} {op} {b.code})", "bool")
+            return self.compare(self.expr(node.left), node.ops[0], self.expr(node.comparators[0]))
         if self.method is not None:
             if isinstance(node, ast.Name) and node.id in self.refs:
                 return Value(str(self.refs[node.id]), "Node3D")
@@ -403,8 +758,50 @@ class Script:
                 return self.call(node)
         raise ValueError("expressao nao suportada: " + ast.unparse(node))
 
+    def match_value(self, node):
+        """O sujeito do match vira uma variavel local, avaliada uma unica vez."""
+        key = node.func.id
+        if key in self.names or len(node.args) != 1:
+            raise ValueError("expressao invalida no match")
+        line, self.line = self.line, int(key[len(MATCH):])
+        value = self.expr(node.args[0])
+        self.line = line
+        self.names[key] = Value(f"v{line}", value.kind)
+        self.pending.append(f"{TYPES[value.kind]} v{line} = {value.code};")
+        return self.names[key]
+
+    def compare(self, a, op, b):
+        op = COMPARE[type(op)]
+        if a.kind in VECTORS or b.kind in VECTORS:
+            if a.kind != b.kind or op not in ("==", "!="):
+                raise ValueError("compare vetores da mesma dimensao")
+        elif "void" in (a.kind, b.kind) or (
+                {a.kind, b.kind} & {"bool", "Node3D"} and not (a.kind == b.kind and op in ("==", "!="))):
+            raise ValueError("comparacao invalida")
+        return Value(f"({a.code} {op} {b.code})", "bool")
+
+    def contains(self, node):
+        """x in [a, b] compara cada elemento, como o Array.has do Godot (mesmo tipo Variant)."""
+        items = node.comparators[0].elts if isinstance(node.comparators[0], (ast.List, ast.Tuple)) else None
+        if not items:
+            raise ValueError("use in com uma lista literal de valores")
+        left = self.expr(node.left)
+        same = isinstance(node.ops[0], ast.In)
+        tests = []
+        for item in items:
+            right = self.expr(item)
+            if right.kind != left.kind:
+                raise ValueError("in compara valores do mesmo tipo")
+            tests.append(f"({left.code} {'==' if same else '!='} {right.code})")
+        return Value("(" + (" || " if same else " && ").join(tests) + ")", "bool")
+
     def call(self, node):
         target, name = self, ast.unparse(node.func)
+        if not node.keywords and name not in self.methods:
+            if name in FUNCTIONS:
+                return self.builtin(name, node)
+            if name in GENERIC or name in ("int", "float"):
+                return self.generic(name, node)
         if name in ("Input.get_axis", "Input.get_vector", "Input.get_action_strength", "Input.is_action_pressed",
                     "Input.is_action_just_pressed"):
             if not all(isinstance(a, ast.Constant) and type(a.value) is str for a in node.args):
@@ -505,6 +902,44 @@ class Script:
         args = [self.expr(arg).as_type(typ) for arg, typ in zip(node.args, params)]
         return Value(f"{symbol}({', '.join(args)})", ret)
 
+    def builtin(self, name, node):
+        template, params, ret = FUNCTIONS[name]
+        if len(node.args) != len(params):
+            raise ValueError(f"{name} requer {len(params)} argumentos")
+        if template.count("{0}") > 1 and any(isinstance(n, ast.Call) for a in node.args for n in ast.walk(a)):
+            raise ValueError(f"use variaveis nos argumentos de {name}")
+        args = [self.expr(arg).as_type(typ) for arg, typ in zip(node.args, params)]
+        return Value(template.format(*args), ret)
+
+    def generic(self, name, node):
+        """int(), float() e as formas genericas de abs, sign, clamp, min, max e lerp."""
+        if not node.args:
+            raise ValueError(f"{name} requer argumentos")
+        first = self.expr(node.args[0])
+        if name in ("int", "float"):
+            if len(node.args) != 1:
+                raise ValueError(f"{name} requer 1 argumento")
+            if first.kind == name:
+                return first
+            if first.kind == "bool":
+                return Value(f"int64_t({first.code})" if name == "int" else f"float({first.code})", name)
+            if first.kind == "float" and name == "int":
+                return Value(f"int64_t(toInt({first.code}))", "int")
+            if first.kind == "int":
+                return Value(f"float({first.code})", "float")
+            raise ValueError(f"{name} requer um numero")
+        if name == "lerp" and first.kind in VECTORS:
+            if len(node.args) != 3:
+                raise ValueError("lerp requer 3 argumentos")
+            other, weight = self.expr(node.args[1]).as_type(first.kind), self.expr(node.args[2]).as_type("float")
+            return Value(f"({first.code}).lerp({other}, {weight})", first.kind)
+        if first.kind not in ("int", "float"):
+            raise ValueError(f"{name} requer numeros")
+        if name in ("min", "max") and any(self.expr(arg).kind != first.kind for arg in node.args[1:]):
+            raise ValueError(f"use {name} com argumentos do mesmo tipo")
+        chosen = GENERIC[name][first.kind == "float"]
+        return self.call(ast.Call(func=ast.Name(id=chosen, ctx=ast.Load()), args=node.args, keywords=node.keywords))
+
     def move(self):
         radius = self.obj["radius"]
         contacts = []
@@ -533,7 +968,7 @@ class Script:
             init = self.expr(stmt.value)
             if init.kind == "AStar3D":
                 raise ValueError("mantenha o grafo como campo do script")
-            typ = annotation(stmt.annotation, "auto")
+            typ = annotation(stmt.annotation, "auto", self.enums)
             code = init.as_type(typ)
             typ = init.kind if typ == "auto" else typ
             dest = f"v{stmt.lineno}"
@@ -714,12 +1149,11 @@ class Script:
             args = source.args
         else:
             args = [source]
-        try:
-            values = [ast.literal_eval(arg) for arg in args]
-        except (ValueError, TypeError) as exc:
-            raise ValueError("use inteiros literais no laco") from exc
-        if not 1 <= len(values) <= 3 or any(type(x) is not int or abs(x) > 1000000 for x in values):
-            raise ValueError("use range com um a tres inteiros literais")
+        values = [self.int_value(arg) for arg in args]
+        if None in values:
+            raise ValueError("use inteiros constantes no laco")
+        if not 1 <= len(values) <= 3 or any(abs(x) > 1000000 for x in values):
+            raise ValueError("use range com um a tres inteiros constantes")
         seq = range(*values)
         if len(seq) > 1024:
             raise ValueError("limite de 1024 iteracoes por laco")
@@ -731,6 +1165,10 @@ class Script:
         return [f"for (int64_t {index} = {seq.start}; {index} {test} {seq.stop}; {index} += {seq.step}) {{",
                 *body, "}"]
 
+    def wrapped(self, stmt):
+        return (isinstance(stmt, ast.If) and self.declarations.get(stmt.lineno) == "match"
+                and isinstance(stmt.test, ast.Constant) and stmt.test.value is True and not stmt.orelse)
+
     def block(self, statements, nested=False, in_loop=False):
         saved = self.names
         self.names = saved.copy()
@@ -739,8 +1177,15 @@ class Script:
             self.line = stmt.lineno
             if returns:
                 raise ValueError("codigo depois de return")
-            if isinstance(stmt, ast.If):
-                code.append("if (" + self.expr(stmt.test).as_type("bool") + ") {")
+            if self.wrapped(stmt):
+                # Um match nao abre escopo: o sujeito e declarado no bloco que o contem.
+                lines, returns = self.block(stmt.body, nested, in_loop)
+                code.extend(lines)
+            elif isinstance(stmt, ast.If):
+                test = self.expr(stmt.test).as_type("bool")
+                code.extend(self.pending)
+                self.pending = []
+                code.append("if (" + test + ") {")
                 yes, a = self.block(stmt.body, True, in_loop)
                 code.extend(yes)
                 if stmt.orelse:
@@ -755,8 +1200,13 @@ class Script:
                 code.append("break;" if isinstance(stmt, ast.Break) else "continue;")
             elif isinstance(stmt, ast.Pass):
                 continue
+            elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+                continue
             else:
+                start = len(code)
                 code.append(self.statement(stmt, nested))
+                code[start:start] = self.pending
+                self.pending = []
                 returns = isinstance(stmt, ast.Return)
         self.names = saved
         return code, returns
@@ -764,7 +1214,7 @@ class Script:
     def emit(self, name):
         symbol, params, self.ret, fn = self.methods[name]
         self.method, self.line = name, fn.lineno
-        self.moved, self.dependencies = False, set()
+        self.moved, self.dependencies, self.pending = False, set(), []
         self.names = dict(self.constants)
         if self.actor:
             self.names["velocity"] = Value(f"vars.velocity{self.slot}", "Vector3", self.ret == "void")

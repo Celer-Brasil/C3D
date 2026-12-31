@@ -10,7 +10,8 @@ func sample() -> void:
 	trace.append([hud.presses, hud.releases, hud.get_node("Group/Jump").is_pressed(),
 		hud.get_node("Group/Shoot").is_pressed(), Input.is_action_pressed("jump"),
 		Input.get_action_strength("shoot"), Input.get_action_strength("east"),
-		Input.get_vector("west", "east", "north", "south").x])
+		Input.get_vector("west", "east", "north", "south").x,
+		hud.jumps, hud.stops, hud.actions, hud.propagated])
 
 func touch(x: int, y: int, kind := 1) -> void:
 	var event: InputEvent

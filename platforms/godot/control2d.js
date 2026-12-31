@@ -49,9 +49,13 @@ function controlMethods(proto) {
     proto.is_disabled=function () { return !!this.disabled; };
     proto.set_disabled=function (v) { this.disabled=!!v; };
     function buttonChanged(n) {
+        // Texturas por estado ou estilos do tema: o botão precisa repintar ao mudar.
         if (data.buttonTextures && n.type==="TextureButton") invalidate(n);
+        if (n.styles || n.icon_states) invalidate(n);
     }
-    proto.is_hovered=function () { return hover===this; };
+    // A S31 so envia a posicao com o dedo pousado: sem mouse, nunca ha hover,
+    // como um BaseButton sob InputEventScreenTouch no Godot.
+    proto.is_hovered=function () { return false; };
     proto.get_draw_mode=function () {
         if (this.disabled) return 3;
         if (this.$pressing && this.action_mode===1 && this.toggle_mode) return this.$pressedState?0:1;
@@ -77,7 +81,7 @@ function controlMethods(proto) {
         }
     });
     function rangeValue(n,v,silent) {
-        if (n.type==="HSlider" && n.$inside) {
+        if ((n.type==="HSlider" || n.type==="ProgressBar" || n.type==="TextureProgressBar") && n.$inside) {
             if (n.step>0) v=n.min_value+Math.round((v-n.min_value)/n.step)*n.step;
             v=Math.max(n.min_value,Math.min(n.max_value,v));
             if (v===n.$rangeValue) return;

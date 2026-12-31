@@ -20,11 +20,12 @@ func run():
 			key.disabled = false
 			key.set_pressed_no_signal(true)
 		game.trace.append(str(mode))
+		# A S31 só envia toques: sem dedo não há ponteiro nem hover. O oráculo
+		# emula a tela de toque, não um mouse parado sobre o botão.
 		for down in [true,false]:
-			var event := InputEventMouseButton.new()
+			var event := InputEventScreenTouch.new()
 			event.position = Vector2(56,56) if mode == 7 and not down else Vector2(12,12)
-			event.global_position = event.position
-			event.button_index = MOUSE_BUTTON_LEFT
+			event.index = 0
 			event.pressed = down
 			root.push_input(event, true)
 			game.sample()
@@ -34,9 +35,9 @@ func run():
 			if mode == 6 and not down:
 				key.disabled = false
 			if mode == 7 and down:
-				var motion := InputEventMouseMotion.new()
+				var motion := InputEventScreenDrag.new()
 				motion.position = Vector2(56,56)
-				motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+				motion.index = 0
 				root.push_input(motion, true)
 				game.sample()
 	print("TRACE ", JSON.stringify(game.trace))

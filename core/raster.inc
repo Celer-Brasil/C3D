@@ -70,6 +70,10 @@ static void draw(const State& s, Work& work, const Batch& batch, unsigned index,
         const int end = min(max(a, b), s.w);
         if (x < end) {
             uint32_t* px = work.px[y - top];
+#ifdef C3D_DECALS
+            auto* receiver = work.receiver[y - top];
+            const uint8_t slot = batch.receiver[index];
+#endif
             const uint32_t step = uint32_t(x - t.x);
             uint32_t z = at[0] + dz * step;
             if (t.kind == Shade) {
@@ -81,7 +85,11 @@ static void draw(const State& s, Work& work, const Batch& batch, unsigned index,
 #if defined(C3D_TEXTURE_TRIS) && !defined(C3D_FLAT_MATERIALS)
             } else if (t.kind >= Mapped) {
                 textureRow(s,batch.mapping[t.kind-Mapped],t,px,
-                           at,y,x,end);
+                           at,y,x,end
+#ifdef C3D_DECALS
+                           ,receiver,slot
+#endif
+                           );
 #endif
             } else {
 #ifdef C3D_FLAT_MATERIALS
@@ -102,12 +110,20 @@ static void draw(const State& s, Work& work, const Batch& batch, unsigned index,
                     }
                     for (; x+4 <= end; x += 4)
                         for (int i = 0; i < 4; ++i)
-                            if (px[x+i] <= (depth | 65535u)) px[x+i] = colors[i];
+                            if (px[x+i] <= (depth | 65535u)) {
+                                px[x+i] = colors[i];
+#ifdef C3D_DECALS
+                                receiver[x+i] = slot;
+#endif
+                            }
                 }
                 for (; x < end; ++x, z += dz, r += dr, g += dg, bl += db) {
                     // Compare the packed word, allowing any color at equal Z.
                     const uint32_t depth = (z << 2) & 0xffff0000u;
                     if (px[x] > (depth | 65535u)) continue;
+#ifdef C3D_DECALS
+                    receiver[x] = slot;
+#endif
                     const uint32_t k = uint32_t(mix[x & 3]) << 15;
                     px[x] = depth | (r + k) >> 19 << 11 | (g + (k >> 1)) >> 18 << 5 | (bl + k) >> 19;
                 }
@@ -131,7 +147,11 @@ static void expandRow(const uint32_t* src, uint16_t* dst, int stride, int count)
     using Pair = uint32_t __attribute__((may_alias));
     for (int x = 0; x < count; x += 8) {
         uint32_t p[8];
-        for (int i = 0; i < 8; ++i) p[i] = uint32_t(swap(uint16_t(src[x+i]))) * 65537u;
+        for (int i = 0; i < 8; ++i) {
+            const uint32_t c = uint16_t(src[x+i]);
+            const uint32_t sw = ((c & 0xffu) << 8) | (c >> 8);
+            p[i] = sw | (sw << 16);
+        }
         for (int y = 0; y < N; ++y) {
             auto* row = reinterpret_cast<Pair*>(dst + y*stride + x*N);
             for (int i = 0; i < 8; ++i)
@@ -159,7 +179,7 @@ static void expandSix(const uint32_t* src, uint16_t* dst, int stride, int begin,
 }
 #endif
 
-static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector) {
+static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector, [[maybe_unused]] bool reuseTop = false) {
 #ifdef C3D_WATER_PERSPECTIVE
     for (auto& line : work.scan) line.owner = -1;
 #endif
@@ -184,7 +204,20 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
     if (s.ocean.active) {
         auto& previous = s.ocean.highlights[s.slot][strip];
         const uint64_t geometry = s.batch[0].dirty[strip] | s.batch[1].dirty[strip];
-        const uint64_t highlights = paintOcean(s, work, strip, top, bottom, geometry);
+        uint64_t needed = mask | previous | geometry;
+#ifdef C3D_SWAY
+        if (s.sway.mask) needed |= s.sway.dirty[strip];
+#endif
+#ifdef C3D_CONTACTS
+        if (s.contacts) needed = ~0ull;
+#endif
+#ifdef C3D_DECALS
+        if (s.decalCount) needed = ~0ull;
+#endif
+#ifdef C3D_HALOS
+        if (s.haloCount) needed = ~0ull;
+#endif
+        const uint64_t highlights = paintOcean(s, work, strip, top, bottom, geometry, needed, reuseTop);
         mask |= previous | highlights;
         previous = highlights;
         initialize = 0;
@@ -222,6 +255,12 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
                 }
 #else
                 const uint32_t tone = s.sky[y];
+#if defined(__riscv_xespv) && !defined(C3D_NO_SIMD)
+                if (vector && !((uintptr_t(px+x0) | (x1-x0)) & 15)) {
+                    fill16(px+x0, tone, (x1-x0)/16);
+                    continue;
+                }
+#endif
                 for (int x = x0; x < x1; ++x) px[x] = tone;
 #endif
             }
@@ -255,12 +294,16 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
             }
         } else if (field.sampled) {
             // O deslocamento inteiro nao altera a profundidade da amostra.
+            int shift[32];
+            for (int k = 0; k < field.slots; ++k) shift[k] = field.shift[field.slotMap[k]] - 4;
+            const uint32_t limit = uint32_t(field.limit);
+            const unsigned w = unsigned(s.w);
             for (int i=field.first[strip]; i<field.first[strip+1]; ++i) {
                 const auto& f = field.samples.data[i];
-                if ((f.rowId & 16383) >= field.limit) break;
+                if ((f.rowId & 16383u) >= limit) break;
                 painted += f.slotX>>15;
-                const int x = (f.slotX & 1023) + field.shift[(f.slotX>>10)&31] - 4;
-                if (unsigned(x) >= unsigned(s.w)) continue;
+                const int x = (f.slotX & 1023) + shift[(f.slotX>>10)&31];
+                if (unsigned(x) >= w) continue;
                 auto& px = work.px[f.rowId>>14][x];
                 if (px <= (f.depthColor|65535u)) px = f.depthColor;
             }
@@ -308,8 +351,31 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
 #endif
     for (uint32_t i = s.first[strip]; i < s.first[strip+1]; ++i)
         draw(s, work, s.batch[s.ref[i] >> 15], s.ref[i] & 0x7fff, top, bottom);
+#ifdef C3D_CUBE_SKY
+    // Only sample the sky in uncovered pixels of initialized tiles.
+    if (!s.view && initialize) {
+        for (int y=top; y<bottom; ++y) {
+            auto* row=work.px[y-top];
+            Vec start=s.fwd*s.zoom+s.up*(middleY(s)-y-.5f)+s.right*(.5f-.5f*s.w);
+            for (uint64_t left=initialize; left; left&=left-1) {
+                const int x0=__builtin_ctzll(left)*tile, end=min(x0+tile,s.w);
+                for (int x=x0; x<end; ++x) if (!(row[x]>>16)) {
+                    uint32_t c=cubeSky(godotAxes(start+s.right*float(x)));
+                    if (s.fade!=256) {
+                        unsigned k=s.fade;
+                        c=((c&0xf81f)*k>>8&0xf81f) | ((c&0x7e0)*k>>8&0x7e0);
+                    }
+                    row[x]=c;
+                }
+            }
+        }
+    }
+#endif
 #ifdef C3D_CONTACTS
     shadeContacts(s, work, top, bottom);
+#endif
+#ifdef C3D_DECALS
+    paintDecals(s, work, top, bottom);
 #endif
 #ifdef C3D_HALOS
     paintHalos(s,work,top,bottom);
@@ -335,6 +401,7 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
         illuminate(s,work,strip,lit ? mask & s.weather.mask[strip] : mask);
     }
 #endif
+    s.paintedMask[strip] = mask;
     for (uint64_t left = mask; left;) {
         const int a = __builtin_ctzll(left);
         const uint64_t rest = ~(left >> a);
@@ -348,6 +415,9 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
                 for (int x = x0; x < x1; ++x) to[x] = from[x];
                 continue;
             }
+#endif
+#ifdef C3D_OVERLAY_DEPTH
+            for (int x = x0; x < x1; ++x) overlayZ[y*s.w+x] = from[x] >> 16;
 #endif
 #ifdef C3D_PIXEL_SCALE
             if (s.pixelScale > 1) {
@@ -367,6 +437,12 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector)
 #if defined(__riscv_xespv) && !defined(C3D_NO_SIMD)
                 if (vector && s.pixelScale == 2) {
                     expandEight(from+x0,out,stride,(x1-x0)/8);
+                    continue;
+                }
+                // A amplaicao 4x pede linhas alinhadas de 16 bytes. O 6x e o 8x
+                // nao tem potencia de dois e ficam no caminho escalar.
+                if (vector && s.pixelScale == 4 && !((uintptr_t(out) | stride*2) & 15)) {
+                    expandFour(from+x0,out,stride,(x1-x0)/8);
                     continue;
                 }
 #endif
@@ -413,14 +489,24 @@ static void paintHalf(void* arg) {
 #ifdef C3D_OCEAN
     if (h.s->ocean.active) {
         const int count = (h.s->h + kStrip - 1) / kStrip;
-        for (int i = h.first*kOceanGroup; i < count; i += 2*kOceanGroup)
-            for (int j = i; j < min(i+kOceanGroup,count); ++j)
-                paint(*h.s, *h.work, j, h.vector);
+        int lastEnd = -1;
+        for (;;) {
+            const int i = __atomic_fetch_add(&h.s->nextStrip, kOceanGroup, __ATOMIC_RELAXED);
+            if (i >= count) break;
+            const int end = min(i + kOceanGroup, count);
+            for (int j = i; j < end; ++j)
+                paint(*h.s, *h.work, j, h.vector, j == i && i == lastEnd);
+            lastEnd = end;
+        }
         return;
     }
 #endif
-    // Faixas alternadas dividem bem o trabalho sem medir nada.
-    for (int i = h.first; i * kStrip < h.s->h; i += 2) {
+    // Divisao dinamica por roubo de faixas: o hart 1 (XespV) absorve mais
+    // trabalho automaticamente e evita espera desbalanceada em joinFrame.
+    const int count = (h.s->h + kStrip - 1) / kStrip;
+    for (;;) {
+        const int i = __atomic_fetch_add(&h.s->nextStrip, 1, __ATOMIC_RELAXED);
+        if (i >= count) break;
         uint64_t active = h.s->dirty[i];
 #ifdef C3D_SWAY
         if (h.s->sway.mask && !h.s->layerWriting)
@@ -441,6 +527,30 @@ static void tones(State& s) {
         s.valid = 0;
     }
     if (s.view) return;
+#ifdef C3D_PROCEDURAL_SKY
+    if (s.skyRamp) {
+        // One centre ray per scanline. Lookup is quadratic in elevation to
+        // keep the narrow ground transition smooth at low resolutions.
+        for (int y = 0; y < s.h; ++y) {
+            float v = (middleY(s) - y - .5f) / s.zoom;
+            float height = (s.fwd.z + v*s.up.z) / root(1.f + v*v);
+            float t = root(lower(1.f,size(height))) * 64;
+            int index = min(63,toInt(t));
+            const auto* row = s.skyRamp + (height < 0 ? 65 : 0) + index;
+            int c[3];
+            for (int i=0; i<3; ++i) {
+                int shift=16-i*8;
+                int a=(row[0]>>shift)&255, b=(row[1]>>shift)&255;
+                c[i]=min(255,toInt((a+(b-a)*(t-index))*s.skyGain*s.fade/256.f+.5f));
+            }
+            for (int x=0; x<4; ++x) {
+                int d=kDither[y&3][x]>>1;
+                s.sky[y][x]=pack565(min(c[0]+d,255),min(c[1]+(d>>1),255),min(c[2]+d,255));
+            }
+        }
+        return;
+    }
+#endif
     // A troca de tamanho, escala ou vista zera valid antes de tones().
     // Reusar inclusive o dither, mesmo que a saida exija pintura integral.
     int horizon = s.h, span = s.h;

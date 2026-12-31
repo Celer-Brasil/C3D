@@ -5,6 +5,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var scene = load("res://world.tscn").instantiate()
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 3 and args[0] == "--first-swap":
+		scene.set("first_swap", int(args[1]))
+		scene.set("gap", int(args[2]))
 	root.add_child(scene)
 	for tick in range(1,61):
 		await physics_frame

@@ -13,7 +13,7 @@ from PIL import Image
 
 from .. import build
 from ..dynamics import lod
-from . import hull_index, rig
+from . import cubemap, hull_index, rig
 from .ir import quote
 
 HERE = Path(__file__).resolve().parent
@@ -102,7 +102,7 @@ def deflate(raw):
 ASSET_PART = 128 * 1024
 
 
-def packed(name, raw, dense=False, store=None):
+def packed(name, raw, dense=False, store=None, *, embed_overflow=False):
     compressed = deflate(raw) if dense else build.compress_models(raw)
     if dense and name == "model" and len(raw) >= 65536:
         compressed = dense_model(raw, compressed)
@@ -114,6 +114,9 @@ def packed(name, raw, dense=False, store=None):
         )
         compressed = bytes([min(len(raw), 15) << 4]) + length + raw
     print(f"APP1 {name}: {len(raw)} → {len(compressed)} bytes")
+    if embed_overflow and store is not None and len(store) + len(compressed) > 2 * ASSET_PART:
+        print(f"APP1: {name} incorporado ao módulo para caber nos dois arquivos de recursos")
+        store = None
     if store is not None:
         offset = len(store)
         if offset + len(compressed) > 2 * ASSET_PART:
@@ -189,7 +192,7 @@ def split_static_meshes(scenes):
     """Respect Bullet command 103's 4096-point buffer without splitting a face."""
     for root in scenes.values():
         for node in rig.walk(root):
-            if node["type"] != "StaticBody3D" or "body3" not in node:
+            if (node["type"] != "StaticBody3D" and not node["type"].startswith("CSG")) or "body3" not in node:
                 continue
             parts = []
             for index, shape in enumerate(node["body3"]["shapes"]):
@@ -202,10 +205,31 @@ def split_static_meshes(scenes):
                 # Keep one Godot shape ID and disabled flag for every batch.
                 for start in range(0, len(points), 4095):
                     parts.append(dict(shape, vertices=points[start:start + 4095],
-                                      index=shape.get("index", index)))
-            if len(parts) > 32:
-                raise ValueError(node["path"] + ": máximo de 32 formas após dividir malhas estáticas")
+                                      index=shape.get("index", index), first_face=start // 3))
+            # Large static compounds resolve disabled owners at attachment.
+            # They do not use the 32-bit per-frame mask of dynamic bodies.
+            if len(parts) > 16384:
+                raise ValueError(node["path"] + ": máximo de 16384 formas após dividir malhas estáticas")
             node["body3"]["shapes"] = parts
+
+
+def remap_slots(nodes, mapping):
+    """Update references to raster objects after merging or sectorizing meshes."""
+    for n in nodes:
+        if "grid_mask" in n:
+            n["grid_mask"] = sum(1 << dest for src, dest in mapping.items() if n["grid_mask"] & (1 << src))
+        if "mesh_slot" in n:
+            n["mesh_slot"] = mapping[n["mesh_slot"]]
+        if "wheel_meshes" in n:
+            n["wheel_meshes"] = [mapping[v] for v in n["wheel_meshes"]]
+        if "rig" in n:
+            n["rig"]["slot"] = mapping[n["rig"]["slot"]]
+        if "body3" in n:
+            b = n["body3"]
+            if "shifts" in n and b["meshes"]:
+                base = b["meshes"][0]
+                n["shifts"] = [mapping[base + shift] - mapping[base] for shift in n["shifts"]]
+            b["meshes"] = [mapping[v] for v in b["meshes"]]
 
 
 def group_copies(data):
@@ -224,7 +248,7 @@ def group_copies(data):
         owner = owners.get(i)
         if i in fixed or not owner or owner["type"] != "MeshInstance3D":
             continue
-        if set(obj) != {"path", "at", "surfaces"} and i not in moving:
+        if set(obj) - {"layers", "center", "end", "metal"} != {"path", "at", "surfaces"} and i not in moving:
             continue
         # The offset baked into an object's origin must match the node's world position.
         x, y, z = owner["position"]
@@ -233,7 +257,7 @@ def group_copies(data):
         if i not in moving and len(objects) <= 31:
             continue
         # A baked static mesh cannot alias a mesh in local coordinates.
-        geometry = {k: v for k, v in obj.items() if k not in ("path", "at")}
+        geometry = {k: v for k, v in obj.items() if k not in ("path", "at", "center", "end")}
         key = (i in moving, json.dumps(geometry, sort_keys=True, separators=(",", ":")))
         groups.setdefault(key, []).append(i)
     aliases = {slot: g[0] for g in groups.values() if len(g) > 1 or g[0] in moving for slot in g}
@@ -245,20 +269,11 @@ def group_copies(data):
     for i, obj in enumerate(objects):
         first = aliases.get(i, i)
         if first == i:
-            kept.append(obj)
+            kept.append({k: v for k, v in obj.items() if k not in ("center", "end")} if i in aliases else obj)
             mapping[i] = len(kept) - 1
         else:
             mapping[i] = mapping[first]
-    for n in nodes:
-        if "mesh_slot" in n:
-            n["mesh_slot"] = mapping[n["mesh_slot"]]
-        if "wheel_meshes" in n:
-            n["wheel_meshes"] = [mapping[v] for v in n["wheel_meshes"]]
-        if "rig" in n:
-            n["rig"]["slot"] = mapping[n["rig"]["slot"]]
-        if "body3" in n:
-            b = n["body3"]
-            b["meshes"] = [mapping[v] for v in b["meshes"]]
+    remap_slots(nodes, mapping)
     objects[:] = kept
     data["copy_slots"] = sorted({mapping[i] for i in aliases})
     data["copy_count"] = len(aliases)
@@ -267,17 +282,52 @@ def group_copies(data):
     print(f"APP1: {len(aliases)} instâncias, {len(moving)} animadas, malhas compartilhadas: {len(data['copy_slots'])}")
 
 
+def initial_view(data, scene):
+    """The rasterizer needs one lens. bindSubtree/openWorld supply live pose and FOV."""
+    cameras = scene["cameras"]
+    if len(cameras) < 2:
+        return scene
+    if data.get("composition") and all(c.get("script") for c in cameras):
+        counts = [sum(bool(n.get("live_camera")) for n in rig.walk(root))
+                  for root in data["scenes"].values()]
+        if max(counts, default=0) > 1 or sum(counts) != len(cameras):
+            raise ValueError("APP1: use uma Camera3D dinâmica por cena instanciável")
+        objects = scene["objects"] + scene.get("regions", [])
+        # All lenses are validated, then WITH_LIVE_FOV applies the active one.
+        for cam in cameras:
+            build.camera_options([cam], objects)
+        return dict(scene, cameras=cameras[:1])
+    counts = [sum(bool(n.get("live_camera") or n.get("fixed_camera")) for n in rig.walk(root))
+              for root in data["scenes"].values()]
+    if max(counts, default=0) <= 1 and sum(counts) == len(cameras):
+        return dict(scene, cameras=cameras[:1])
+    return scene
+
+
 def renderer(data, work, *, preserve_faces=False, seams=False):
+    from .. import bundle
     from . import grid, lights, panels, terrain
 
     scene = data["renderer"]
+    triangle_budget = int(os.getenv("C3D_APP_TRIANGLES", build.world.TRIANGLES))
+    if triangle_budget not in range(5000, 16001, 2):
+        raise ValueError("C3D_APP_TRIANGLES deve ser par entre 5000 e 16000")
+    scene["triangle_budget"] = triangle_budget
+    nodes = [n for root in data["scenes"].values() for n in rig.walk(root)]
+    probes = [n["probe"] for n in nodes if n.get("probe")]
+    if not probes and not (scene.get("environment") or {}).get("cubemap"):
+        for obj in scene["objects"]:
+            obj.pop("metal", None)
     group_copies(data)
     large_grids = []
     for root in data["scenes"].values():
-        grid.pack(root, scene["objects"], build.world.TRIANGLES, large_grids, preserve_faces, seams)
+        grid.pack(root, scene["objects"], triangle_budget, large_grids, preserve_faces, seams)
     scene.update(name="Spatial", moving_camera=True, game=True, compact_opaque=True)
     reserve_instances(data, scene["objects"])
     if lights.active(scene):
+        # The APP1 lamp table has 32 indexed slots. Reordering or truncating
+        # it to the legacy six would break the exported Node3D slot numbers.
+        scene["native_lamps"] = True
         if scene.get("moving_omni"):
             # Keep adjacent lamp slots for simultaneous instances of a
             # PackedScene, in the same order as the reserved body slots.
@@ -294,10 +344,9 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
                 expanded.extend([lamp] * (count if node.get("body_lamp") else 1))
             scene["lights"] = expanded
         data["lamp_defaults"] = scene["lights"]
-    illumination = lights.compile_lights(scene)
     # Reserve half the visible triangles for terrain before choosing regions.
     # Skinned actors use a smaller share so dense levels keep their draw distance.
-    budget = build.world.TRIANGLES
+    budget = triangle_budget
     if large_grids:
         budget //= 6 if any(o.get("bones") for o in scene["objects"]) else 2
     characters = {
@@ -306,7 +355,20 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
         for body in rig.walk(root) if body["type"] == "CharacterBody3D"
         for child in rig.walk(body) if "rig" in child
     } if large_grids else set()
-    details = lod.fit(scene, budget, characters=characters)
+    # The terrain selector limits simultaneous geometry separately. A
+    # larger scene can spend part of the budget again on distant sectors.
+    static = [] if large_grids else terrain.static_slots(data)
+    if triangle_budget > build.world.TRIANGLES and static:
+        budget += budget // 2
+    has_sway = any(o.get("sway") for o in scene["objects"])
+    if has_sway:
+        non_sway = [o for o in scene["objects"] if not o.get("sway")]
+        tmp_scene = dict(scene, objects=non_sway)
+        details = lod.fit(tmp_scene, budget, characters=characters, terrain_slots=static)
+        it = iter(tmp_scene["objects"])
+        scene["objects"] = [o if o.get("sway") else next(it) for o in scene["objects"]]
+    else:
+        details = lod.fit(scene, budget, characters=characters, terrain_slots=static)
     if not large_grids:
         lod.bake_palettes(scene)
     refine = os.getenv("C3D_APP_PANELS", "1")
@@ -316,8 +378,6 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
         added = panels.refine(scene["objects"], data["lamp_defaults"], budget)
         if added:
             print(f"APP1: +{added} triângulos para iluminação de painéis")
-    if len(scene["objects"]) > 32:
-        raise ValueError("APP1 aceita até 32 malhas visíveis")
     for k, tex in enumerate(scene.get("textures", [])):
         with Image.open(io.BytesIO(base64.b64decode(tex))) as im:
             if max(im.size) > 64:
@@ -325,7 +385,13 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
                 out = io.BytesIO()
                 im.save(out, "PNG")
                 scene["textures"][k] = base64.b64encode(out.getvalue()).decode()
-    sectors = [] if large_grids else terrain.prepare(data, build.world.TRIANGLES)
+    sectors = [] if large_grids else terrain.prepare(data, triangle_budget)
+    # Sector packing removes static objects and remaps the permanent slots.
+    max_slots = 32 if large_grids or sectors else 64
+    if len(scene["objects"]) > max_slots:
+        raise ValueError(f"APP1 aceita até {max_slots} malhas visíveis")
+    if len(scene["objects"]) > 32:
+        data["wide_meshes"] = True
     if sectors:
         scene["regions"] = sectors
     folder = work / "raster"
@@ -337,12 +403,65 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
             raise ValueError("APP1: use um GridMap grande e até 31 malhas permanentes")
         node, cells = large_grids[0]
         node["grid_mask"] = 1 << len(scene["objects"])
-        scene["regions"] = grid.regions(cells, scene["objects"], build.world.TRIANGLES, details)
+        scene["regions"] = grid.regions(cells, scene["objects"], triangle_budget, details)
         lod.bake_palettes(scene)
+    has_ocean = bool(scene.get("ocean"))
+    has_atmosphere = any("c3d_atmosphere" in n for root in data["scenes"].values() for n in rig.walk(root))
+    all_profiles = []
+    if has_atmosphere:
+        for root in data["scenes"].values():
+            scene_nodes = list(rig.walk(root))
+            by_path = {n["path"]: n for n in scene_nodes}
+            scene_has_ocean = any(n.get("c3d_ocean") for n in scene_nodes)
+            for n in scene_nodes:
+                atm = n.get("c3d_atmosphere")
+                if not atm:
+                    continue
+                lamp_node = by_path.get(atm.get("lamp", ""))
+                lamp_slot = 0
+                if lamp_node:
+                    if lamp_node.get("body3", {}).get("meshes"):
+                        lamp_slot = lamp_node["body3"]["meshes"][0]
+                    elif "mesh_slot" in lamp_node:
+                        lamp_slot = lamp_node["mesh_slot"]
+                caster_list = []
+                for cpath in atm.get("casters", ()):
+                    cnode = by_path.get(cpath)
+                    if cnode and "mesh_slot" in cnode:
+                        slot = cnode["mesh_slot"]
+                        water = bool(cnode.get("meta", {}).get("c3d_buoyancy"))
+                        caster_list.append((slot, scene["objects"][slot]["surfaces"], water))
+                shapes = list(bundle.profiles({"profiles": caster_list}))
+                atm["lamp_slot"] = lamp_slot
+                atm["profile_start"] = len(all_profiles)
+                atm["profile_count"] = len(shapes)
+                atm["flat"] = scene_has_ocean
+                rgba = int(atm.get("color", 0xffffffff))
+                atm["color565"] = ((rgba >> 16) & 0xf800) | ((rgba >> 13) & 0x7e0) | ((rgba >> 11) & 31)
+                all_profiles.extend(shapes)
+        scene["app_atmosphere"] = True
+    has_static_layer = False
+    if not large_grids and not sectors:
+        for root in data["scenes"].values():
+            scene_nodes = list(rig.walk(root))
+            if any(n.get("fixed_camera") for n in scene_nodes) and not any(n.get("c3d_ocean") for n in scene_nodes):
+                if any(n.get("c3d_sway") for n in scene_nodes):
+                    for n in scene_nodes:
+                        if (n["type"] == "MeshInstance3D" and "mesh_slot" in n
+                                and not n.get("live_mesh") and not n.get("c3d_sway")
+                                and not n.get("mesh_motion")):
+                            n["static_layer"] = True
+                            has_static_layer = True
+    if has_static_layer:
+        data["app_static_layer"] = True
+    # Contact shadows and gloss use the final slots after terrain compaction.
+    scenery = cubemap.capture_objects(scene, nodes, data.get("copy_slots", []))
+    cube_prefix, cube_bytes = cubemap.bake(scene, probes, scenery)
+    illumination = lights.compile_lights(scene)
     # APP1 paints UI after core_frame and unpacks its model only once.
     scene["app1"] = True
     scene["canvas"] = (1, 1, 0)
-    code = build.package(scene, folder)
+    code = build.package(initial_view(data, scene), folder)
     if "C3D_LZ4_BYTES" in code:
         raise ValueError("APP1: reduza as texturas e a geometria da cena")
     (work / "behaviors.inc").write_text(
@@ -358,14 +477,54 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
     retain = os.environ.get("C3D_APP_RETAIN_STRIPS", "1")
     if retain not in ("0", "1"):
         raise ValueError("C3D_APP_RETAIN_STRIPS deve ser 0 ou 1")
-    prefix = "#define C3D_RETAIN_STRIPS\n" if scale == 2 and retain == "1" else ""
+    prefix = "#define C3D_MAX_WIDTH 512\n#define C3D_MAX_HEIGHT 300\n"
+    if scale == 2 and retain == "1" and not (has_ocean or has_sway or has_static_layer):
+        prefix += "#define C3D_RETAIN_STRIPS\n"
+    if has_ocean:
+        prefix += f"#define C3D_OCEAN\n#define C3D_OCEAN_TRIS {triangle_budget}\n"
+    if has_sway:
+        prefix += f"#define C3D_SWAY_TRIS {triangle_budget}\n"
+    if has_static_layer:
+        prefix += "#define C3D_STATIC_LAYER\n"
+    if has_atmosphere:
+        prefix += "#define C3D_ATMOSPHERE\n"
+        if all_profiles:
+            prefix += "#define C3D_ATMOSPHERE_PROFILES " + ",".join(all_profiles) + "\n"
+    if data.get("sky_materials"):
+        prefix += "#define C3D_PROCEDURAL_SKY 1\n"
+    if any("alpha" in surface for obj in scene["objects"] + scene.get("regions", [])
+           for surface in obj["surfaces"]):
+        prefix += "#define C3D_ALPHA_TEXTURES 1\n"
+    if any("decal" in n for root in data["scenes"].values() for n in rig.walk(root)):
+        # Regions are assigned to free slots every frame, so their layers must
+        # follow the selected region rather than the previous occupant.
+        prefix += "#define C3D_DECALS 16\n"
+        for name, items in [("decalLayers", scene["objects"]), ("regionLayers", scene.get("regions", []))]:
+            if items:
+                prefix += f"constexpr unsigned {name}[]={{" + ",".join(
+                    str(item.get("layers", 1)) + "u" for item in items) + "};\n"
+    if os.getenv("C3D_PROFILE") == "1":
+        prefix += "#define C3D_PROFILE_GEOMETRY 1\n"
+    if scale in (4, 8) and any(n.get("particles", {}).get("motion")
+                               for root in data["scenes"].values() for n in rig.walk(root)):
+        data["trail_scale"] = scale
+        prefix += "#define C3D_TRAIL_LAYER 1\n"
     if "copy_slots" in data:
+        suffix = "ull" if data.get("wide_meshes") else "u"
         prefix += f"#define C3D_MESH_COPIES {data['copy_count']}\n"
-        prefix += f"#define C3D_COPY_MASK {sum(1 << i for i in data['copy_slots'])}u\n"
+        prefix += f"#define C3D_COPY_MASK {sum(1 << i for i in data['copy_slots'])}{suffix}\n"
         if data.get("moving_copies"):
             prefix += "#define C3D_MOVING_COPIES 1\n"
     slots = rig.slots(data)
-    if any("particles" in n or "label3" in n for root in data["scenes"].values() for n in rig.walk(root)):
+    overlays = [n for root in data["scenes"].values() for n in rig.walk(root)
+                if "particles" in n or "label3" in n or "billboard3" in n]
+    if any(n.get("overlay_depth") for n in overlays):
+        prefix += "#define C3D_OVERLAY_DEPTH 1\n"
+    if any("billboard3" in n for n in overlays) and scale in (4, 8):
+        prefix += "#define C3D_BILLBOARD_LAYER 1\n"
+    if os.getenv("C3D_APP_WHEEL_FIT") == "1":
+        prefix += "#define C3D_WHEEL_FIT 1\n"
+    if overlays:
         prefix += "#define C3D_PROJECT_OVERLAY 1\n"
     if slots:
         prefix += f"#define C3D_GAME_RIG {len(slots)}\n"
@@ -374,6 +533,8 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
         prefix += terrain.defines(sectors)
     if large_grids or sectors:
         prefix += f"#define C3D_GRID_FIRST {len(scene['objects'])}\n"
+        if "C3D_APP_RASTER_TRIANGLES" in os.environ:
+            prefix += f"#define C3D_GRID_SOURCE_TRIANGLES {triangle_budget}\n"
         # Keep independently moving rigid actors with their GridMap sector.
         # A following camera must never lose its CharacterBody3D.
         actors = sorted({
@@ -405,13 +566,40 @@ def renderer(data, work, *, preserve_faces=False, seams=False):
             model = delta
     print("APP1: " + ("DEFLATE" if dense else "LZ4"))
     prefix += f"#define APP_DEFLATE {int(dense)}\n"
-    if "sd_store" in data:
+    concave = [shape for root in data["scenes"].values() for n in rig.walk(root)
+               for shape in n.get("body3", {}).get("shapes", []) if shape["kind"] == 6]
+    indexed = sum(len(s.get("vertices", [])) for s in concave) > 16384
+    if not indexed:
+        split_static_meshes(data["scenes"])
+    data["shape_streams"] = lod.pack_shapes(data["scenes"], min_points=1, separate_meshes=indexed)
+    if indexed:
+        data["mesh_streams"] = {s["stream"] for s in concave}
+    model_store = data.get("sd_store")
+    if model_store is not None and indexed:
+        # Keep space for the larger collision stream in the two SD files.
+        model_store = None
+    if model_store is not None:
         prefix += '#include "sd_asset.h"\n'
+    payload = packed("model", model, dense, model_store)
+    if cube_bytes:
+        payload += packed("environmentMaps", cube_bytes, dense, model_store, embed_overflow=True)
     (work / "model.inc").write_text(
-        prefix + illumination + f"constexpr int rasterScale={scale};\n" + packed("model", model, dense, data.get("sd_store"))
+        prefix + cube_prefix + illumination + f"constexpr int rasterScale={scale};\n" + payload
     )
-    split_static_meshes(data["scenes"])
-    data["shape_streams"] = lod.pack_shapes(data["scenes"], min_points=1)
+
+
+def indexed_mesh(stream):
+    """Exact Q16 points followed by two little-endian 16-bit indices per word."""
+    if not stream or len(stream) % 9:
+        raise ValueError("APP1: triângulo incompleto")
+    points = list(zip(*[iter(stream)] * 3))
+    unique = {point: i for i, point in enumerate(dict.fromkeys(points))}
+    if len(unique) > 65536:
+        raise ValueError("APP1: mais de 65536 vértices distintos em um colisor")
+    header = struct.pack("<II", len(unique), len(points) // 3)
+    coords = struct.pack(f"<{3*len(unique)}i", *(x for p in unique for x in p))
+    indices = struct.pack(f"<{len(points)}H", *(unique[p] for p in points))
+    return header + coords + indices + bytes(-len(indices) % 4)
 
 
 def palette_region(rgb, key):
@@ -441,6 +629,20 @@ def palette_region(rgb, key):
     return table, indices
 
 
+def atlas_pages(raw):
+    """Index shared 64-byte runs in a packed 4-bit texture without losing texels."""
+    pages, index = {}, bytearray()
+    if len(raw) > 65536 * 64:
+        return raw, 0
+    for pos in range(0, len(raw), 64):
+        page = raw[pos:pos+64].ljust(64, b"\0")
+        index.extend(struct.pack("<H", pages.setdefault(page, len(pages))))
+    size = len(index) + len(pages)*64
+    if size * 4 > len(raw) * 3:
+        return raw, 0
+    return bytes(index) + b"".join(pages), len(index)
+
+
 def atlas_block(atlas, key, rects=None, scale=1, dense=False, store=None):
     # Keep four-bit texels alongside the solver. When transparent overlays
     # share the atlas, select a separate palette once per image draw.
@@ -462,8 +664,12 @@ def atlas_block(atlas, key, rects=None, scale=1, dense=False, store=None):
     if len(flat) % 2:
         flat = np.append(flat, np.uint8(0))
     raw = (flat[::2] | (flat[1::2] << 4)).tobytes()
+    page_offset = 0
+    if len(raw) > 256 * 1024:
+        raw, page_offset = atlas_pages(raw)
     return (
-        "const uint16_t palette[]={"
+        (f"#define APP_ATLAS_PAGES {page_offset}\n" if page_offset else "")
+        + "const uint16_t palette[]={"
         + ",".join(map(str, table))
         + "};\n"
         + packed("uiData", raw, dense, store)
@@ -521,7 +727,38 @@ def spatial_metadata(rows):
     ])
 
 
+def decal_data(nodes):
+    """Bake filtered RGBA textures and both vertical fade curves once per resource."""
+    textures, records, indices = [], [], [0]
+    for node in nodes:
+        spec = node.get("decal")
+        if not spec:
+            indices.append(0)
+            continue
+        pixels = spec["pixels"]
+        if len(pixels) != 256 or min(spec["size"]) <= 0:
+            raise ValueError("APP1: textura ou volume de Decal inválido")
+        if pixels not in textures:
+            textures.append(pixels)
+        fade = [round(255 * (1 - k / 32) ** spec[key])
+                for key in ("lower", "upper") for k in range(33)]
+        extent = ",".join(f"{2 / x}f" for x in spec["size"])
+        records.append("{{" + extent + "}," + str(spec["mask"]) + "u,decalPixels[" +
+                       str(textures.index(pixels)) + "],{" + ",".join(map(str, fade)) + "}}")
+        indices.append(len(records))
+    if not records or len(records) > 255:
+        raise ValueError("APP1: use entre 1 e 255 protótipos de Decal")
+    return [
+        "constexpr uint8_t decalIndex[]={" + ",".join(map(str, indices)) + "};",
+        "constexpr uint32_t decalPixels[][256]={" + ",".join(
+            "{" + ",".join(f"{v}u" for v in tex) + "}" for tex in textures) + "};",
+        "constexpr struct DecalSpec {float inv[3]; unsigned mask; const uint32_t *pixels; "
+        "uint8_t fade[66];} decalSpecs[]={" + ",".join(records) + "};",
+    ]
+
+
 def assets(project, atlas):
+    from . import joints
     data = project.data
     dense = data.get("app_deflate", False)
     store = data.get("sd_store")
@@ -529,18 +766,84 @@ def assets(project, atlas):
         atlas_block(atlas, data["key"], data["images"] if data.get("atlas_alpha") else None, data["scale"], dense, store),
         "const char engineLicense[]=" + quote(data.get("engine_license", "")) + ";",
     ]
+    jolt = data.get("physics2d", {}).get("jolt")
+    lines.extend(joints.compile_joints(project.defs, jolt))
+    lines.append(f"constexpr bool rayFaceIndex={int(jolt is None or jolt.get('faces', False))};")
+    def number(v):
+        if not math.isfinite(v):
+            raise ValueError("Número 3D inválido")
+        return f"{float(v)}f"
+
+    def vector(v):
+        return "{" + ",".join(number(x) for x in v) + "}"
+
+    arms = [(i, n) for i, n in enumerate(project.defs, 1) if n["type"] == "SpringArm3D"]
+    if arms:
+        lines.append("#define APP_SPRING_ARMS 1")
+        lines.append(f"constexpr int armFlags={1 + 16 + (32 if jolt is not None else 0)};")
+        specs = []
+        for i, n in arms:
+            shape = n.get("arm_cast", {})
+            if n.get("shape") and not shape:
+                raise ValueError("APP1: SpringArm3D sem forma convexa válida")
+            vertices = shape.get("vertices", [])
+            if vertices:
+                lines.append(f"constexpr Triple armHull{i}[]={{" + ",".join(map(vector, vertices)) + "};")
+            specs.append("{" + ",".join((str(i), str(shape.get("kind", 0)),
+                         vector(shape.get("half", [1, 1, 1])), str(len(vertices)),
+                         f"armHull{i}" if vertices else "nullptr")) + "}")
+        lines.append("constexpr struct ArmSpec {int def,kind; Triple half; int count; const Triple *points;} "
+                     "armSpecs[]={" + ",".join(specs) + "};")
+    if project.live_fov:
+        lines.append("constexpr float cameraLens[]={0," + ",".join(
+            f"{float(n.get('fov', 0)) * (-1 if n.get('keep_width') else 1)}f"
+            for n in project.defs) + "};")
     if "copy_slots" in data:
-        lines.append(f"#define APP_COPY_MASK {sum(1 << i for i in data['copy_slots'])}u")
+        suffix = "ull" if data.get("wide_meshes") else "u"
+        lines.append(f"#define APP_COPY_MASK {sum(1 << i for i in data['copy_slots'])}{suffix}")
     lines.extend(rig.compile_graph(project, lambda name, raw, codec: packed(name, raw, codec, store), dense))
+    if project.decals:
+        lines.extend(decal_data(project.defs))
+    if project.sky:
+        skies = sorted(data["sky_materials"].values(), key=lambda s: s["id"])
+        environments = [(i, n) for i, n in enumerate(project.defs, 1) if "sky_material" in n]
+        if not environments:
+            raise ValueError("APP1: use um WorldEnvironment com fundo Sky e ProceduralSkyMaterial")
+        _, env = environments[0]
+        def profile(n):
+            return (skies[n["sky_material"]-1]["colors"], n["sky_energy"], n["fog_density"], n["fog_color"])
+        if any(profile(n) != profile(env) for _, n in environments[1:]):
+            raise ValueError("APP1: céus e neblina diferentes entre cenas")
+        owners = "||".join(f"id=={i}" for i, _ in environments)
+        if any(s["id"] != i or len(s["colors"]) != 130 for i, s in enumerate(skies, 1)):
+            raise ValueError("APP1: tabela de céu inválida")
+        lines += [
+            "constexpr uint32_t skyColors[][130]={" + ",".join(
+                "{" + ",".join(map(str, s["colors"])) + "}" for s in skies) + "};",
+            f"constexpr bool skyOwner(int id){{return {owners};}}",
+            f"constexpr float skyEnergy={float(env['sky_energy'])}f, fogDensity={float(env['fog_density'])}f;",
+            f"V skyMaterial{{SKY_MATERIAL,{env['sky_material']}}}, fogColor=rgba8({env['fog_color']}u);",
+        ]
+    high = [0] + [n.get("terrain_high", 0) for n in project.defs]
+    if max(high).bit_length() > 32:
+        lines.append(f"#define APP_TERRAIN_WORDS {(max(high).bit_length()+31)//32}")
+        lines.append("constexpr unsigned short terrainIds[]={" + ",".join(str(v.bit_length()) for v in high) + "};")
+    elif any(high):
+        lines.append("#define APP_WIDE_TERRAIN 1")
+        lines.append("constexpr unsigned terrainHigh[]={" + ",".join(f"{v}u" for v in high) + "};")
     if project.particles:
         from .particles import emitter_data
         lines.extend(emitter_data(project.defs))
+        lines.append(f"#define TRAIL_SCALE {data.get('trail_scale', 1)}")
     animated = set(rig.slots(data))
     raw = bytearray()
     offsets = []
-    for stream in data["shape_streams"]:
+    meshes = data.get("mesh_streams", set())
+    if meshes:
+        lines.append("#define WITH_INDEXED_MESH 1")
+    for slot, stream in enumerate(data["shape_streams"]):
         offsets.append(len(raw) // 4)
-        raw.extend(struct.pack(f"<{len(stream)}i", *stream))
+        raw.extend(indexed_mesh(stream) if slot in meshes else struct.pack(f"<{len(stream)}i", *stream))
     if raw and len((deflate if dense else build.compress_models)(bytes(raw))) < len(raw):
         lines.append(packed("vertexData", bytes(raw), dense, store))
         lines.append("int32_t vertices[vertexDataBytes/4];")
@@ -581,15 +884,9 @@ def assets(project, atlas):
     meta = ["{}"]
     ids = {id(n): i for i, n in enumerate(project.defs, 1)}
 
-    def number(v):
-        if not math.isfinite(v):
-            raise ValueError("Número 3D inválido")
-        return f"{float(v)}f"
-
-    def vector(v):
-        return "{" + ",".join(number(x) for x in v) + "}"
-
     if project.vehicles:
+        if os.getenv("C3D_APP_WHEEL_FIT") == "1":
+            lines.append("#define C3D_WHEEL_FIT 1")
         wheels = []
         for i, n in enumerate(project.defs, 1):
             if n["type"] != "VehicleWheel3D":
@@ -601,14 +898,19 @@ def assets(project, atlas):
             "constexpr struct WheelSpec {int def; unsigned meshes; Triple mount,rotation,direction,axle;} "
             "wheelDefs[]={" + (",".join(wheels) or "{}") + "};"
         )
+    mask_suffix = "ull" if data.get("wide_meshes") else "u"
     if project.mesh_scale:
-        pivots = [[0, 0, 0] for _ in range(32)]
+        pivots = [[0, 0, 0] for _ in range(64 if data.get("wide_meshes") else 32)]
         for n in project.defs:
             if "mesh_pivot" in n and "mesh_slot" in n:
                 pivots[n["mesh_slot"]] = n["mesh_pivot"]
         lines.append("constexpr Triple meshPivot[]={" + ",".join(map(vector, pivots)) + "};")
     if project.lamps:
         lamps = project.data["lamp_defaults"]
+        if project.live_sun:
+            lines.append("constexpr unsigned lampColor[]={" + ",".join(
+                str(int.from_bytes(lamp["color"].to_bytes(3, "big"), "little") | 0xff000000) + "u"
+                for lamp in lamps) + "};")
         indices = [0] + [n.get("light_slot", -1) + 1 for n in project.defs]
         shadows = sum(1 << i for i, lamp in enumerate(lamps) if lamp["shadow"])
         if "omni_range" in project.fields:
@@ -623,12 +925,15 @@ def assets(project, atlas):
     auto_center = False
     for i, n in enumerate(project.defs, 1):
         b = n.get("body3")
-        if n.get("link3") or n.get("vehicle") or n.get("vehicle3"):
+        if n.get("vehicle") or n.get("vehicle3"):
             raise ValueError("APP1: nó físico ainda não suportado em " + n["path"])
         if b:
             static_grid = n["type"] == "GridMap" and b["kind"] == 0
-            if len(bodies) >= 256 or (not static_grid and len(b["shapes"]) > 32):
-                raise ValueError("APP1: máximo de 256 corpos e 32 formas por corpo")
+            if len(bodies) >= 256:
+                raise ValueError("APP1: máximo de 256 corpos")
+            limit = 16384 if b["kind"] == 0 else 32
+            if len(b["shapes"]) > limit:
+                raise ValueError(f"{n['path']}: máximo de {limit} formas por corpo")
             first = len(shapes)
             for index, s in enumerate(b["shapes"]):
                 off = 0
@@ -644,8 +949,14 @@ def assets(project, atlas):
                 elif s.get("vertices") or s.get("plane"):
                     raise ValueError("APP1: forma sem buffer em " + n["path"])
                 child = ids[id(n["children"][s["child"]])] if "child" in s else 0
+                # Low two bits describe sidedness and height-map winding. A split
+                # mesh keeps its original triangle indices in the upper bits.
+                mode = int(s.get("backface_collision", False))
+                if s.get("heightmap"):
+                    mode = 3 if jolt and s.get("heightmap_mesh") else 2
+                mode |= s.get("first_face", 0) << 2
                 collider_bytes.extend(struct.pack(
-                    "<5i9f", child, s["kind"], s.get("index", index), off,
+                    "<iHH3i9f", child, s["kind"], mode, s.get("index", index), off,
                     count, *s["p"], *s["r"], *s["half"]
                 ))
                 shapes.append(
@@ -654,6 +965,7 @@ def assets(project, atlas):
                         [
                             str(child),
                             str(s["kind"]),
+                            str(mode),
                             str(s.get("index", index)),
                             str(off),
                             str(count),
@@ -688,7 +1000,7 @@ def assets(project, atlas):
                             str(1 if n.get("type") in ("RigidBody3D", "VehicleBody3D") else b["kind"]),
                             str(first),
                             str(len(shapes) - first),
-                            str(mask << shift) + "u",
+                            str(mask << shift) + mask_suffix,
                             number(b.get("mass", 1)),
                             number(b.get("friction", 1)),
                             number(b.get("bounce", 0)),
@@ -727,6 +1039,7 @@ def assets(project, atlas):
             + 2 * int(n.get("collide_with_areas", False))
             + 4 * int(n.get("hit_from_inside", False))
             + 8 * int(n.get("hit_back_faces", True))
+            + 32 * int(jolt is not None and n["type"] == "ShapeCast3D")
         )
         cast = n.get("cast", {})
         meta.append(
@@ -741,7 +1054,7 @@ def assets(project, atlas):
                                 1 << n["mesh_slot"] if "mesh_slot" in n else 0,
                             )
                         )
-                        + "u",
+                        + mask_suffix,
                         int(n.get("live_camera", False)),
                         int(n.get("exclude_parent", False)),
                         flags,
@@ -822,10 +1135,10 @@ def link(source, include, target, *, bullet_kib=None, profile_steps=False):
                          compact=compact)
         except build_native.AppSizeError:
             if not compact and "#define C3D_FAST_PAINT" in (source.parent / "model.inc").read_text().splitlines():
-                print("APP1 excedeu 512 KiB. Recompilando com geometria compacta.")
+                print("APP1 excedeu o limite nativo. Recompilando com geometria compacta.")
                 compact = True
             elif indexed and "C3D_HULL_INDEX" not in os.environ:
-                print("APP1 excedeu 512 KiB. Recompilando sem o índice convexo.")
+                print("APP1 excedeu o limite nativo. Recompilando sem o índice convexo.")
                 indexed = False
             else:
                 raise
@@ -841,7 +1154,9 @@ def _link(source, include, target, bullet_kib, profile_steps, indexed, *, compac
     lto = "#define COMPACT_RUNTIME 1" in defines
     sdk, tc, objects = build_native.compile_sources(
         ["bullet"], bullet_kib=bullet_kib, profile_steps=profile_steps, hull_index=indexed, lto=lto,
+        app_arena=True,
         vehicles="#define WITH_VEHICLES 1" in defines,
+        indexed_mesh="#define WITH_INDEXED_MESH 1" in defines,
     )
     work = source.parent
     optimization = os.environ.get("C3D_APP_OPT", "s")
@@ -864,6 +1179,7 @@ def _link(source, include, target, bullet_kib, profile_steps, indexed, *, compac
                 "-std=c++17",
                 "-O" + optimization,
                 *(["-flto=auto", "-fno-devirtualize-speculatively"] if lto else []),
+                *(["-DC3D_APP_ARENA"] if src.name == "raster.cpp" else []),
                 *(["-DC3D_PROFILE_STEPS"] if profile_steps and src == source else []),
                 *([] if indexed else ["-DC3D_SKIP_HULL_INDEX"]),
                 *(["-DC3D_COMPACT_GEOMETRY"] if compact else []),

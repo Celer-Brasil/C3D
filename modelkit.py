@@ -8,24 +8,37 @@ import numpy as np
 GLOW, DOUBLE, VERTEX_RGB = 1, 2, 4
 
 
-def texture565(image, max_size=128, repeat=(True, True), *, mipmaps=0):
-    """Imagem Pillow -> textura opaca C3M2, origem no canto superior esquerdo."""
+def texture565(image, max_size=128, repeat=(True, True), *, mipmaps=0, alpha=None, cutoff=None):
+    """C3M2 RGB565, or RGBA4444 for an APP1 material with coverage."""
     from PIL import Image
     if type(max_size) is not int or not 1 <= max_size <= 512:
         raise ValueError("Limite de textura deve ser inteiro entre 1 e 512")
     if type(mipmaps) is not int or not 0 <= mipmaps <= 9:
         raise ValueError("Use de 0 a 9 niveis extras de textura")
-    image = image.convert("RGB")
+    if alpha is not None and not 0 <= alpha <= 1:
+        raise ValueError("Fator alfa fora de 0..1")
+    if cutoff is not None and (alpha is None or not 0 <= cutoff <= 1):
+        raise ValueError("Recorte requer alfa e limite em 0..1")
+    image = image.convert("RGBA" if alpha is not None else "RGB")
     image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
     clamp = int(not repeat[0]) | int(not repeat[1]) << 1
+    if alpha is not None:
+        clamp |= 64
     # Cada nivel tem cabecalho C3M2. O leitor antigo usa apenas os bits 0 e 1.
     levels = min(mipmaps, max(image.size).bit_length()-1)
     blob = bytearray()
     for remaining in range(levels, -1, -1):
         blob += bytes(-len(blob) % 4)
         blob += struct.pack("<HHI", *image.size, clamp | remaining << 2)
-        r, g, b = np.asarray(image, dtype=np.uint16).transpose(2, 0, 1)
-        pixels = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+        channels = np.asarray(image, dtype=np.uint16).transpose(2, 0, 1)
+        r, g, b = channels[:3]
+        if alpha is None:
+            pixels = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+        else:
+            coverage = channels[3] * (alpha / 255)
+            if cutoff is not None:
+                coverage = coverage >= cutoff
+            pixels = ((r >> 4) << 12) | ((g >> 4) << 8) | ((b >> 4) << 4) | np.rint(coverage*15).astype(np.uint16)
         blob += pixels.astype("<u2").tobytes()
         if remaining:
             image = image.resize(tuple(max(1, n//2) for n in image.size), Image.Resampling.BOX)
@@ -36,13 +49,14 @@ def _check_texture(texture):
     if not isinstance(texture, bytes) or len(texture) < 8:
         raise ValueError("Use texture565 para criar a textura")
     w, h, mode = struct.unpack_from("<HHI", texture)
-    if not (1 <= w <= 512 and 1 <= h <= 512 and mode >> 2 < max(w, h).bit_length()):
+    levels = (mode & ~64) >> 2
+    if not (1 <= w <= 512 and 1 <= h <= 512 and levels < max(w, h).bit_length()):
         raise ValueError("Textura RGB565 invalida")
     end = 0
-    for remaining in range(mode >> 2, -1, -1):
+    for remaining in range(levels, -1, -1):
         at = (end+3) & ~3
         end = at+8+2*w*h
-        if end > len(texture) or struct.unpack_from("<HHI", texture, at) != (w,h,(mode & 3) | remaining << 2):
+        if end > len(texture) or struct.unpack_from("<HHI", texture, at) != (w,h,(mode & 67) | remaining << 2):
             raise ValueError("Nivel de textura RGB565 invalido")
         w, h = max(1, w//2), max(1, h//2)
     if end != len(texture):

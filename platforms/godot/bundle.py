@@ -198,7 +198,7 @@ def warm_level(levels):
     return None
 
 
-def native(levels, commands, large=False):
+def native(levels, commands, large=False, triangle_capacity=5000):
     warm = warm_level(levels)
     declarations, draw, step = [], [], []
     shared = levels[0][0].shared
@@ -236,11 +236,11 @@ def native(levels, commands, large=False):
                 step.append(f"s.ocean.hulls |= ObjectMask(1) << {slot}; s.ocean.support[{slot}] = {slot+1};")
                 step.append(f"s.ocean.hull[{slot}] = {{{float(length)}f, {float(width)}f, {{}}, {{}}}};")
         if program.sway:
-            step.append(f"s.sway.mask = {program.sway}u; s.sway.follow = {follow if follow is not None else -1};")
+            step.append(f"s.sway.mask = {program.sway}ull; s.sway.follow = {follow if follow is not None else -1};")
         if cache[2]:
-            step.append(f"s.layerMask = {cache[2]}u;")
+            step.append(f"s.layerMask = {cache[2]}ull;")
         if cache[1]:
-            step.append(f"cacheStatic(s, {cache[0]}u);")
+            step.append(f"cacheStatic(s, {cache[0]}ull);")
         if i == warm:
             step.extend(["if (ms == -1) return primeLayer(scratch, axes);",
                          "s.layerReady = s.sway.ready = s.scripts.cached;"])
@@ -269,7 +269,7 @@ def native(levels, commands, large=False):
         step.append("break; }")
     return "\n".join([
         "#ifdef C3D_DECLARE_STATE", "#define C3D_SCRIPT_STATE C3DScriptState",
-        *(["#define C3D_MAX_TRIANGLES 5000"] if large else []),
+        *([f"#define C3D_MAX_TRIANGLES {triangle_capacity}"] if large else []),
         *(["#define C3D_STATIC_GEOMETRY"] if all(scene[0].static_geometry for scene in levels) else []),
         *(["#define C3D_STATIC_LAYER"] if any(scene[3][2] for scene in levels) else []),
         *([f"#define C3D_LIGHT_CACHE_VERTS {capacity}"] if capacity else []),

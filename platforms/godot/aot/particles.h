@@ -43,7 +43,8 @@ bool advanceBursts(float dt) {
 
 #endif
 
-static void drawParticle(const Burst &s, float fraction, float px, float py, float pz) {
+static void drawParticle(const Burst &s, float fraction, float px, float py, float pz,
+                         uint16_t *target = nullptr, int scale = 1, float cs = 1, float sn = 0) {
     float frame=fraction*16;
     int k=lo(15,int(frame));
     float width=s.size[k]+(s.size[k+1]-s.size[k])*(frame-k);
@@ -54,15 +55,30 @@ static void drawParticle(const Burst &s, float fraction, float px, float py, flo
     int color=pixel(mixPixel(pixel(c),32-weight,lanes(next)*weight));
     float pos[3];
     if (!projectOverlay(px,py,pz,pos)) return;
-    float size=width*pos[2];
+    int stride = target ? SX / scale : screen->stride;
+    if (!target) target = screen->pixels;
+    pos[0] /= scale;
+    pos[1] /= scale;
+    float size=width*pos[2]/scale;
     if (size<1 || pos[0]+size<0 || pos[1]+size<0 ||
-        pos[0]-size>SX || pos[1]-size>SY) return;
-    int side=lo(192,roundToInt(size)), x=roundToInt(pos[0])-side/2, y0=roundToInt(pos[1])-side/2;
-    for (int row=hi(0,-y0);row<lo(side,SY-y0);++row) {
+        pos[0]-size>SX/scale || pos[1]-size>SY/scale) return;
+    int side=lo(192/scale,roundToInt(size)), x=roundToInt(pos[0])-side/2, y0=roundToInt(pos[1])-side/2;
+    for (int row=hi(0,-y0);row<lo(side,SY/scale-y0);++row) {
         const auto *mask=s.mask+16*(row*16/side);
-        auto *dst=screen->pixels+(row+y0)*screen->stride;
-        for (int col=hi(0,-x);col<lo(side,SX-x);++col) {
-            int alpha=(mask[col*16/side]*opacity+16)>>5;
+        auto *dst=target+(row+y0)*stride;
+        for (int col=hi(0,-x);col<lo(side,SX/scale-x);++col) {
+            int sample;
+#ifdef WITH_TRAIL_MOTION
+            if (cs != 1 || sn != 0) {
+                float u = (col + .5f) * (16.f/side) - 8;
+                float v = (row + .5f) * (16.f/side) - 8;
+                float x = 8 + u*cs + v*sn, y = 8 - u*sn + v*cs;
+                if (x < 0 || y < 0 || x >= 16 || y >= 16) continue;
+                sample = s.mask[int(y)*16 + int(x)];
+            } else
+#endif
+                sample = mask[col*16/side];
+            int alpha=(sample*opacity+16)>>5;
             if (!alpha) continue;
             auto &out=dst[x+col];
             if (!s.additive) {
@@ -87,7 +103,7 @@ bool advanceParticles(float dt) {
 #if BURST_COUNT
     repaint = advanceBursts(dt);
 #endif
-#if TRAIL_COUNT
+#if TRAIL_COUNT && TRAIL_SCALE == 1
     repaint |= trailDirty;
     for (const auto &state : trailState) repaint |= state.live != 0;
     trailDirty = false;
@@ -96,7 +112,7 @@ bool advanceParticles(float dt) {
 }
 
 void drawParticles() {
-#if TRAIL_COUNT
+#if TRAIL_COUNT && TRAIL_SCALE == 1
     drawTrails();
 #endif
 #if BURST_COUNT

@@ -5,6 +5,17 @@
 #include <new>
 
 extern "C" void nes_arena_use(void*, uint32_t);
+#ifdef C3D_APP_ARENA
+// The packer appends this arena AFTER the linked BSS. No instruction can
+// refer to its contents via PC-relative addressing. Even under LTO, the
+// only address is a data relocation read through the volatile slot.
+extern "C" {
+struct AppArena { uint32_t magic, bytes; uint8_t* base; };
+static_assert(sizeof(AppArena) == 12);
+__attribute__((used, externally_visible))
+volatile AppArena c3d_app_arena = {0x314d4152, C3D_BULLET_KIB * 1024u, nullptr};
+}
+#endif
 using Init = void (*)();
 extern "C" Init __init_begin[], __init_end[];
 static intptr_t unwind[5];
@@ -95,6 +106,10 @@ extern "C" __attribute__((aligned(4))) uint32_t core_world(void* scratch, int32_
         return 0;
     }
     if (!initialized) {
+#ifdef C3D_APP_ARENA
+        if (!c3d_app_arena.base) { failed = true; return 0; }
+        nes_arena_use(c3d_app_arena.base, C3D_BULLET_KIB * 1024u);
+#else
 #ifdef C3D_BULLET
 #ifndef C3D_BULLET_KIB
 #define C3D_BULLET_KIB 1536
@@ -104,6 +119,7 @@ extern "C" __attribute__((aligned(4))) uint32_t core_world(void* scratch, int32_
         alignas(16) static uint8_t arena[768*1024];
 #endif
         nes_arena_use(arena, sizeof(arena));
+#endif
         for (Init* fn = __init_begin; fn != __init_end; ++fn) (*fn)();
         initialized = true;
     }
@@ -158,6 +174,9 @@ extern "C" float sinf(float x) {
     if(x>pi/2) x=pi-x;
     if(x< -pi/2) x= -pi-x;
     float u=x*x;
+    // Keep the cubic correction until the last addition. Rounding sin(x)/x
+    // near one can reverse the order of two almost level Box2D witnesses.
+    if(fabsf(x)<.2f) return x+x*u*(-1.f/6+u*(1.f/120-u/5040));
     return x*(1+u*(-1.f/6+u*(1.f/120+u*(-1.f/5040+u*(1.f/362880-u/39916800)))));
 }
 extern "C" float cosf(float x) {
@@ -171,6 +190,16 @@ extern "C" float atan2f(float y,float x) {
     float a=fabsf(x),b=fabsf(y);
     if (a==0 && b==0) return 0;
     float z=a<b?a/b:b/a;
+    // Preserve the rounding residual of y/x with one RV32F fused
+    // operation. For small rotations, adding it with the cubic correction
+    // avoids rounding the angle twice before the next contact solve.
+    if(x>0 && z<.4f && a>=b) {
+        float u=z*z;
+        float series=1.f/3-u*(1.f/5-u*(1.f/7-u*(1.f/9-u*(1.f/11-u*(1.f/13-u*(1.f/15-u/17))))));
+        float residual=__builtin_fmaf(-z,a,b)/a;
+        float angle=z+(residual-z*u*series);
+        return y<0?-angle:angle;
+    }
     bool shift=z>0.414213562f;
     if(shift) z=(z-1)/(z+1);
     float u=z*z;

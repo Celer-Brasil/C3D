@@ -16,7 +16,7 @@ static const Texture* mipLevel(const Mapping& map, Vec center) {
     const float u = center.x*depth, v = center.y*depth;
     const float du = upper(size(map.dx.x-u*map.dx.z),size(map.dy.x-u*map.dy.z))*depth;
     const float dv = upper(size(map.dx.y-v*map.dx.z),size(map.dy.y-v*map.dy.z))*depth;
-    for (unsigned left = image->clamp >> 2; left && left <= 9; --left) {
+    for (unsigned left = (image->clamp & ~64u) >> 2; left && left <= 9; --left) {
         if (upper(du*image->width,dv*image->height) < 2.0f) break;
         image = nextMip(image);
     }
@@ -100,6 +100,13 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
         }
     }
 #endif
+#ifdef C3D_ALPHA_TEXTURES
+    // The opaque fallback would fill all holes and occlude objects behind them.
+    if (tex && (tex->image->clamp & 64) && o.mapped >= C3D_TEXTURE_TRIS/2) {
+        ++o.dropped;
+        return;
+    }
+#endif
     if (o.refs + uint32_t(i1 - i0 + 1) > kRefs / 2) { ++o.dropped; return; }
     o.refs += uint32_t(i1 - i0 + 1);
     o.rows[o.count++] = uint32_t(top << 16 | bottom);
@@ -129,7 +136,7 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
         map.dy = (q*ux - p*vx)*inv;
         map.at = origin + map.dx*ox + map.dy*oy;
 #ifdef C3D_MIPMAPS
-        if (s.mipmaps && (map.image->clamp >> 2)) {
+        if (s.mipmaps && (map.image->clamp & 60)) {
             map.image = mipLevel(map,origin + (p+q)*(1.0f/3));
             if (map.image != tex->image) ++o.minified;
         }
@@ -141,7 +148,7 @@ static void addTri(const State& s, Batch& o, const Projected* const v[3], const 
         // Distant GridMap triangles can exhaust the perspective mapping
         // pool. Keep their material using one sample of the coarsest mip.
         const Texture* image = tex->image;
-        for (unsigned n = image->clamp >> 2; n && n <= 9; --n) image = nextMip(image);
+        for (unsigned n = (image->clamp & ~64u) >> 2; n && n <= 9; --n) image = nextMip(image);
         const auto* data = reinterpret_cast<const uint16_t*>(image+1);
         const unsigned rgb = data[(image->height / 2)*image->width + image->width / 2];
         for (int i = 0; i < 3; ++i) {

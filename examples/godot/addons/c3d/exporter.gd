@@ -41,6 +41,22 @@ var ocean := false
 var storm := ""
 var atmosphere: Dictionary = {}
 var errors: PackedStringArray = []
+# Perdas aceitaveis na S31: o no existe no PC e some ou muda na placa. Entram
+# no relatorio em vez de so passarem pelo Output do editor.
+var warnings: PackedStringArray = []
+# Teclas, botoes e gamepad do InputMap que o runtime da S31 le pelo barramento Input.
+var actions_bus: Dictionary = {}
+
+
+func _warn(message: String) -> void:
+	warnings.append(message)
+	push_warning(message)
+
+
+# Codigos HID do barramento Input do CelerOS para as teclas do _actions().
+const BUS_KEYS := {KEY_A: 4, KEY_D: 7, KEY_W: 26, KEY_S: 22, KEY_E: 8, KEY_SPACE: 44, KEY_ENTER: 40,
+	KEY_LEFT: 80, KEY_RIGHT: 79, KEY_UP: 82, KEY_DOWN: 81}
+const DIRECTIONS := ["left", "right", "up", "down", "accept"]
 
 
 # Godot olha para -Z, com Y para cima. C3D olha para +X, com Z para cima.
@@ -52,6 +68,10 @@ func _texture(surface: Dictionary, mat: BaseMaterial3D, arrays: Array, path: Str
 	var tex := mat.albedo_texture
 	if not tex:
 		return
+	if mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		surface.alpha = mat.albedo_color.a
+		if mat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+			surface.cutoff = mat.alpha_scissor_threshold
 	if arrays[Mesh.ARRAY_TEX_UV] == null or mat.uv1_triplanar:
 		errors.append(path + ": forneca UV1 sem projecao triplanar.")
 		return
@@ -70,7 +90,9 @@ func _texture(surface: Dictionary, mat: BaseMaterial3D, arrays: Array, path: Str
 			return
 		var factor := minf(1.0, 128.0 / maxi(image.get_width(), image.get_height()))
 		if factor < 1:
+			var original := maxi(image.get_width(), image.get_height())
 			image.resize(maxi(1, roundi(image.get_width() * factor)), maxi(1, roundi(image.get_height() * factor)), Image.INTERPOLATE_LANCZOS)
+			_warn(path + ": textura de %d px reduzida para %d px na S31." % [original, maxi(image.get_width(), image.get_height())])
 		texture_ids[tex] = textures.size()
 		textures.append(Marshalls.raw_to_base64(image.save_png_to_buffer()))
 	var uv: Array[Array] = []
@@ -107,7 +129,11 @@ func _mesh(node: MeshInstance3D, world: Transform3D, path: String, tint := Color
 		var emission := Color(0, 0, 0, 0)
 		if material:
 			var mat := material as BaseMaterial3D
-			if not mat or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED \
+			var cutout := mat != null and OS.get_cmdline_user_args().has("--native-app") \
+					and mat.albedo_texture != null and not mat.vertex_color_use_as_albedo \
+					and mat.blend_mode == BaseMaterial3D.BLEND_MODE_MIX \
+					and mat.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]
+			if not mat or (mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and not cutout) \
 					or mat.cull_mode == BaseMaterial3D.CULL_FRONT or mat.emission_texture:
 				errors.append(path + ": use cor de albedo opaca e descarte traseiro ou desativado.")
 				return
@@ -173,7 +199,7 @@ func _mesh(node: MeshInstance3D, world: Transform3D, path: String, tint := Color
 				errors.append(path + ": use pesos em todas as superficies.")
 				return
 		if skin.mixed:
-			push_warning("%s: %d vertices com varios pesos. Usando o osso dominante." % [path, skin.mixed])
+			_warn("%s: %d vertices com varios pesos. Usando o osso dominante." % [path, skin.mixed])
 		skins[node] = skin
 	elif node.skin:
 		errors.append(path + ": Skin sem pesos.")
@@ -282,8 +308,24 @@ func _environment(env: Environment, path: String) -> void:
 	if env.background_mode == Environment.BG_COLOR:
 		var background := env.background_color * env.background_energy_multiplier
 		surroundings.background = background.clamp().to_rgba32() >> 8
+	elif env.background_mode == Environment.BG_CLEAR_COLOR:
+		# Como no Godot: a clear color do projeto pinta o fundo.
+		surroundings.background = _clear_color()
+	elif env.background_mode == Environment.BG_SKY and env.sky and env.sky.sky_material is ProceduralSkyMaterial and OS.get_cmdline_user_args().has("--native-app"):
+		pass # The native scene compiler exports the sky and its material bindings.
+	elif env.background_mode == Environment.BG_SKY and env.sky and env.sky.sky_material is ShaderMaterial and OS.get_cmdline_user_args().has("--native-app"):
+		var cube := Spatial.cube_sky(env.sky.sky_material)
+		if cube.is_empty():
+			_warn(path + ": shader de céu sem suporte, esperado samplerCube com EYEDIR. A S31 usa a clear color.")
+		else:
+			cube.gain *= env.background_energy_multiplier
+			var basis := Basis.from_euler(env.sky_rotation).inverse()
+			cube.rotation = []
+			for v: Vector3 in [basis.x,basis.y,basis.z]:
+				cube.rotation.append([v.x,v.y,v.z])
+			surroundings.cubemap = cube
 	elif env.background_mode != Environment.BG_CLEAR_COLOR:
-		push_warning(path + ": use fundo Color para exportar a cor do ceu.")
+		_warn(path + ": a S31 não exporta céu, panorama nem pós-processo. Use fundo Color para pintar a mesma cor do PC.")
 	match env.ambient_light_source:
 		Environment.AMBIENT_SOURCE_COLOR:
 			var ambient := env.ambient_light_color * env.ambient_light_energy
@@ -291,7 +333,7 @@ func _environment(env: Environment, path: String) -> void:
 		Environment.AMBIENT_SOURCE_DISABLED:
 			surroundings.ambient = 0
 		_:
-			push_warning(path + ": para controlar a luz ambiente use Color ou Disabled.")
+			_warn(path + ": para controlar a luz ambiente use Color ou Disabled.")
 
 
 # Adaptador opcional para a camada de clima antes do HUD. A tela tem
@@ -417,6 +459,7 @@ func _visit(node: Node, parent: Transform3D, path: String) -> void:
 			margem = 0.0
 		cameras.append({"path": path, "deadzone": margem, "current": node.current, "eye": _xyz(world.origin),
 			"forward": _xyz(-basis.z), "fov": node.fov, "vertical": node.keep_aspect == Camera3D.KEEP_HEIGHT,
+			"viewport": _viewport(),
 			"valid": node.projection == Camera3D.PROJECTION_PERSPECTIVE and is_zero_approx(basis.x.y)
 				and basis.y.y > 0 and is_zero_approx(node.h_offset) and is_zero_approx(node.v_offset)})
 	elif node is DirectionalLight3D or node is OmniLight3D or node is SpotLight3D:
@@ -433,9 +476,22 @@ func _visit(node: Node, parent: Transform3D, path: String) -> void:
 			light.inner = node.spot_angle / (1.0 + 0.5 * node.spot_angle_attenuation)
 		lights.append(light)
 	elif node.get_class() not in ["Node3D", "Node", "Marker3D", "Path3D", "PathFollow3D", "StaticBody3D", "CollisionShape3D", "CharacterBody3D"]:
-		push_warning(path + ": ignorando " + node.get_class())
+		_warn(path + ": ignorando " + node.get_class() + " na S31. O no continua no PC e no Android.")
 	for child in node.get_children():
 		_visit(child, world, path + "/" + str(child.name))
+
+
+static func _clear_color() -> int:
+	var color: Color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color", Color(0.3, 0.3, 0.3))
+	return color.clamp().to_rgba32() >> 8
+
+
+# A proporcao da viewport do projeto. Godot abre o campo vertical da Camera3D e
+# mostra na horizontal o que cabe nela; a S31 usa a mesma referencia em vez do
+# formato 1024:600 do painel.
+static func _viewport() -> Array:
+	return [ProjectSettings.get_setting("display/window/size/viewport_width", 1152),
+		ProjectSettings.get_setting("display/window/size/viewport_height", 648)]
 
 
 # Extrair o modelo sem inserir a instancia na arvore ou executar _ready.
@@ -620,9 +676,12 @@ func _behaviors(root: Node) -> void:
 	errors.append_array(animation.errors)
 
 
-# Preservar os nomes do Input Map. O arraste representa WASD ou setas.
+# Preservar os nomes do Input Map. O arraste representa WASD ou setas. Teclado,
+# gamepad e mouse do projeto viram tambem o barramento Input da S31 (bus): o
+# runtime 3D le os mesmos codigos HID e o estado do gamepad a cada quadro.
 func _actions() -> Dictionary:
 	var result := {}
+	var bus := {"left": [], "right": [], "up": [], "down": [], "accept": [], "pad": false}
 	var keys := {KEY_A: "left", KEY_D: "right", KEY_W: "up", KEY_S: "down",
 		KEY_E: "accept", KEY_SPACE: "accept", KEY_ENTER: "accept",
 		KEY_LEFT: "left", KEY_RIGHT: "right", KEY_UP: "up", KEY_DOWN: "down"}
@@ -632,11 +691,27 @@ func _actions() -> Dictionary:
 			continue
 		var action := key.trim_prefix("input/")
 		for event in ProjectSettings.get_setting(key).get("events", []):
+			var direction := ""
 			if event is InputEventKey:
 				var code: int = event.physical_keycode if event.physical_keycode else event.keycode
-				if keys.has(code):
-					result[action] = keys[code]
-					break
+				direction = keys.get(code, "")
+				if direction and BUS_KEYS.has(code) and BUS_KEYS[code] not in bus[direction]:
+					bus[direction].append(BUS_KEYS[code])
+			elif event is InputEventJoypadButton:
+				# A e o clique esquerdo agem; o direcional e o analógico movem.
+				var dpad := {JOY_BUTTON_DPAD_UP: "up", JOY_BUTTON_DPAD_DOWN: "down",
+					JOY_BUTTON_DPAD_LEFT: "left", JOY_BUTTON_DPAD_RIGHT: "right"}
+				direction = "accept" if event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X] else dpad.get(event.button_index, "")
+				bus.pad = true
+			elif event is InputEventJoypadMotion:
+				bus.pad = true
+			elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+				direction = "accept"
+			if direction:
+				result[action] = direction
+				break
+	if not result.is_empty():
+		actions_bus = bus
 	return result
 
 
@@ -666,8 +741,11 @@ func extract(root: Node) -> Dictionary:
 	_visit(root, Transform3D.IDENTITY, str(root.name))
 	_behaviors(root)
 	_connections(root)
+	# Sem WorldEnvironment, o Godot pinta a clear color do projeto.
+	if surroundings.is_empty():
+		surroundings = {"background": _clear_color()}
 	return {"name": str(root.name), "file": root.scene_file_path, "objects": objects, "scenery": scenery,
-		"controllers": controllers, "ocean": ocean, "regions": regions, "actions": _actions(),
+		"controllers": controllers, "ocean": ocean, "regions": regions, "actions": _actions(), "bus": actions_bus,
 		"events": {"atmosphere": atmosphere, "storm": storm, "autoloads": _autoloads(), "timers": timers, "areas": physics.areas, "links": links,
 			"hud": presentation.hud, "audio": presentation.audio},
 		"environment": surroundings, "lights": lights, "cameras": cameras, "textures": textures, "solids": physics.solids}
@@ -732,6 +810,22 @@ static func app_name(root: Node, native := false) -> String:
 	return "G" + clean.left(15) + ("%08x" % original.hash())
 
 
+# Por que a cena vai para a arvore ES5 em vez do renderizador 3D: o usuario
+# adiciona um corpo rigido e o pipeline inteiro muda. Nomear o motivo.
+static func _canvas_reason(root: Node) -> String:
+	if root is CanvasItem:
+		return "a raiz e um CanvasItem"
+	if root.get_class() == "Node":
+		return "a raiz e um Node com filhos 2D"
+	for kind in ["RigidBody3D", "Joint3D", "RayCast3D", "ShapeCast3D", "SpringArm3D", "SoftBody3D", "PhysicalBoneSimulator3D", "PhysicalBone3D", "AnimatableBody3D", "CollisionObject2D"]:
+		if root.is_class(kind):
+			return "a raiz e um " + kind
+		var found := root.find_children("*", kind, true, false)
+		if not found.is_empty():
+			return "a cena contem " + kind
+	return "a forma da arvore"
+
+
 static func local_tool(variable: String) -> String:
 	var value := OS.get_environment(variable)
 	if value.is_empty() and Engine.is_editor_hint():
@@ -740,6 +834,26 @@ static func local_tool(variable: String) -> String:
 		if settings.has_setting(key):
 			value = settings.get_setting(key)
 	return value
+
+
+# Portas das Guition S31 ao alcance do celerctl, para preencher o dialogo de
+# deploy. Rodar fora da thread do editor: o celerctl pode levar alguns segundos.
+static func detect_devices() -> PackedStringArray:
+	var folder := local_tool("C3D_ROOT")
+	if folder.is_empty():
+		folder = ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
+	var python := folder.path_join(".venv/bin/python")
+	var output: Array = []
+	var script := folder.path_join("platforms/godot/export.py")
+	if not FileAccess.file_exists(script) or OS.execute(python if FileAccess.file_exists(python) else "python3",
+			[script, "--devices"], output, false) != 0:
+		return PackedStringArray()
+	var ports := PackedStringArray()
+	for line in str(output[0]).split("\n"):
+		var port := line.strip_edges()
+		if not port.is_empty() and not port.begins_with("C3D:"):
+			ports.append(port)
+	return ports
 
 
 static func project_options() -> Dictionary:
@@ -771,11 +885,19 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 	var canvas := is_canvas(root) or (app1 and root is CanvasLayer)
 	if app1 and (root is CharacterBody3D or not root.find_children("*","CharacterBody3D",true,false).is_empty()):
 		canvas = true
+	# Qual runtime da S31 recebe a cena, e por que, antes de qualquer erro.
+	if app1:
+		runtime = "APP1 nativo em C++"
+	elif canvas:
+		runtime = "arvore 2D/3D ES5 com fisica Box2D/Bullet: " + _canvas_reason(root)
+	else:
+		runtime = "3D C3D com camera livre e controlador nativo"
 	var builder := folder.path_join("platforms/godot/build2d.py" if canvas else "platforms/godot/build.py")
 	if not FileAccess.file_exists(builder):
 		push_error("C3D: defina C3D_ROOT com o caminho da C3D.")
 		return false
 	var args := PackedStringArray([builder])
+	var report_path := OS.get_environment("C3D_REPORT")
 	var file: FileAccess
 	if app1:
 		if not canvas:
@@ -805,9 +927,17 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 			push_error("C3D: erro ao criar arquivo temporario.")
 			return false
 		var game: bool = "game" in ProjectSettings.get_setting("application/config/tags", PackedStringArray())
-		file.store_string(JSON.stringify({"name": app_name(root), "levels": levels, "game": game}, "", true, true))
+		# adaptive: false desliga a resolucao adaptativa; um objeto ajusta os limites.
+		# A CLI apaga o arquivo na copia temporaria e passa a opcao pelo ambiente.
+		var adaptive: Variant = options.get("adaptive", {})
+		if OS.has_environment("C3D_ADAPTIVE"):
+			adaptive = JSON.parse_string(OS.get_environment("C3D_ADAPTIVE"))
+		file.store_string(JSON.stringify({"name": app_name(root), "levels": levels, "game": game,
+			"adaptive": adaptive}, "", true, true))
 		file.flush()
 		args.append(file.get_path_absolute())
+		if not report_path.is_empty():
+			args.append_array(["--report", report_path])
 	if check:
 		args.append("--check")
 	elif preview:
@@ -820,12 +950,49 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 		args.append_array(["--s31-zip",destination])
 		if store:
 			args.append("--store-zip")
+	if not report_path.is_empty():
+		# Erros, avisos e runtime ja sao conhecidos. O Python funde otimizacoes e
+		# medidas no mesmo arquivo: ele preserva os inteiros que o JSON do Godot nao.
+		# A primeira gravacao descarta o relatorio de uma execucao anterior.
+		_write_report(report_path, check, preview, true)
 	var log: Array = []
 	var python := folder.path_join(".venv/bin/python")
 	var status := OS.execute(python if FileAccess.file_exists(python) else "python3", args, log, true)
-	report = "".join(log).strip_edges()
+	report = "C3D RUNTIME: " + runtime + "\n" + "".join(log).strip_edges()
 	if status != 0:
 		push_error("C3D: falha na exportacao. " + report)
+		if not report_path.is_empty():
+			_write_report(report_path, check, preview)
 		return false
+	if not warnings.is_empty():
+		report += "\nC3D AVISOS: %d perdas na S31\n" % warnings.size() + "\n".join(warnings)
+	if not report_path.is_empty() and canvas:
+		_write_report(report_path, check, preview)
 	print(report)
 	return true
+
+
+var runtime := ""
+
+
+# O Python grava otimizacoes e medidas; aqui entram erros, avisos e o runtime.
+func _write_report(path: String, check: bool, preview: bool, fresh: bool = false) -> void:
+	var data := {}
+	if FileAccess.file_exists(path) and not fresh:
+		var json := JSON.new()
+		if json.parse(FileAccess.get_file_as_string(path)) == OK and json.data is Dictionary:
+			data = json.data
+	var merged := {"name": ProjectSettings.get_setting("application/config/name", "Game"), "runtime": runtime,
+		"errors": Array(errors), "warnings": Array(warnings), "check": check, "preview": preview,
+		"log": report if not report.is_empty() else ""}
+	# O Python grava os diagnosticos do perfil 2D e os limites do 3D: juntar, nao substituir.
+	for key in ["errors", "warnings"]:
+		var known: Array = data.get(key, [])
+		for item in merged[key]:
+			if not known.has(item):
+				known.append(item)
+		merged[key] = known
+	data.merge(merged, true)
+	var out := FileAccess.open(path, FileAccess.WRITE)
+	if out:
+		out.store_string(JSON.stringify(data, "\t") + "\n")

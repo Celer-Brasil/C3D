@@ -30,12 +30,45 @@ def samples(command):
     return rows
 
 
-def test(work, local, report, s31_replay=None):
+def test(work, local, report, s31_replay=None, jolt=False, face_index=False):
     project = work / "lab"
     project.mkdir()
     shutil.copyfile(FIXTURE / "project.godot.in", project / "project.godot")
     for name in ("world.tscn", "world.gd"):
         shutil.copyfile(FIXTURE / name, project / name)
+    if jolt:
+        settings = project / "project.godot"
+        settings.write_text(settings.read_text().replace(
+            "[physics]", '[physics]\n3d/physics_engine="Jolt Physics"\n'
+            "jolt_physics_3d/queries/enable_ray_cast_face_index=" + str(face_index).lower()
+        ))
+        script = project / "world.gd"
+        if face_index:
+            # Force packed colliders and a static compound beyond the single
+            # word mask. Toggle a late child while querying the original ones.
+            scene = project / "world.tscn"
+            with scene.open("a") as output:
+                for i in range(64):
+                    output.write(
+                        f'\n[node name="Pad{i}" type="CollisionShape3D" parent="Surfaces"]\n'
+                        f'position = Vector3({60 + i},0,0)\nshape = SubResource("box")\n'
+                    )
+                output.write('disabled = true\n')
+            source = script.read_text().replace("expected_hill := -1", "expected_hill := 0")
+            script.write_text(source.replace("\tchecks += 1", """
+	face_query.from = Vector3(123, 2, 0)
+	face_query.to = Vector3(123, -2, 0)
+	var pad_hit := space.intersect_ray(face_query)
+	if tick % 2 == 1:
+		if not pad_hit.is_empty():
+			return
+	else:
+		if pad_hit.is_empty() or pad_hit.shape != 66:
+			return
+	$Surfaces/Pad63.disabled = tick % 2 == 0
+	checks += 1"""))
+        else:
+            script.write_text(script.read_text().replace("expected_face := 0", "expected_face := -1"))
     platformer_camera(local, project / "follow_camera.gd")
     ref = samples(
         [
@@ -99,7 +132,9 @@ if __name__ == "__main__":
         "--local", type=Path, help="Raiz do checkout godot-demo-projects"
     )
     parser.add_argument("--report", type=Path, help="Gravar as amostras em JSON")
+    parser.add_argument("--jolt", action="store_true", help="Comparar com Jolt Physics")
+    parser.add_argument("--face-index", action="store_true", help="Ativar o índice de faces no Jolt")
     parser.add_argument("--s31-replay", type=Path, help="ZIP de validação automática de 120 passos na placa")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        test(Path(tmp), args.local, args.report, args.s31_replay)
+        test(Path(tmp), args.local, args.report, args.s31_replay, args.jolt, args.face_index)

@@ -20,7 +20,11 @@ static inline uint32_t modulate(uint32_t light, uint32_t sample) {
 __attribute__((noinline))
 #endif
 static void textureRow(const State& s, const Mapping& map, const Tri& t, uint32_t* px,
-                       const uint32_t* at, int y, int x, int end) {
+                       const uint32_t* at, int y, int x, int end
+#ifdef C3D_DECALS
+                       , uint8_t* receiver, uint8_t slot
+#endif
+                       ) {
     const Texture& image = *map.image;
     const auto* data = reinterpret_cast<const uint16_t*>(map.image+1);
     const uint32_t offset = uint32_t(x-t.x);
@@ -48,7 +52,17 @@ static void textureRow(const State& s, const Mapping& map, const Tri& t, uint32_
             if (near < px[x] >> 16) continue;
             const unsigned col = texel(u,image.width,image.clamp & 1);
             const unsigned row = texel(v,image.height,image.clamp & 2);
-            const uint32_t rgb = data[row*image.width+col];
+            uint32_t rgb = data[row*image.width+col];
+#ifdef C3D_ALPHA_TEXTURES
+            if (image.clamp & 64) {
+                // Keep both the old depth and its decal receiver on a hole.
+                // Ordered coverage is independent of triangle submission order.
+                const unsigned coverage = rgb & 15;
+                if (coverage != 15 && coverage <= dither[x & 3]) continue;
+                const unsigned cr=rgb>>12, cg=(rgb>>8)&15, cb=(rgb>>4)&15;
+                rgb = ((cr*2+cr/8)<<11) | ((cg*4+cg/4)<<5) | (cb*2+cb/8);
+            }
+#endif
             // Luz em 8.8. A nevoa entra depois do albedo e antes do dither.
             uint32_t red = modulate<31>(r >> 8,rgb >> 11);
             uint32_t green = modulate<63>(g >> 8,rgb >> 5 & 63);
@@ -66,6 +80,9 @@ static void textureRow(const State& s, const Mapping& map, const Tri& t, uint32_
                 blue = (blue*(256-fog) >> 8) + s.haze[2]*fog;
             }
             const uint32_t k = unsigned(dither[x & 3]) << 7;
+#ifdef C3D_DECALS
+            receiver[x] = slot;
+#endif
             px[x] = near << 16 | min<uint32_t>(31,(red+k)>>11) << 11 |
                     min<uint32_t>(63,(green+(k>>1))>>10) << 5 | min<uint32_t>(31,(blue+k)>>11);
         }

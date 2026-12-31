@@ -81,7 +81,7 @@ def replay_native(bundle, work, patched):
         assert json.loads(entries["app.json"])["main"] == "main.clrn"
         image = entries["main.clrn"]
         assert image[:4] == b"CLRN" and image[112:116] == b"APP1"
-        assert len(image) <= 512 * 1024
+        build_native.check_app_size(struct.unpack_from("<I", image, 8)[0], len(image))
         assert sum(struct.unpack_from("<II", image, 56)) <= 4 * 1024 * 1024
     binary = build_replay(work, Path(__file__).with_suffix(".cpp"))
 

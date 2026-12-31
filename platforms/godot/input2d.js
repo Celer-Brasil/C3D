@@ -133,10 +133,15 @@ function createInput() {
         if (data.touch) {
             var changed=false;
             for (var i=0;i<data.touch.length;i++) {
-                var name=data.touch[i][0],s=entry(name),value=!!(buttons && buttons[name]);
-                if (!!s.touch!==value) {
-                    s.touch=value;
-                    changed=true;
+                var name=data.touch[i][0],value=!!(buttons && buttons[name]);
+                // Botão com acorde (a+b): vale para cada ação, como no APP1.
+                var held=state[name]?[name]:name.split("+");
+                for (var k=0;k<held.length;k++) {
+                    var s=entry(held[k]);
+                    if (!!s.touch!==value) {
+                        s.touch=value;
+                        changed=true;
+                    }
                 }
             }
             if (changed) refresh();

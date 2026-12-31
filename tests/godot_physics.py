@@ -13,6 +13,8 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parent.parent))
+from platforms.godot.noderun import node  # noqa: E402  (o Node 24 de alguns hosts cai ou trava)
 EXPORT = HERE.parents[1] / "platforms/godot/export.py"
 PROJECTS = {
     "pong": "left_move_up,left_move_down:right_move_up,right_move_down",
@@ -74,8 +76,8 @@ def check(root, name, actions, native=False):
         trace = next(
             line.removeprefix("C3D_ORACLE ") for line in result.splitlines() if line.startswith("C3D_ORACLE ")
         )
-    test = ["node", HERE.with_suffix(".js"), name, output, trace]
-    subprocess.run(test, check=True, timeout=30)
+    test = [HERE.with_suffix(".js"), name, output, trace]
+    node([str(a) for a in test], timeout=30)
     if native:
         if not (output / "world.bin").read_bytes().startswith(b"CLRN"):
             raise RuntimeError("Módulo nativo ausente")

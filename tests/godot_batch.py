@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None):
+def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None, geometry=False):
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "Events"
         fixture = "mixed_physics" if dynamics else "canvas"
@@ -35,6 +35,16 @@ def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None
         subprocess.run([*godot, "--headless", "--import"], env=env, check=True, timeout=90)
         out.mkdir()
         env["C3D_BATCH_TEST"] = str(out)
+        if geometry:
+            saved = project / "c3d.export.json"
+            saved.write_text(json.dumps(dict(version=1, runtime="app1", triangle_budget=12000, raster_triangles=4600)))
+            env["C3D_BATCH_PROFILE"] = "geometry"
+            run = subprocess.run([*godot, "--headless", "--editor"], env=env, check=True, timeout=60,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(run.stdout)
+            assert "GEOMETRY OK" in run.stdout and "SCRIPT ERROR" not in run.stdout
+            assert json.loads(saved.read_text())["triangle_budget"] == 11000
+            return
         if native_app:
             env["C3D_BATCH_APP"] = "1"
         elif dynamics:
@@ -115,10 +125,11 @@ def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--geometry", action="store_true", help="Testar orçamento de triângulos e buffer no editor")
     mode.add_argument("--dynamics", action="store_true", help="Testar seleção automática de Box2D e Bullet no editor")
     mode.add_argument("--physics", type=Path, help="Pasta do projeto kinematic_character para testar CLRN")
     mode.add_argument("--native-app", type=Path, help="Pasta do PinPal para testar APP1 com GDNC")
     mode.add_argument("--profile", type=Path, help="Salvar opções do PinPal ou Archipel com joystick, reabrir e exportar os quatro destinos")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        test_editor(Path(folder) / "export", args.physics, args.dynamics, args.native_app, args.profile)
+        test_editor(Path(folder) / "export", args.physics, args.dynamics, args.native_app, args.profile, args.geometry)

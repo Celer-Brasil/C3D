@@ -1,4 +1,4 @@
-// Label3D with no_depth_test: project the two local axes and sample the
+// Label3D: project the two local axes and sample the
 // same packed glyph coverage as Control. Keep the previous scanlines dirty
 // so moving, hidden and freed labels leave no traces on the retained frame.
 extern "C" bool projectOverlay(float, float, float, float *);
@@ -15,6 +15,10 @@ void updateTextDamage() {
 struct TextPlane {
     float x, y, ax, ay, bx, by, inverse;
     bool linear;
+    float depth = 0, dx = 0, dy = 0, fade = 1;
+    bool visibleAt(int i, int j) const {
+        return !depth || depth + dx*(i+.5f-x) + dy*(j+.5f-y) <= overlaySurface(i,j);
+    }
 
     // Adjacent glyphs share the packed byte stream. Outside the glyph the
     // coverage must be zero, even at the start and end of an odd-width row.
@@ -59,13 +63,14 @@ struct TextPlane {
             for (int i=l; i<r; ++i) {
                 int p = columns[i-l], sx = p >> 4, a = p & 15;
                 int opacity = ((16-a)*line[sx] + a*line[sx+1] + 128) >> 8;
-                if (opacity) blend(row[i], paint, (opacity*(paint>>16)+7)/15);
+                if (opacity && visibleAt(i,j)) blend(row[i], paint, (opacity*(paint>>16)+7)/15);
             }
         }
     }
 
     void glyph(const Glyph &g, float left, float top, int paint) const {
         if (!g.w || !g.h || !(paint >> 16)) return;
+        paint = (paint & 65535) | (roundToInt((paint >> 16)*fade) << 16);
         float cx = left + g.w * .5f, cy = top + g.h * .5f;
         float px = x + ax * cx + bx * cy, py = y + ay * cx + by * cy;
         float w = (__builtin_fabsf(ax)*(g.w+linear) + __builtin_fabsf(bx)*(g.h+linear))*.5f;
@@ -86,7 +91,7 @@ struct TextPlane {
             float v = (dy*ax-dx*ay)*inverse-top;
             for (int i=l; i<r; ++i, u+=by*inverse, v-=ay*inverse) {
                 int a = sample(g,u,v);
-                if (a) blend(row[i], paint, (a*(paint>>16)+7)/15);
+                if (a && visibleAt(i,j)) blend(row[i], paint, (a*(paint>>16)+7)/15);
             }
         }
     }
@@ -95,6 +100,9 @@ struct TextPlane {
 bool projectText(const WorldText &info, V p, TextPlane &plane) {
     float o[3];
     if (!projectOverlay(p.x,p.y,p.z,o)) return false;
+    float fade = overlayFade(info.overlay, p);
+    if (fade <= 0) return false;
+    float zx = 0, zy = 0;
     float unit = basisScale(p) * info.pitch;
     // Fixed size cancels view depth but preserves the camera's field of view.
     if (info.billboard) {
@@ -108,11 +116,19 @@ bool projectText(const WorldText &info, V p, TextPlane &plane) {
         float a[3], b[3];
         if (!projectOverlay(p.x+right.x,p.y+right.y,p.z+right.z,a) ||
             !projectOverlay(p.x+down.x,p.y+down.y,p.z+down.z,b)) return false;
+        if (info.overlay.depth) {
+            zx = overlayFocal()*(1.f/a[2]-1.f/o[2]);
+            zy = overlayFocal()*(1.f/b[2]-1.f/o[2]);
+        }
         plane = {o[0],o[1],a[0]-o[0],a[1]-o[1],b[0]-o[0],b[1]-o[1],0,info.linear};
     }
     float det = plane.ax*plane.by-plane.ay*plane.bx;
     if (__builtin_fabsf(det)<.0001f || (!info.both && det<0)) return false;
     plane.inverse = 1.f/det;
+    plane.depth = info.overlay.depth ? overlayFocal()/o[2] : 0;
+    plane.dx = (zx*plane.by - zy*plane.ay)*plane.inverse;
+    plane.dy = (zy*plane.ax - zx*plane.bx)*plane.inverse;
+    plane.fade = fade;
     return true;
 }
 

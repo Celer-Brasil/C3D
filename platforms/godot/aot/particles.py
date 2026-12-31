@@ -62,6 +62,12 @@ def emitter_data(nodes):
         f"#define BURST_COUNT {len(emitters)}",
         f"#define TRAIL_COUNT {len(trails)}",
     ]
+    if any("motion" in p for p in settings):
+        lines.extend([
+            "#define WITH_TRAIL_MOTION 1",
+            "const float trailMotion[][4]=" + record(vector(p.get("motion", (0, 0, 0, 0)))
+                                                     for p in settings) + ";",
+        ])
     if emitters:
         lines.append("const uint16_t emitters[][2]=" + record(emitters) + ";")
     if trails:

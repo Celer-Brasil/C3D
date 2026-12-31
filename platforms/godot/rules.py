@@ -9,7 +9,7 @@ import re
 import textwrap
 
 
-RUNTIME = """
+RUNTIME = r"""
 function gdEq(a,b) {
     if(a===b) return true;
     if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length) return false;
@@ -17,11 +17,13 @@ function gdEq(a,b) {
     return true;
 }
 function gdCount(a,b) {
+    if(typeof a==="string") return gdCountStr(a,String(b));
     var count=0;
     for(var i=0;i<a.length;i++) if(gdEq(a[i],b)) count++;
     return count;
 }
 function gdFind(a,b) {
+    if(typeof a==="string") return a.indexOf(b);
     for(var i=0;i<a.length;i++) if(gdEq(a[i],b)) return i;
     return -1;
 }
@@ -30,7 +32,11 @@ function gdHas(a,b) {
     if(typeof a==="string") return a.indexOf(b)>=0;
     return Object.prototype.hasOwnProperty.call(a,b);
 }
-function gdErase(a,b) { var i=gdFind(a,b); if(i>=0) a.splice(i,1); }
+function gdErase(a,b) {
+    if(typeof a==="string") return;
+    if(!Array.isArray(a)) { delete a[b]; return; }
+    var i=gdFind(a,b); if(i>=0) a.splice(i,1);
+}
 function gdGet(a,k,b) { return Object.prototype.hasOwnProperty.call(a,k)?a[k]:b; }
 function gdAdd(a,b) { return Array.isArray(a)?(a.length===3?[a[0]+b[0],a[1]+b[1],a[2]+b[2]]:[a[0]+b[0],a[1]+b[1]]):a+b; }
 function gdMul(a,b) { return Array.isArray(a)?(a.length===3?[a[0]*b,a[1]*b,a[2]*b]:[a[0]*b,a[1]*b]):a*b; }
@@ -41,17 +47,136 @@ function gdPosmod(x,n) {
     return r===0 ? 0 : (r<0)!==(n<0) ? r+n : r;
 }
 function gdInt(x) { return x<0?Math.ceil(x):Math.floor(x); }
+// Funcoes globais do Godot 4 com a mesma formula, para os dois compiladores ES5.
+function gdSub(a,b) { return Array.isArray(a)?(a.length===3?[a[0]-b[0],a[1]-b[1],a[2]-b[2]]:[a[0]-b[0],a[1]-b[1]]):a-b; }
+function gdRound(x) { return x<0?-Math.round(-x):Math.round(x); }
+// Divisao do GDScript sem tipo estatico: inteira (truncada) quando os dois valores sao inteiros.
+function gdDiv(a,b) { var q=a/b; return a%1===0 && b%1===0?gdInt(q):q; }
+function gdMod(a,b) { return a%b; }
+function gdFmod(x,y) { return x%y; }
+function gdWrap(x,lo,hi) { return lo+gdPosmod(x-lo,hi-lo); }
+function gdLerp(a,b,t) { return gdAdd(a,gdMul(gdSub(b,a),t)); }
+function gdRemap(x,a,b,c,d) { return c+(x-a)*(d-c)/(b-a); }
+function gdSmoothstep(a,b,x) { var t=Math.max(0,Math.min(1,(x-a)/(b-a))); return t*t*(3-2*t); }
+function gdSnapped(x,s) { return s===0?x:Math.floor(x/s+0.5)*s; }
+function gdEqApprox(a,b) { return a===b || Math.abs(a-b)<Math.max(1e-5,1e-5*Math.abs(a)); }
+function gdZeroApprox(x) { return Math.abs(x)<1e-5; }
+function gdRandRange(a,b) { return a+Math.random()*(b-a); }
+function gdRandi() { return Math.floor(Math.random()*4294967296); }
+function gdRandomize() {}
+function gdRange(a,b,c) {
+    var start=0,stop=a,step=1,n,r=[];
+    if(arguments.length===2) { start=a; stop=b; }
+    else if(arguments.length===3) { start=a; stop=b; step=c; }
+    if(step>0) for(n=start;n<stop;n+=step) r.push(n);
+    else if(step<0) for(n=start;n>stop;n+=step) r.push(n);
+    return r;
+}
+function gdValues(d) { var r=[],k; for(k in d) if(Object.prototype.hasOwnProperty.call(d,k)) r.push(d[k]); return r; }
+function gdSize(a) { return Array.isArray(a)||typeof a==="string"?a.length:a&&typeof a==="object"?Object.keys(a).length:0; }
+function gdEmpty(a) { return gdSize(a)===0; }
+function gdClear(a) {
+    if(Array.isArray(a)) a.length=0;
+    else for(var k in a) if(Object.prototype.hasOwnProperty.call(a,k)) delete a[k];
+}
+// Dictionary e iterado pela chave, como no Godot. Arrays e textos voltam como estao.
+function gdIter(a) { return a&&typeof a==="object"&&!Array.isArray(a)?Object.keys(a):a; }
+function gdBegins(s,p) { return s.indexOf(p)===0; }
+function gdEnds(s,p) { return p.length===0 || s.lastIndexOf(p)===s.length-p.length; }
+function gdReplace(s,a,b) { return a===""?s:s.split(a).join(b); }
+function gdCountStr(s,a) {
+    if(!a) return 0;
+    var n=0,i=0;
+    while((i=s.indexOf(a,i))>=0) { n++; i+=a.length; }
+    return n;
+}
+function gdPad(s,n) { s=String(s); return s.length>=n?s:Array(n-s.length+1).join("0")+s; }
+function gdRepeat(s,n) { return n>0?Array(n+1).join(s):""; }
+function gdTrimPrefix(s,p) { return s.indexOf(p)===0?s.slice(p.length):s; }
+function gdTrimSuffix(s,p) { return p && s.lastIndexOf(p)===s.length-p.length?s.slice(0,s.length-p.length):s; }
+function gdToInt(s) { var v=parseInt(s,10); return isNaN(v)?0:gdInt(v); }
+function gdToFloat(s) { var v=parseFloat(s); return isNaN(v)?0:v; }
+function gdSpec(v,spec) {
+    var m=/^([<>^-]?)(0?)(\d*)(?:\.(\d+))?([a-zA-Z])?$/.exec(spec);
+    var out=String(v),pad,width=+m[3]||0,left=m[1]==="<" || m[1]==="-";
+    if(m[5]==="d") out=String(gdInt(v));
+    if(m[4]!==undefined) out=typeof v==="number"?v.toFixed(+m[4]):out.slice(0,+m[4]);
+    if(m[5]==="x"||m[5]==="X") { out=(gdInt(v)>>>0).toString(16); if(m[5]==="X") out=out.toUpperCase(); }
+    if(m[5]==="o") out=(gdInt(v)>>>0).toString(8);
+    if(m[5]==="c") out=String.fromCharCode(v);
+    if(m[5]==="e") out=Math.abs(v).toExponential(m[4]!==undefined?+m[4]:6);
+    if(width>out.length) {
+        pad=Array(width-out.length+1).join(" ");
+        out=m[2]&&typeof v==="number"?(v<0?"-"+gdPad(out.slice(1),width-1):gdPad(out,width)):
+            m[1]==="^"?pad.slice(0,(width-out.length)>>1)+out+pad.slice(0,width-out.length-((width-out.length)>>1)):
+            left?out+pad:pad+out;
+    }
+    return out;
+}
+// "{}" posicional, "{nome}" por chave e "{{" literal, como String.format.
+function gdFormat(s,values) {
+    var next=0;
+    return s.replace(/\{\{|\}\}|\{([^{}:]*)(?::([^{}]*))?\}/g,function(all,key,spec){
+        if(all==="{{") return "{";
+        if(all==="}}") return "}";
+        // "{}" consome os valores em ordem; "{0}" e "{nome}" escolhem a chave.
+        var k=key===""?next++:key;
+        return gdSpec(Array.isArray(values)?values[+k]:values[k],spec||"");
+    });
+}
+// str() do Godot para print e push_*: numeros, vetores, dicionarios e nos.
+function gdStr(v) {
+    if(typeof v==="number") return String(Math.round(v*1e6)/1e6);
+    if(Array.isArray(v)) return "["+v.map(gdStr).join(", ")+"]";
+    if(v===null || v===undefined) return "<null>";
+    if(typeof v==="object") {
+        if(typeof v.name==="string" && v.children) return v.name;
+        var keys=Object.keys(v),i;
+        for(i=0;i<keys.length;i++) keys[i]=keys[i]+": "+gdStr(v[keys[i]]);
+        return "{"+keys.join(", ")+"}";
+    }
+    return String(v);
+}
+function gdText(args) {
+    var i,out=[];
+    for(i=0;i<args.length;i++) out.push(gdStr(args[i]));
+    return out.join(" ");
+}
+// Metodo como Callable: uma unica funcao amarrada por objeto e nome, para
+// disconnect e is_connected reconhecerem a mesma referencia.
+function gdMethod(o,name) {
+    var m=o.$methods || (o.$methods=Object.create(null));
+    var f=m[name];
+    if(!f) { f=o[name].bind(o); f.$base=o[name]; f.$owner=o; m[name]=f; }
+    return f;
+}
 """
 OPS = {ast.Sub: "-", ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^",
        ast.LShift: "<<", ast.RShift: ">>", ast.Mod: "%", ast.Lt: "<", ast.Gt: ">",
        ast.LtE: "<=", ast.GtE: ">="}
 CALLS = {"posmod": ("gdPosmod", 2), "str": ("String", 1), "int": ("gdInt", 1), "float": ("Number", 1),
-         "mini": ("Math.min", 2), "maxi": ("Math.max", 2), "absi": ("Math.abs", 1)}
+         "mini": ("Math.min", 2), "maxi": ("Math.max", 2), "absi": ("Math.abs", 1),
+         "floor": ("Math.floor", 1), "floorf": ("Math.floor", 1), "floori": ("Math.floor", 1),
+         "ceil": ("Math.ceil", 1), "ceilf": ("Math.ceil", 1),
+         "round": ("gdRound", 1), "roundf": ("gdRound", 1), "roundi": ("gdRound", 1),
+         "pow": ("Math.pow", 2), "powf": ("Math.pow", 2), "fmod": ("gdFmod", 2), "fposmod": ("gdPosmod", 2),
+         "wrapf": ("gdWrap", 3), "lerp": ("gdLerp", 3), "lerpf": ("gdLerp", 3),
+         "remap": ("gdRemap", 5), "smoothstep": ("gdSmoothstep", 3),
+         "snapped": ("gdSnapped", 2), "snappedf": ("gdSnapped", 2),
+         "is_equal_approx": ("gdEqApprox", 2), "is_zero_approx": ("gdZeroApprox", 1),
+         "randf_range": ("gdRandRange", 2), "randi": ("gdRandi", 0), "randomize": ("gdRandomize", 0),
+         "char": ("String.fromCharCode", 1)}
 SCALAR_CALLS = {"is_finite": ("isFinite",1), "absf": ("Math.abs",1), "sin": ("Math.sin",1), "cos": ("Math.cos",1),
                 "atan2": ("Math.atan2",2), "sqrt": ("Math.sqrt",1), "ceili": ("Math.ceil",1),
-                "minf": ("Math.min",2), "maxf": ("Math.max",2)}
+                "minf": ("Math.min",2), "maxf": ("Math.max",2), "tan": ("Math.tan",1), "atan": ("Math.atan",1),
+                "asin": ("Math.asin",1), "acos": ("Math.acos",1), "exp": ("Math.exp",1), "log": ("Math.log",1)}
 SCALAR_OPS = {ast.Add:"+", ast.Mult:"*", ast.Div:"/", ast.Eq:"===", ast.NotEq:"!=="}
 VECTORS = {"RIGHT": [1,0], "LEFT": [-1,0], "UP": [0,-1], "DOWN": [0,1], "ZERO": [0,0]}
+# Metodos de String de um argumento; {a} e o texto e {b} o argumento.
+STRINGS = {"begins_with": "gdBegins({a},{b})", "ends_with": "gdEnds({a},{b})", "contains": "gdHas({a},{b})",
+           "replace": "gdReplace({a},{b})", "count": "gdCount({a},{b})", "to_int": "gdToInt({a})",
+           "pad_zeros": "gdPad({a},{b})", "repeat": "gdRepeat({a},{b})", "trim_prefix": "gdTrimPrefix({a},{b})",
+           "trim_suffix": "gdTrimSuffix({a},{b})", "join": "({b}).join({a})", "format": "gdFormat({a},{b})"}
 
 
 def _parse(body):
@@ -161,6 +286,10 @@ class Method:
                     return SCALAR_CALLS[f.id][0] + "(" + ",".join(args) + ")"
                 if f.id == "deg_to_rad" and len(args) == 1:
                     return "(" + args[0] + "*(Math.PI/180))"
+                if f.id == "rad_to_deg" and len(args) == 1:
+                    return "(" + args[0] + "*(180/Math.PI))"
+                if f.id == "range":
+                    return "gdRange(" + ",".join(args) + ")"
                 if f.id in ("clampf","clampi") and len(args) == 3:
                     return f"Math.max({args[1]},Math.min({args[0]},{args[2]}))"
                 if f.id in CALLS and len(args) == CALLS[f.id][1]:
@@ -179,10 +308,12 @@ class Method:
                 a = e(v)
                 if not args and f.attr == "keys":
                     return f"Object.keys({a})"
-                if not args and f.attr in ("size","length","back","pop_front","pop_back","duplicate","clear"):
-                    return {"size":a+".length", "length":a+".length", "back":a+"["+a+".length-1]",
+                if not args and f.attr in ("size","length","back","pop_front","pop_back","duplicate","clear","values","is_empty"):
+                    return {"size":f"gdSize({a})", "length":a+".length", "back":a+"["+a+".length-1]",
                             "pop_front":a+".shift()", "pop_back":a+".pop()", "duplicate":a+".slice()",
-                            "clear":f"({a}.length=0)"}[f.attr]
+                            "clear":f"gdClear({a})", "values":f"gdValues({a})", "is_empty":f"gdEmpty({a})"}[f.attr]
+                if len(args) == 1 and f.attr == "duplicate":
+                    return f"({e(node.args[0])}?JSON.parse(JSON.stringify({a})):{a}.slice())"
                 if len(args) == 1 and f.attr == "has":
                     return f"gdHas({a},{args[0]})"
                 if len(args) == 1 and f.attr == "push_front":
@@ -190,9 +321,21 @@ class Method:
                 if len(args) == 1 and f.attr in ("append","erase","find"):
                     b = args[0]
                     return {"append":f"{a}.push({b})", "erase":f"gdErase({a},{b})",
-                            "find":f"gdFind({a},{b})"}[f.attr]
+                            "find":f"gdFind({a},{b})", "replace":f"gdReplace({a},{b})"}[f.attr]
                 if f.attr == "count" and len(args) == 1:
                     return f"gdCount({a},{args[0]})"
+                if f.attr == "substr" and 1 <= len(args) <= 2:
+                    return f"{a}.substr({','.join(args)})"
+                if f.attr == "to_int" and not args:
+                    return f"gdToInt({a})"
+                if f.attr == "replace" and len(args) == 2:
+                    return f"gdReplace({a},{args[0]},{args[1]})"
+                if len(args) == 1 and f.attr in STRINGS:
+                    return STRINGS[f.attr].format(a=a, b=args[0])
+                if f.attr == "find" and len(args) == 2:
+                    return f"{a}.indexOf({args[0]},{args[1]})"
+                if f.attr == "rfind" and 1 <= len(args) <= 2:
+                    return f"{a}.lastIndexOf({','.join(args)})"
                 if f.attr == "split" and len(args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and node.args[0].value:
                     return f"{a}.split({args[0]})"
                 if len(args) == 1 and f.attr == "get":
@@ -225,6 +368,10 @@ class Method:
             blocks = []
             for case in node.cases:
                 patterns = case.pattern.patterns if isinstance(case.pattern, ast.MatchOr) else [case.pattern]
+                if isinstance(case.pattern, ast.MatchAs) and case.pattern.pattern is None and not case.guard:
+                    # O `_` do GDScript e o ramo final, sem teste.
+                    blocks.append(self.block(case.body))
+                    break
                 if case.guard or any(not isinstance(p, ast.MatchValue) for p in patterns):
                     raise ValueError("Use match de valores literais")
                 test = "||".join(e(node.subject) + "===" + e(p.value) for p in patterns)
@@ -239,7 +386,8 @@ class Method:
                 return f"for({x}={start};{x}<{e(it.args[-1])};{x}++)" + self.block(node.body)
             self.loops += 1
             i = "idx" + str(self.loops)
-            return f"for(var {i}=0;{i}<{e(it)}.length;{i}++){{{x}={e(it)}[{i}];" + self.block(node.body) + "}"
+            return (f"for(var {i}=0,{i}s=gdIter({e(it)});{i}<{i}s.length;{i}++){{{x}={i}s[{i}];"
+                    + self.block(node.body) + "}")
         raise ValueError("Instrucao sem suporte: " + ast.unparse(node))
 
     def emit(self, name, body):

@@ -33,6 +33,9 @@ global.System = {
             if (frames === 0 || frames < trace.length) console.log(-1, key, value | 0);
             return 1;
         }
+        // A escala adaptativa mede os ciclos do quadro (core_get 6). O replay do
+        // PC nao tem ciclos da S31: devolver 0 mantem a escala fina.
+        if (fn === 1) return 0;
         assert.equal(fn, 0);
         if (key === 0) return 896 * 1024;
         if (!frames) console.log(key, value | 0);

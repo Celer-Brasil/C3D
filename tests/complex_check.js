@@ -12,7 +12,7 @@ module.exports=function(scene,reference) {
             fail(label+" "+value+" vs "+expected);
     }
     var coupled=reference.suite==="coupled",jolt=reference.engine==="Jolt Physics";
-    var middle=reference.suite==="middle",branch=middle||reference.suite==="branch",previous={};
+    var middle=reference.suite==="middle" || reference.suite==="repeat",branch=middle||reference.suite==="branch",previous={};
     var columns=reference.suite==="columns",support=reference.suite==="support"||columns||branch;
     // Position (px, m), speed (px/s, m/s), rotation (rad) and spin (rad/s).
     // Transient rocking can change the normal velocity without a comparable
@@ -21,15 +21,14 @@ module.exports=function(scene,reference) {
         if(branch) {
             if(/^(Hit|Overlap|Drop)/.test(name))
                 return flat?[0.003,0.003,0.00003,0.00003]:[0.00005,0.0002,0.00005,0.0003];
-            if(middle && /^(Root|Layer|Fresh)/.test(name)) {
-                if(flat) return [0.09,0.4,0.0016,0.008];
-                return jolt?[0.00003,0.0001,0.00004,0.0001]:[0.00007,0.003,0.00016,0.009];
-            }
-            if(!flat) return !jolt && /^(Beam|Upper|High)/.test(name)?
+            if(flat && middle && /^(Root|Layer|Fresh)/.test(name))
+                return [0.003,0.003,0.00004,0.00004];
+            if(flat) return /^(Beam|Upper|High)/.test(name)?
+                [0.003,0.003,0.00004,0.00004]:[0.01,0.005,0.0002,0.00005];
+            if(middle && /^(Root|Layer|Fresh)/.test(name))
+                return jolt?[0.00003,0.0001,0.00004,0.0001]:[0.00003,0.00003,0.00004,0.00003];
+            return !jolt && /^(Beam|Upper|High)/.test(name)?
                 [0.0001,0.0012,0.0001,0.0012]:[0.00005,0.00006,0.00005,0.0001];
-            if(/^(Beam|Upper|High)/.test(name)) return [0.08,1.7,0.0004,0.009];
-            if(/^(Root|Layer|Fresh)/.test(name)) return [0.07,0.4,0.0011,0.008];
-            return [0.015,0.4,0.0001,0.003];
         }
         if(columns) return [0.00007,0.0005,0.00005,0.00025];
         if(name==="Ramp2" || name==="Tilt2") return [0.01,0.005,0.00005,0.0001];
@@ -42,19 +41,12 @@ module.exports=function(scene,reference) {
             if(jolt) return [0.002,0.004,0.003,0.011];
             return name==="Lip3"?[0.0003,0.002,0.0003,0.008]:[0.0001,0.0002,0.0007,0.002];
         }
-        if(/^(Base|Middle|Top|Lower|Cap)/.test(name)) {
-            if(name==="Lower2" || name==="Cap2") return [0.005,0.005,0.0001,0.00005];
-            if(flat) return [0.03,0.7,0.0003,0.005];
-            // All components through impact, rebound and settling. A frozen
-            // or phase-shifted column must fail even if the final pose matches.
-            return [0.00005,0.00005,0.00005,0.0001];
+        // Compare every component during the transient rocking and at rest.
+        if(/^(Base|Middle|Top|Lower|Cap|Foot|Core|Neck|Crown|Plinth|Block|Tier|Peak)/.test(name)) {
+            if(!flat) return [0.00005,0.00005,0.00005,0.0001];
+            return /^(Base|Middle|Top)/.test(name)?
+                [0.01,0.003,0.0002,0.00004]:[0.005,0.003,0.0001,0.00004];
         }
-        if(/^(Foot|Core|Neck|Crown)/.test(name)) {
-            if(flat) return [0.08,0.7,0.002,0.007];
-            return [0.00005,0.00005,0.00005,0.0001];
-        }
-        if(/^(Plinth|Block|Tier|Peak)/.test(name))
-            return flat?[0.05,0.8,0.001,0.007]:[0.00005,0.00005,0.00005,0.0001];
         if(flat) return [0.005,0.005,0.00005,0.00005];
         if(jolt && (name==="Near3" || name==="Far3")) return [0.0004,0.0006,0.0006,0.001];
         if(/^(Near|Far|Left|Right)3$/.test(name)) return [0.0001,0.0001,0.0001,0.0001];
@@ -87,12 +79,13 @@ module.exports=function(scene,reference) {
         // there must be no old node, even within the same rendered frame.
         if(branch) for(var dim=2;dim<=3;dim++) {
             var key=(middle?"Layer":"Fresh")+dim,node=scene.get_node_or_null(key),tick=scene.tick;
-            if(tick===12 || tick===32) {
+            var hadBody=tick>1 && !!reference.steps[tick-2][key];
+            if(!state[key] && hadBody) {
                 if(!node || node!==previous[key] || !node.is_queued_for_deletion()) fail(key+" queue_free");
             } else if(!state[key]) {
                 if(node) fail(key+" stale node");
             } else {
-                var replaced=middle?(tick===13 || tick===33):(tick===14 || tick===34);
+                var replaced=tick>1 && !hadBody;
                 if(!node || (replaced && node===previous[key])) {
                     fail(key+" missing replacement");
                     return;
@@ -108,8 +101,13 @@ module.exports=function(scene,reference) {
             if(actual.length!==state[name].length) fail(label+" state size");
             if(support) {
                 var limits=supportLimits(name,flat);
-                if(branch && ((name==="Fresh3" && (!middle || jolt)) || name==="High2") && Math.abs(state[name][v.length])>0.0001 &&
+                if(branch && (name==="Fresh3" || name==="High2") && Math.abs(state[name][v.length])>0.0001 &&
                    state[name][v.length]*v[0]<0)fail(label+" reversal");
+                if(middle && !jolt && (name==="Layer3" || name==="Fresh3")) {
+                    // Q16.16 readback can round a smaller rotation rate to zero.
+                    for(var axis=9;axis<12;axis++) if(Math.abs(state[name][axis])>1/65536 &&
+                        actual[axis]*state[name][axis]<=0) fail(label+" spin axis "+(axis-9));
+                }
                 if(/^(Ramp|Tilt)/.test(name)) {
                     var angle=(flat?1:-1)*(name.indexOf("Tilt")===0?0.265:0.37);
                     var downhill=v[0]*Math.cos(angle)+v[1]*Math.sin(angle);
@@ -118,6 +116,14 @@ module.exports=function(scene,reference) {
                     var spin=actual[actual.length-1],expectedSpin=state[name][actual.length-1];
                     if(Math.abs(expectedSpin)>0.1 && spin*expectedSpin<=0) fail(label+" rocking direction");
                     if(downhill<=0) fail(label+" stalled");
+                }
+                if((middle && /^(Root|Layer|Fresh)2$/.test(name)) || name==="Crown2" || name==="Peak2" || name==="Top2" || name==="Cap2") {
+                    // Speeds return in pixels per second, spin in radians per second.
+                    for(var k2=2;k2<=3;k2++)
+                        if(Math.abs(state[name][k2])>100/65536 && actual[k2]*state[name][k2]<=0)
+                            fail(label+" reversal axis "+(k2-2));
+                    if(Math.abs(state[name][5])>1/65536 && actual[5]*state[name][5]<=0)
+                        fail(label+" spin");
                 }
                 // The phase of the first return matters even for tiny angles.
                 if(jolt && (/^Crown3(_|$)/.test(name) || name==="Peak3")) {
@@ -158,8 +164,11 @@ module.exports=function(scene,reference) {
             for(var i=0;i<actual.length;i++) {
                 near(label+" field "+i,actual[i],state[name][i],support?
                     limits[flat?(i<4?i>>1:i-2):Math.floor(i/3)]:tolerance(name,i,flat));
-                // SupportLab displays only position errors, in scene units.
-                if(support && i>=v.length) continue;
+                // Delayed replacement stresses linear velocity in 2D and
+                // angular velocity in 3D. Keep checking every component.
+                if(reference.suite==="repeat") {
+                    if(flat?(i<2 || i>3):i<9) continue;
+                } else if(support && i>=v.length) continue;
                 report.peak[name]=Math.max(report.peak[name]||0,Math.abs(actual[i]-state[name][i]));
             }
         }

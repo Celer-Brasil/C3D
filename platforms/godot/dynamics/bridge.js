@@ -11,9 +11,9 @@ module.exports=function (call,settings) {
     }
     // A single Q16.16 rounding can change which four witnesses survive
     // clipping in a stack. Keep extra fractional bits for small
-    // GodotPhysics3D coefficients without extra bridge calls.
+    // GodotPhysics coefficients without extra bridge calls.
     function coefficient(i,x,spatial) {
-        if(!spatial || !settings || settings.jolt || !(x>=-128 && x<128)) return put(i,x);
+        if((spatial ? (!settings || settings.jolt) : i<10) || !(x>=-128 && x<128)) return put(i,x);
         var small=x>=-8 && x<8;
         send((small?512:256)+32+i,Math.min(2147483647,Math.round(x*(small?268435456:16777216))));
     }
@@ -29,6 +29,13 @@ module.exports=function (call,settings) {
         vec(3,typeof r==="number"?[0,0,r]:(r||[0,0,0]));
     }
     function read(op) { return (call(op,0)|0)/65536; }
+    // The four Q16 components no longer have exactly unit length.
+    function rotation(x,y,z,t) {
+        var scale=2/(x*x+y*y+z*z+t*t||1);
+        return [Math.asin(Math.min(1,Math.max(-1,scale*(t*x-y*z)))),
+            Math.atan2(scale*(x*z+t*y),1-scale*(x*x+y*y)),
+            Math.atan2(scale*(x*y+t*z),1-scale*(x*x+z*z))];
+    }
     var revision=0;
     function bindView(n,d,data) {
         var i;
@@ -58,10 +65,7 @@ module.exports=function (call,settings) {
         if(d.dim===3) {
             lazy("position",function(){return v(16);});
             lazy("rotation",function(){
-                var x=read(base+19),y=read(base+20),z=read(base+21),t=read(base+30);
-                return [Math.asin(Math.min(1,Math.max(-1,2*(t*x-y*z)))),
-                    Math.atan2(2*(x*z+t*y),1-2*(x*x+y*y)),
-                    Math.atan2(2*(x*y+t*z),1-2*(x*x+z*z))];
+                return rotation(read(base+19),read(base+20),read(base+21),read(base+30));
             });
             lazy("linear_velocity",function(){return v(22);});
             lazy("angular_velocity",function(){return v(25);});
@@ -246,7 +250,7 @@ module.exports=function (call,settings) {
     }
     function mass(n,force) {
         var spatial=n.spatial, base=n.$base, dim=spatial?3:2;
-        var center=n.center_of_mass||[],inertia=n.inertia||0;
+        var center=n.center_of_mass||[],inertia=n.inertia||(spatial?[0,0,0]:0);
         var flags=(n.center_of_mass_mode?1:0)|(n.lock_rotation?2:0)|(n.continuous_cd?4:0);
         if(spatial) {
             flags|=(n.axis_lock_linear_x?8:0)|(n.axis_lock_linear_y?16:0)|(n.axis_lock_linear_z?32:0)|
@@ -399,7 +403,7 @@ module.exports=function (call,settings) {
     function clearJoint(dim,key){send((dim<<8)+183,key);}
     var api={assign:function(base,index){send(base+185,index);},
         each:function(dim,fn){for(var i=0;i<slots.length;i++) if(slots[i] && slots[i].dim===dim) fn(slots[i].node);},
-        clearJoint:clearJoint,wheel:wheel,node:function(i){return slots[i]?slots[i].node:null;},add:add, reshape:reshape, material:material, mass:mass, query:query, contact:contact, lookup:function(rid){return byRid[rid];}, bindView:bindView, initViews:initViews, field:field, sweep:sweep, configure:configure, action:action, joint:joint, read:read, ray:ray, contacts:contacts,
+        clearJoint:clearJoint,wheel:wheel,node:function(i){return slots[i]?slots[i].node:null;},add:add, reshape:reshape, material:material, mass:mass, query:query, contact:contact, lookup:function(rid){return byRid[rid];}, bindView:bindView, initViews:initViews, field:field, sweep:sweep, configure:configure, action:action, joint:joint, read:read, rotation:rotation, ray:ray, contacts:contacts,
         remove:function (base) { send(base+9,0);if(slots[base>>8].node) slots[base>>8].node.$rid=0;delete byRid[slots[base>>8].rid];slots[base>>8]=null;free.push(base>>8); },
         step:function (ticks) { send(1,ticks); revision++; },
         peak:function () { return call(255,0); },

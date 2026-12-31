@@ -1,5 +1,10 @@
 // Perfil com texturas, animacao e comportamento compilado por cena.
+#ifdef C3D_ALPHA_TEXTURES
+// Masked faces cannot fall back to a flat opaque fill when the UV pool fills.
+#define C3D_TEXTURE_TRIS (kTris < 2048 ? kTris : 2048)
+#else
 #define C3D_TEXTURE_TRIS 1024
+#endif
 #define C3D_VERTEX_RGB
 #define C3D_MIPMAPS
 #define C3D_BG_WIDTH 16
@@ -28,6 +33,7 @@ __attribute__((no_reorder)) uint32_t core_step(void*, int32_t, int32_t);
 #include "../../engine.cpp"
 #endif
 constexpr unsigned arenaKB = 896 + (c3d::kTris > 4000 ? 128 : 0)
+    + (c3d::kTris > 5000 ? ((c3d::kTris - 5000) * 100 + 1023) / 1024 : 0)
 #ifdef C3D_WIDE_BODIES
     + 64
 #endif
@@ -38,7 +44,7 @@ constexpr unsigned arenaKB = 896 + (c3d::kTris > 4000 ? 128 : 0)
     + 384
 #endif
 #ifdef C3D_DENSE_SWAY
-    + 256
+    + 256 + (c3d::kBlades > 10000 ? ((c3d::kBlades - 10000) * 56 + 1023) / 1024 : 0)
 #endif
     ;
 static_assert(c3d::kArena <= arenaKB * 1024, "Arena maior que a reserva de build.py");
@@ -52,7 +58,13 @@ static ObjectMask gridRequested;
 #endif
 
 #ifdef C3D_TERRAIN
+#if defined(C3D_TERRAIN_WORDS)
+static unsigned terrainVisible[C3D_TERRAIN_WORDS];
+#elif defined(C3D_WIDE_TERRAIN)
+static uint64_t terrainVisible;
+#else
 static unsigned terrainVisible;
+#endif
 #endif
 #ifdef C3D_GRID_FIRST
 // APP1 generates these ranges as a guaranteed minimum, unlike an author's
@@ -60,7 +72,14 @@ static unsigned terrainVisible;
 template<unsigned N>
 static bool selectGrid(State& s, const GDRegion (&regions)[N], bool (&active)[N]) {
     if (!s.pack) return false;
-    int left = kTris / 2, right = kTris / 2, slots = kObjects - C3D_GRID_FIRST;
+    // The selector charges source faces. Only the triangles surviving
+    // clipping and culling occupy the downstream raster batches.
+#ifdef C3D_GRID_SOURCE_TRIANGLES
+    constexpr int sourceLimit = C3D_GRID_SOURCE_TRIANGLES;
+#else
+    constexpr int sourceLimit = kTris;
+#endif
+    int left = sourceLimit / 2, right = sourceLimit / 2, slots = kObjects - C3D_GRID_FIRST;
 #ifdef C3D_GRID_ACTORS
     ObjectMask visible = gridRequested;
     unsigned owner[C3D_GRID_FIRST] = {};
@@ -104,7 +123,12 @@ static bool selectGrid(State& s, const GDRegion (&regions)[N], bool (&active)[N]
         active[i] = false;
         distance[i] = -1;
 #ifdef C3D_TERRAIN
+#ifdef C3D_TERRAIN_WORDS
+        const unsigned index = terrainIndices[i];
+        if (!(terrainVisible[index >> 5] & (1u << (index & 31)))) continue;
+#else
         if (!(terrainVisible & terrainBits[i])) continue;
+#endif
         radius *= terrainScales[i];
 #endif
         if (view.outside(toView(s, r.pos), radius)) continue;
@@ -173,6 +197,9 @@ static bool selectRegions(void* scratch, int slot, const GDRegion (&regions)[N])
         o.scale = terrainScales[&region - regions];
 #endif
         o.pos = region.pos;
+#ifdef C3D_DECALS
+        s.layers[slot] = regionLayers[&region - regions];
+#endif
         ++slot;
     }
 #if defined(C3D_GRID_FIRST) && defined(C3D_RETAIN_STRIPS)

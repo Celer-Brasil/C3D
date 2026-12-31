@@ -5,6 +5,8 @@ var query := PhysicsRayQueryParameters3D.create(Vector3(8, 0, 0), Vector3(8, 0, 
 var saved: Dictionary
 var saved_direct: Dictionary
 var checks := 0
+var expected_face := 0
+var expected_hill := -1
 
 func _physics_process(_delta: float) -> void:
 	var x := float(tick % 5) * 8.0
@@ -86,4 +88,36 @@ func _physics_process(_delta: float) -> void:
 		return
 	if nearest.get_collider() != $Sensor and tick > 1:
 		return
+	# One compound with a one-sided triangle, a two-sided triangle and a height map.
+	# Keep changing the direction and flags on the same parameters.
+	var face_query := PhysicsRayQueryParameters3D.new()
+	face_query.collision_mask = 8
+	var underside := $Underside as RayCast3D
+	for i in 3:
+		var pos := Vector3(40 + i * 4, 1, 0.2)
+		face_query.from = pos
+		face_query.to = pos - Vector3(0, 2, 0)
+		face_query.hit_back_faces = false
+		var front := space.intersect_ray(face_query)
+		if front.is_empty() or front.shape != i or front.normal.y < 0.99:
+			return
+		if front.face_index != (expected_hill if i == 2 else expected_face):
+			return
+		face_query.from = face_query.to
+		face_query.to = pos
+		if not space.intersect_ray(face_query).is_empty():
+			return
+		face_query.hit_back_faces = true
+		var back := space.intersect_ray(face_query)
+		underside.position = face_query.from
+		underside.force_raycast_update()
+		if underside.is_colliding() == back.is_empty():
+			return
+		if i == 0:
+			if not back.is_empty():
+				return
+		elif back.is_empty() or back.shape != i or back.normal.y > -0.99:
+			return
+		elif underside.get_collision_face_index() != back.face_index or underside.get_collider_shape() != i:
+			return
 	checks += 1

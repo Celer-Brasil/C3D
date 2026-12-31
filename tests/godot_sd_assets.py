@@ -14,6 +14,27 @@ SDK = Path(os.environ.get("CELEROS_ROOT", ROOT.parent / "CelerOS")) / "tools/nat
 
 
 class AssetTest(unittest.TestCase):
+    def test_atlas_preserves_pages_and_partial_tail(self):
+        unique = bytes(range(256))
+        self.assertEqual(spatial.atlas_pages(unique), (unique, 0))
+        raw = unique * 4 + b"tail"
+        data, offset = spatial.atlas_pages(raw)
+        self.assertEqual(offset, 34)
+        decoded = bytearray()
+        for i in range(0, offset, 2):
+            start = offset + 64 * int.from_bytes(data[i:i+2], "little")
+            decoded.extend(data[start:start+64])
+        self.assertEqual(decoded[:len(raw)], raw)
+        self.assertEqual(decoded[len(raw):], bytes(60))
+
+    def test_mask_embedded_only_when_sidecar_is_full(self):
+        store = bytearray()
+        self.assertIn("C3DAsset uiMasks", spatial.packed("uiMasks", b"abcd", True, store, embed_overflow=True))
+        store = bytearray(2 * spatial.ASSET_PART - 1)
+        block = spatial.packed("uiMasks", b"abcd", True, store, embed_overflow=True)
+        self.assertIn("const uint8_t uiMasks[]", block)
+        self.assertEqual(store, bytes(2 * spatial.ASSET_PART - 1))
+
     def test_overflow_leaves_previous_payload_intact(self):
         store = bytearray(2 * spatial.ASSET_PART - 1)
         with self.assertRaisesRegex(ValueError, "128 KiB"):

@@ -11,6 +11,61 @@ function run(n) { for(let i=0;i<n;i++) w.step(60); }
 function near(actual,expected,eps=0.03) {
     assert.ok(Math.abs(actual-expected)<=eps,actual+" vs "+expected);
 }
+// Clockwise from above. Both Godot 3D backends let a body enter through
+// the back unless the concave shape explicitly requests two-sided contact.
+// No gravity or bounce: penetration recovery must not launch the body.
+for(const kind of [1,2]) for(const two of [false,true]) for(const side of [1,-1]) {
+    body(3,0,[0,0,0],{kind:6,backface_collision:two,
+        vertices:[[-5,0,-5],[5,0,-5],[0,0,5]]});
+    const box=body(3,1,[0,1.5*side,0],{kind,half:[.5,.5,.5]},
+        {gravity_scale:0,velocity:[0,-3*side,0]});
+    for(let i=0;i<120;++i) w.step(120);
+    if(!two && side<0) {
+        assert.ok(w.read(box+17)>1.4);
+        near(w.read(box+23),3,.001);
+    } else {
+        near(w.read(box+17),side*.5,.021);
+        near(w.read(box+23),0,.001);
+    }
+    w.close();
+}
+// A chassis can have its mass center below the geometric center.
+{
+    const base=body(3,1,[0,0,0],{kind:1,p:[0,1,0],half:[1,2,3]},{mass:3});
+    const node={spatial:true,$base:base,center_of_mass_mode:1};
+    function check(expected) {
+        w.mass(node,true);
+        expected.forEach((value,i)=>near(w.read(base+138+i),value,0.0001));
+    }
+    check([16,10,8]);
+    node.center_of_mass=[0,1,0];
+    check([13,10,5]);
+    node.inertia=[0,12,0];
+    check([13,12,5]);
+    w.close();
+}
+// Uniform density splits the mass 3:6. The second box is rotated by 90°.
+{
+    const base=w.add({dim:3,kind:1,p:[0,0,0],layer:1,mask:1,mass:9,shapes:[
+        {kind:1,p:[0,1,0],half:[1,1,1]},
+        {kind:1,p:[0,-0.5,0],half:[2,1,1],r:[0,0,Math.PI/2]}
+    ]});
+    w.mass({spatial:true,$base:base,center_of_mass_mode:1},true);
+    [16.5,6,16.5].forEach((value,i)=>near(w.read(base+138+i),value,0.0001));
+    w.close();
+}
+// A Q16 quaternion can lose unit length. For a pure Z turn the half-angle
+// gives an independent oracle for the lazy view, regardless of its norm.
+{
+    const base=body(3,1,[0,0,0],{kind:1},{r:[0,0,Math.PI/2]});
+    const view={$base:base};
+    w.bindView(view,{dim:3,kind:1,meshes:[]},{});
+    run(1);
+    const angle=2*Math.atan2(w.read(base+21),w.read(base+30));
+    near(angle,Math.PI/2,0.00004);
+    near(view.rotation[2],angle,1e-12);
+    w.close();
+}
 for(let cycle=0;cycle<3;cycle++) {
     const floor=body(2,0,[0,0],{kind:1,half:[2,0.1],one_way:true});
     const sensor=body(2,3,[0,0],{kind:2,half:[1,0]});

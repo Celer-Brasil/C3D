@@ -19,17 +19,23 @@ static bool projectSway(State& s, SwayCache cache = SwayCache::Samples) {
     auto& field = s.sway;
     const int strips = (s.h+kStrip-1)/kStrip;
     field.count = 0;
-    field.linear = cache != SwayCache::Edges && field.follow < 0 && s.w <= 512 && kStrip == 4 && kBlades == 10000;
-    field.sampled = field.linear && cache == SwayCache::Samples && kObjects <= 32;
     const Vec anchor = field.follow < 0 ? Vec{} : s.object[field.follow].pos;
     int refs = 0, remaining = 0;
-    for (int i = 0; i < kObjects; ++i) if (field.mask & (ObjectMask(1)<<i)) ++remaining;
+    for (int i = 0; i < kObjects; ++i) if (field.mask & (ObjectMask(1)<<i)) {
+        if (remaining < 32) field.slotMap[remaining] = uint8_t(i);
+        ++remaining;
+    }
+    field.slots = remaining;
+    field.linear = cache != SwayCache::Edges && field.follow < 0 && s.w <= 512 && kStrip == 4 && kBlades >= 10000 && kBlades <= 32768;
+    field.sampled = field.linear && cache == SwayCache::Samples && kBlades <= 16384 && remaining <= 32;
     for (int i = 0; i < strips; ++i) {
         field.first[i] = field.painted[i] = 0;
         field.dirty[i] = 0;
     }
+    int compact = 0;
     for (int slot = 0; slot < kObjects; ++slot) {
         if (!(field.mask & (ObjectMask(1) << slot))) continue;
+        const int slotId = compact++;
         field.begin[slot] = field.count;
         const int stop = field.follow < 0 ? kBlades : field.count + (kTris-field.count)/remaining;
         --remaining;
@@ -69,12 +75,12 @@ static bool projectSway(State& s, SwayCache cache = SwayCache::Samples) {
                         if (field.sampled) {
                             if (refs + end-x > Sway::Samples::limit) return projectSway(s,SwayCache::Runs);
                             for (int u=x; u<end; ++u,z+=t.dx[0]) {
-                                field.samples.data[refs] = {uint16_t((slot<<10) | (u+4)),
+                                field.samples.data[refs] = {uint16_t((slotId<<10) | (u+4)),
                                     uint16_t(((y&3)<<14) | field.count), ((z<<2)&0xffff0000u) | color};
                                 field.samples.order[refs++] = y/kStrip;
                             }
                         } else {
-                            if (refs >= min(Sway::capacity,kRefs)) return projectSway(s,SwayCache::Edges);
+                            if (refs >= min(Sway::capacity,min(kRefs,65535))) return projectSway(s,SwayCache::Edges);
                             field.runs[refs++] = {uint16_t(x+4+(slot<<10)),uint16_t(end+4),
                                 uint16_t(field.count),color,z,uint32_t(t.dx[0])};
                             field.refs[refs-1] = uint16_t(y);

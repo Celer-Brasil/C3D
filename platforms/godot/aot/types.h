@@ -59,17 +59,19 @@ enum Type {
     ARRAY,
     DICT,
     RESOURCE,
-    EVENT, SCREEN_TOUCH, SCREEN_DRAG, CANVAS_TRANSFORM,
+    EVENT, MOUSE_MOTION, SCREEN_TOUCH, SCREEN_DRAG, ACTION_EVENT, CANVAS_TRANSFORM,
     CALLABLE,
     FUNCTION,
+    TWEEN, TWEEN_STEP, TWEEN_SIGNAL,
     FILE_REF,
     JSON_REF,
     VEC3,
     TRANSFORM,
     BASIS,
     RECTANGLE,
-    COLOR,
-    WORLD_3D, SPACE_RID, DIRECT_SPACE, BODY_RID, RAY_QUERY, BODY_STATE, ENUM_KEYS
+    COLOR, GRADIENT, ENVIRONMENT, SKY_LAYER, SKY_MATERIAL, SOUND_STREAM,
+    WORLD_3D, SPACE_RID, DIRECT_SPACE, BODY_RID, RAY_QUERY, BODY_STATE, ENUM_KEYS,
+    ASTAR_3D, SHADER_MAT, SCENE_TREE
 };
 enum Op { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, And, Or, In };
 struct V {
@@ -127,6 +129,12 @@ struct Node {
     ClipName animation;
     int def, script, parent, first, last, next, prev, gen;
     bool queued, inside;
+#if WITH_PROCESS_MODES
+    uint8_t processMode;
+#endif
+#if WITH_PROCESS_FLAGS
+    uint8_t callbacks;
+#endif
 #if WITH_COMPOSITION
     bool packedRoot;
 #endif
@@ -152,7 +160,36 @@ Link links[MAX_LINKS];
 #if WITH_COMPOSITION
 int viewportRoot;
 #endif
-int globals[GLOBAL_COUNT], linkCount, high, root, nextScene, error, budget, generation;
+bool treePaused;
+#if WITH_SPACE && WITH_PHYSICS_MODES
+bool bodyModesChanged;
+#endif
+int mouseMode;
+int globals[GLOBAL_COUNT], linkCount, high, root, currentScene, nextScene, error, budget, generation;
+#if WITH_TWEENS
+struct TweenState {
+    int serial, first, last, callbackGen;
+    int trans, ease, pauseMode;
+    V owner, callback;
+};
+struct TweenStep {
+    int serial, next, prop, trans, ease;
+    bool started;
+    float duration, elapsed;
+    V target, start, end;
+};
+constexpr int MAX_TWEENS = 16, MAX_TWEEN_STEPS = 32;
+TweenState tweens[MAX_TWEENS+1];
+TweenStep tweenSteps[MAX_TWEEN_STEPS+1];
+int tweenSerial;
+#endif
+#if WITH_DEFERRED
+// Positive keys dispatch methods. Negative keys assign properties.
+struct DeferredCall { int id, gen, key; V value; };
+constexpr int MAX_DEFERRED=32;
+DeferredCall deferred[MAX_DEFERRED];
+int deferredCount;
+#endif
 bool quit, changed;
 CelerAppFrame *screen;
 #ifdef C3D_SD_ASSETS
@@ -314,6 +351,13 @@ int labelLines(int id);
 #include "frames.h"
 #endif
 #if WITH_SPACE
+#ifdef APP_WIDE_MESHES
+using MeshMask = uint64_t;
+inline int ctzMask(MeshMask m) { return __builtin_ctzll(m); }
+#else
+using MeshMask = unsigned;
+inline int ctzMask(MeshMask m) { return __builtin_ctz(m); }
+#endif
 struct Triple {
     float x, y, z;
     operator V() const {
@@ -321,12 +365,15 @@ struct Triple {
     }
 };
 struct Collider {
-    int def, kind, index, offset, points;
+    int def;
+    uint16_t kind, meshMode;
+    int index, offset, points;
     Triple pos, rot, half;
 };
+static_assert(sizeof(Collider) == 56, "Collider must match the packed scene");
 struct BodyDef {
     int def, kind, first, count;
-    unsigned meshes;
+    MeshMask meshes;
     float mass, friction, bounce, gravityScale, linear, angular;
     Triple gravity;
     int ccd, locked, canSleep, monitor, maxContacts, massFlags;
@@ -336,7 +383,7 @@ struct BodyDef {
 #endif
 };
 struct SpatialMeta {
-    unsigned meshes;
+    MeshMask meshes;
     int camera, exclude, flags;
 #if WITH_CAST
     int shape;

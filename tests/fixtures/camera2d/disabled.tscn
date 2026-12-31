@@ -1,0 +1,463 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="script"]
+[ext_resource type="Texture2D" path="res://sheet.png" id="sheet"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("script")
+
+[node name="Cam" type="Camera2D" parent="."]
+limit_left = 100
+limit_top = 50
+limit_right = 700
+limit_bottom = 450
+limit_enabled = false
+
+
+[node name="S0" type="Sprite2D" parent="."]
+position = Vector2(-600, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 0
+
+[node name="S1" type="Sprite2D" parent="."]
+position = Vector2(-400, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 1
+
+[node name="S2" type="Sprite2D" parent="."]
+position = Vector2(-200, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 2
+
+[node name="S3" type="Sprite2D" parent="."]
+position = Vector2(0, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 3
+
+[node name="S4" type="Sprite2D" parent="."]
+position = Vector2(200, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 4
+
+[node name="S5" type="Sprite2D" parent="."]
+position = Vector2(400, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 5
+
+[node name="S6" type="Sprite2D" parent="."]
+position = Vector2(600, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 6
+
+[node name="S7" type="Sprite2D" parent="."]
+position = Vector2(800, -150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 7
+
+[node name="S8" type="Sprite2D" parent="."]
+position = Vector2(-600, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 8
+
+[node name="S9" type="Sprite2D" parent="."]
+position = Vector2(-400, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 9
+
+[node name="S10" type="Sprite2D" parent="."]
+position = Vector2(-200, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 10
+
+[node name="S11" type="Sprite2D" parent="."]
+position = Vector2(0, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 11
+
+[node name="S12" type="Sprite2D" parent="."]
+position = Vector2(200, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 12
+
+[node name="S13" type="Sprite2D" parent="."]
+position = Vector2(400, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 13
+
+[node name="S14" type="Sprite2D" parent="."]
+position = Vector2(600, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 14
+
+[node name="S15" type="Sprite2D" parent="."]
+position = Vector2(800, 0)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 15
+
+[node name="S16" type="Sprite2D" parent="."]
+position = Vector2(-600, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 16
+
+[node name="S17" type="Sprite2D" parent="."]
+position = Vector2(-400, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 17
+
+[node name="S18" type="Sprite2D" parent="."]
+position = Vector2(-200, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 18
+
+[node name="S19" type="Sprite2D" parent="."]
+position = Vector2(0, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 19
+
+[node name="S20" type="Sprite2D" parent="."]
+position = Vector2(200, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 20
+
+[node name="S21" type="Sprite2D" parent="."]
+position = Vector2(400, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 21
+
+[node name="S22" type="Sprite2D" parent="."]
+position = Vector2(600, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 22
+
+[node name="S23" type="Sprite2D" parent="."]
+position = Vector2(800, 150)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 23
+
+[node name="S24" type="Sprite2D" parent="."]
+position = Vector2(-600, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 24
+
+[node name="S25" type="Sprite2D" parent="."]
+position = Vector2(-400, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 25
+
+[node name="S26" type="Sprite2D" parent="."]
+position = Vector2(-200, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 26
+
+[node name="S27" type="Sprite2D" parent="."]
+position = Vector2(0, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 27
+
+[node name="S28" type="Sprite2D" parent="."]
+position = Vector2(200, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 28
+
+[node name="S29" type="Sprite2D" parent="."]
+position = Vector2(400, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 29
+
+[node name="S30" type="Sprite2D" parent="."]
+position = Vector2(600, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 30
+
+[node name="S31" type="Sprite2D" parent="."]
+position = Vector2(800, 300)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 31
+
+[node name="S32" type="Sprite2D" parent="."]
+position = Vector2(-600, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 32
+
+[node name="S33" type="Sprite2D" parent="."]
+position = Vector2(-400, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 33
+
+[node name="S34" type="Sprite2D" parent="."]
+position = Vector2(-200, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 34
+
+[node name="S35" type="Sprite2D" parent="."]
+position = Vector2(0, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 35
+
+[node name="S36" type="Sprite2D" parent="."]
+position = Vector2(200, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 36
+
+[node name="S37" type="Sprite2D" parent="."]
+position = Vector2(400, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 37
+
+[node name="S38" type="Sprite2D" parent="."]
+position = Vector2(600, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 38
+
+[node name="S39" type="Sprite2D" parent="."]
+position = Vector2(800, 450)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 39
+
+[node name="S40" type="Sprite2D" parent="."]
+position = Vector2(-600, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 40
+
+[node name="S41" type="Sprite2D" parent="."]
+position = Vector2(-400, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 41
+
+[node name="S42" type="Sprite2D" parent="."]
+position = Vector2(-200, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 42
+
+[node name="S43" type="Sprite2D" parent="."]
+position = Vector2(0, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 43
+
+[node name="S44" type="Sprite2D" parent="."]
+position = Vector2(200, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 44
+
+[node name="S45" type="Sprite2D" parent="."]
+position = Vector2(400, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 45
+
+[node name="S46" type="Sprite2D" parent="."]
+position = Vector2(600, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 46
+
+[node name="S47" type="Sprite2D" parent="."]
+position = Vector2(800, 600)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 47
+
+[node name="S48" type="Sprite2D" parent="."]
+position = Vector2(-600, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 48
+
+[node name="S49" type="Sprite2D" parent="."]
+position = Vector2(-400, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 49
+
+[node name="S50" type="Sprite2D" parent="."]
+position = Vector2(-200, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 50
+
+[node name="S51" type="Sprite2D" parent="."]
+position = Vector2(0, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 51
+
+[node name="S52" type="Sprite2D" parent="."]
+position = Vector2(200, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 52
+
+[node name="S53" type="Sprite2D" parent="."]
+position = Vector2(400, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 53
+
+[node name="S54" type="Sprite2D" parent="."]
+position = Vector2(600, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 54
+
+[node name="S55" type="Sprite2D" parent="."]
+position = Vector2(800, 750)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 55
+
+[node name="S56" type="Sprite2D" parent="."]
+position = Vector2(-600, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 56
+
+[node name="S57" type="Sprite2D" parent="."]
+position = Vector2(-400, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 57
+
+[node name="S58" type="Sprite2D" parent="."]
+position = Vector2(-200, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 58
+
+[node name="S59" type="Sprite2D" parent="."]
+position = Vector2(0, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 59
+
+[node name="S60" type="Sprite2D" parent="."]
+position = Vector2(200, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 60
+
+[node name="S61" type="Sprite2D" parent="."]
+position = Vector2(400, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 61
+
+[node name="S62" type="Sprite2D" parent="."]
+position = Vector2(600, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 62
+
+[node name="S63" type="Sprite2D" parent="."]
+position = Vector2(800, 900)
+texture = ExtResource("sheet")
+hframes = 8
+vframes = 8
+frame = 63

@@ -84,13 +84,16 @@ function click(p) { step(p); step(); }
 step();
 if(name==="mines") {
     click([120,728]);
-    assert.equal(full.surface.copies,288);
-    for(const v of views) assert.equal(v.surface.copies,18);
+    // 288 casas e os grabbers dos três HSlider do tema padrão, como imagens do atlas.
+    assert.equal(full.surface.copies,291);
+    for(const v of views) assert.equal(v.surface.copies,21);
     const old=views.map(v=>v.tree.current_scene.grid[0]);
     click([120,728]);
     for(const [i,v] of views.entries()) {
         assert.notEqual(v.tree.current_scene.grid[0],old[i]);
-        assert.equal(v.surface.area,0);
+        // O tabuleiro novo é igual ao anterior: só o botão solto, com o estilo do
+        // tema, volta ao normal. Nada da tela inteira, nenhuma imagem de novo.
+        assert.ok(v.surface.area>0 && v.surface.area<full.surface.area/10,v.surface.area);
         assert.equal(v.surface.copies,0);
     }
     step();

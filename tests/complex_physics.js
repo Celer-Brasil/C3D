@@ -10,13 +10,23 @@ const create=require(app+"/tree");
 assert.equal(steps.length,60);
 const coupled=reference.suite==="coupled";
 const support=reference.suite==="support";
-const middle=reference.suite==="middle";
+const repeat=reference.suite==="repeat";
+const middle=repeat||reference.suite==="middle";
+const removals=repeat?[0,20,40].map(offset=>reference.phase+offset):[12,32];
+const gap=repeat?reference.gap:1;
 const branch=middle||reference.suite==="branch";
 const columns=reference.suite==="columns";
 assert.equal(cases.length,coupled||support||columns||branch?0:81);
+// Vertical half-extent of the rotating unit square/cube. In 3D the Y
+// row of Godot's YXZ basis is independent of yaw. Use metres in both.
+function halfHeight(sample) {
+    const x=sample.length===6?0:sample[6],z=sample.length===6?sample[4]:sample[8];
+    return (Math.abs(Math.sin(x))+Math.abs(Math.cos(x))*(Math.abs(Math.sin(z))+Math.abs(Math.cos(z))))/2;
+}
 for(const [index,state] of steps.entries()) {
     if(branch) {
-        const missing=(middle?[12,32]:[12,13,32,33]).includes(index+1);
+        const tick=index+1;
+        const missing=middle?removals.some(i=>i<=tick && tick<i+gap):[12,13,32,33].includes(tick);
         assert.equal(Object.keys(state).length,missing?24:26);
         for(const dim of [2,3]) {
             const down=dim===2?1:-1,unit=dim===2?100:1;
@@ -24,9 +34,17 @@ for(const [index,state] of steps.entries()) {
                 assert.equal(state[key+dim].length,dim===2?6:12);
             const fresh=state[(middle?"Layer":"Fresh")+dim];
             assert.equal(!fresh,missing);
-            if(middle && (index===12||index===32)) {
-                assert.equal(fresh[dim],0);
-                assert.ok(down*state["Fresh"+dim][dim+1]>0.16*unit);
+            if(middle && removals.some(i=>i<tick && tick<=i+gap)) {
+                if(!missing) assert.equal(fresh[dim],0);
+                // The upper box may still be moving upwards when released.
+                // Check free fall from its actual incoming velocity.
+                const top=steps[index-1]["Fresh"+dim],root=steps[index-1]["Root"+dim];
+                const before=down*top[dim+1]/unit;
+                const after=down*state["Fresh"+dim][dim+1]/unit;
+                // With a long absence the top can strike the bottom box
+                // directly. The differential still checks every component.
+                if(down*(root[1]-top[1])/unit>halfHeight(top)+halfHeight(root))
+                    assert.ok(Math.abs(after-(before*(1-0.1/60)+9.8/60))<1e-6);
             } else if(!middle && (index===13||index===33)) assert.equal(fresh[dim],-0.25*unit);
             for(const [low,high] of [["Beam","Upper"],["Upper","High"],["PillarL","Span"],["PillarR","Span"],["Span","Cargo"]])
                 assert.ok(down*(state[low+dim][1]-state[high+dim][1])>0.96*unit);
@@ -50,9 +68,49 @@ if(branch) {
     assert.ok(steps[0].Hit2[1]>1930 && steps[0].Hit3[1]<-19.30);
     assert.ok(steps[1].Hit2[1]<1907 && steps[59].Hit3[1]>-19.021);
     assert.ok(steps[4].High2[2]>0 && steps[5].High2[2]<0);
+    if(repeat && reference.phase===3 && gap===5) {
+        // The first landing transfers vertical momentum to the new support.
+        // Both 3D boxes accelerate together, then reverse their spin.
+        assert.ok(steps[7].Fresh2[3]>129 && steps[7].Layer2[3]===0);
+        assert.ok(steps[8].Fresh2[3]<83 && steps[8].Layer2[3]>80);
+        for(const key of ["Layer3","Fresh3"])
+            assert.ok(steps[8][key][11]>0.22 && steps[11][key][11]<-0.003);
+    }
+    if(repeat && gap===7 && reference.phase===4) {
+        // The third landing tilts the support independently of the upper box.
+        assert.ok(steps[53].Layer2[4]<-0.01 && steps[54].Layer2[4]>0.01);
+        assert.ok(steps[54].Fresh2[4]<-0.005);
+    }
+    if(repeat && gap===7 && reference.phase===13) {
+        // Spin about X reverses on tick 23, not on the initial impact.
+        assert.ok(steps[21].Fresh3[9]>0.00028 && steps[22].Fresh3[9]<-0.011);
+        assert.ok(steps[21].Layer3[11]<-0.028 && steps[21].Fresh3[11]<-0.037);
+    }
+    if(repeat && gap===15 && reference.phase===2) {
+        // The upper rectangle passes the side of the replacement, still falling.
+        assert.ok(steps[57].Fresh2[3]>350 && steps[57].Fresh2[4]>0.1);
+        assert.ok(steps[57].Layer2[4]<-0.16);
+    }
+    if(repeat && engine==="GodotPhysics3D") {
+        // The base rocks under a deep landing. In the next two cases the
+        // upper box also reaches the base while the middle body is absent.
+        if(gap===14 && reference.phase===3)
+            assert.ok(steps[58].Root3[1]<-39.08 && steps[58].Root3[11]>0.89);
+        if(gap===16 && reference.phase===3)
+            assert.ok(steps[59].Root3[11]<-0.12 && steps[59].Fresh3[11]>1.94);
+        if(gap===18 && reference.phase===2)
+            assert.ok(steps[59].Fresh3[6]>0.63 && steps[59].Fresh3[4]>0);
+    }
+    if(middle && (!repeat || (gap===1 && reference.phase===7)) && engine==="GodotPhysics3D") {
+        // Both bodies should reverse spin as the lower branch takes the load
+        // after the second (and any later) replacement.
+        for(const i of removals.slice(1)) for(const key of ["Layer3","Fresh3"]) {
+            assert.ok(steps[i+1][key][11]>0.007 && steps[i+2][key][11]<-0.004);
+        }
+    }
     if(engine==="Jolt Physics") {
         if(middle) {
-            for(const i of [12,32]) {
+            for(const i of removals) {
                 assert.ok(steps[i+1].Fresh3[4]<-0.02 && steps[i+2].Fresh3[4]>0);
             }
         } else assert.ok(steps[17].Fresh3[3]>0 && steps[37].Fresh3[3]<0 && steps[38].Fresh3[3]>0);
@@ -102,6 +160,13 @@ if(support) for(const dim of [2,3]) {
     // in the opposite direction, along Z in 3D.
     const weighted=steps.map(state=>state["Peak"+dim][dim===2?2:5]/unit);
     assert.ok(weighted[0]>0.1 && Math.min(...weighted)<-0.04);
+    if(dim===2) {
+        // Only count crossings that clear one Q16.16 step on both sides.
+        const crossings=v=>v.flatMap((x,i)=>i && x*v[i-1]<0 &&
+            Math.min(Math.abs(x),Math.abs(v[i-1]))>1/65536 ? [i+1] : []);
+        assert.deepEqual(crossings(lateral),[9,18,28,38,48,57]);
+        assert.deepEqual(crossings(weighted),[8,14,21,28,34,41,47,54]);
+    }
     if(dim===3 && engine==="Jolt Physics") {
         assert.equal(lateral.findIndex(v=>v>0)+1,6);
         assert.equal(weighted.findIndex(v=>v<0)+1,4);
@@ -155,6 +220,7 @@ if(support||columns||branch) schedules.push(["variable frames",[[1/120,0],[1/30,
 for(const [cadence,frames] of schedules) {
     // Recreate the world in the same native module to exercise joint teardown.
     const tree=create(data,{}),scene=tree.current_scene;
+    if(repeat) {scene.first_swap=reference.phase;scene.gap=gap;}
     const report=require("./complex_check")(scene,reference);
     let tick=0;
     for(let frame=0;tick<steps.length;frame++) {
@@ -167,14 +233,14 @@ for(const [cadence,frames] of schedules) {
     report.checkQueries();
     assert.equal(report.steps,steps.length);
     assert.equal(report.queries,cases.length);
-    assert.equal(report.error,"",engine+" "+cadence+" "+report.error);
-    console.log(engine,middle?"(support replacement)":columns?"(8 columns)":reference.faces?"(custom settings)":"",cadence+",",steps.length,"steps,",
-        cases.length,"queries.",support||columns||branch?"Peak position errors (px, m)":"Peak absolute errors",report.peak);
+    assert.equal(report.error,"",engine+" "+cadence+" phase "+reference.phase+" gap "+gap+" "+report.error);
+    console.log(engine,repeat?"(first swap "+reference.phase+", gap "+gap+")":middle?"(support replacement)":columns?"(8 columns)":reference.faces?"(custom settings)":"",cadence+",",steps.length,"steps,",
+        cases.length,"queries.",repeat?"Peak velocity errors (px/s, rad/s)":support||columns||branch?"Peak position errors (px, m)":"Peak absolute errors",report.peak);
 }
 
-// Stress the 8-bit Jolt generation wrap separately from the trajectory oracle.
+// Stress repeated removals in both profiles, including the 8-bit Jolt generation wrap.
 // Replay only the fixture's event clock, keeping the same live physics world.
-if(middle && engine==="Jolt Physics") {
+if(middle && !repeat) {
     const tree=create(data,{}),scene=tree.current_scene;
     for(let cycle=0;cycle<260;cycle++) {
         const old=[scene.get_node("Layer2"),scene.get_node("Layer3")];

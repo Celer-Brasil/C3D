@@ -41,7 +41,7 @@ struct SceneLamp {
         return amount;
     }
 };
-#ifdef C3D_LIVE_OMNI
+#if defined(C3D_LIVE_OMNI) || defined(C3D_LIVE_SUN)
 // APP1 owns one raster arena. Poses are committed before either core draws.
 static SceneLamp sceneLights[] = C3D_SCENE_LIGHTS;
 #else

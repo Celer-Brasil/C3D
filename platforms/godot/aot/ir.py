@@ -31,24 +31,40 @@ TYPES = {
     "Vector2": "VEC",
     "Vector3": "VEC3",
     "Vector2i": "IVEC",
+    "InputEventMouseMotion": "MOUSE_MOTION",
     "InputEventMouseButton": "EVENT",
+    "InputEventAction": "ACTION_EVENT",
     "InputEventScreenTouch": "SCREEN_TOUCH",
     "InputEventScreenDrag": "SCREEN_DRAG",
     "Dictionary": "DICT",
 }
 SPACE_METHODS = set(
-    """is_stopped get_contact_count get_license_text apply_central_impulse
+    """is_stopped get_contact_count get_license_text apply_central_impulse apply_central_force get_camera_transform
+distance_squared_to direction_to get_parent_node_3d rotate_x rotate_y rotate_z atan ceili maxf minf
+add_point connect_points get_closest_point get_point_path set_shader_parameter minf
 get_axis get_rid is_action_just_pressed length_squared get_euler rotated deg_to_rad reset_physics_interpolation look_at_from_position look_at is_action_just_released is_colliding length distance_to dot has resize pick_random
-abs clampf lerp lerpf move_toward linear_to_db load print_debug push_error push_warning""".split()
+abs clampf lerp lerpf move_toward linear_to_db print_debug push_error push_warning""".split()
 )
+# Scalar and Vector2 math of the 2D profile (runtime math.h, no libm on S31).
+MATH_METHODS = set(
+    """maxf minf clampf absf absi abs signf sign sqrt sin cos tan atan atan2 asin acos floorf ceilf roundf floor ceil round
+lerpf lerp move_toward deg_to_rad rad_to_deg pow exp log fmod fposmod posmod snapped is_equal_approx rotate_toward lerp_angle
+angle_difference ease length distance_squared_to direction_to dot cross angle angle_to angle_to_point rotated min max from_angle""".split()
+)
+# Several of these are also methods of String, Array, Color or other types
+# (length, min, lerp...): only a Vector2 receiver or a utility call lowers to
+# math.h, anything else keeps failing the export. Checked by the emitter.
+VECTOR_RECEIVERS = ("Vector2", "Vector2i", "Variant")
+# APP1 has no ResourceLoader: load() folds like preload() or fails the export.
+LOAD_HINT = "load() só aceita caminho literal de um recurso que a cena já referencia; use preload ou o stream da cena"
 RAY_FIELDS = (
     "from", "to", "collision_mask", "exclude", "collide_with_bodies",
     "collide_with_areas", "hit_from_inside", "hit_back_faces",
 )
 METHODS = set(
     """get_node get_node_or_null has_node get_parent get_child_count is_ancestor_of
-is_inside_tree is_queued_for_deletion get_child get_children add_child move_child queue_free instantiate
-get_tree change_scene_to_file quit get_viewport get_viewport_rect get_visible_rect
+is_inside_tree is_visible_in_tree is_queued_for_deletion get_child get_children add_child move_child queue_free instantiate get_meta has_meta
+get_tree change_scene_to_file change_scene_to_packed reload_current_scene quit get_viewport get_viewport_rect get_visible_rect
 hide show start stop play get_action_strength is_action_pressed
 size is_empty append push_back clear erase shuffle pop_back duplicate slice filter any
 normalized connect emit to_lower get file_exists open get_open_error get_as_text store_string
@@ -56,8 +72,38 @@ new parse get_data stringify clamp len randf randf_range randi_range str typeof 
 )
 
 
+def direct_waits(lines, tweens):
+    """Fold only immediate waits. Escaping SceneTreeTimer objects need a real handle."""
+    lines = list(lines)
+    for i, (loc, op, d) in enumerate(lines):
+        if op != "await" or not i:
+            continue
+        _, kind, signal = lines[i - 1]
+        if kind != "get_named" or signal["target"] != d["operand"]:
+            continue
+        if signal["name"] == "timeout" and i >= 2:
+            _, _, timer = lines[i - 2]
+            if timer.get("method") != "SceneTree.create_timer" or timer["target"] != signal["source"]:
+                continue
+            values = args(timer["args"])
+            if not 1 <= len(values) <= 3:
+                continue
+            lines[i - 2] = (loc, "clear_temporaries", {})
+            wait = dict(d, source=values[0])
+            if len(values) > 1:
+                wait["timer_flags"] = values[1:]
+            lines[i] = (loc, "await_timer", wait)
+        elif tweens and signal["name"] == "finished" and signal["source"].endswith((":Tween", ":Variant")):
+            lines[i] = (loc, "await_tween", dict(d, source=signal["source"]))
+        else:
+            continue
+        lines[i - 1] = (loc, "clear_temporaries", {})
+    return lines
+
+
 def fields(s):
-    matches = [m for m in TOKEN.finditer(s) if m[1]]
+    # GDNC appends " folded=<expression>:type" to constants it evaluated.
+    matches = [m for m in TOKEN.finditer(s) if m[1] and m[1] != "folded"]
     return {
         m[1]: s[m.end() : matches[i + 1].start() if i + 1 < len(matches) else None]
         for i, m in enumerate(matches)
@@ -76,13 +122,21 @@ def args(s):
         if m[0].startswith(","):
             result.append(s[start : m.start()])
             start = m.end()
-    return result + [s[start:]]
+    return [unfolded(x) for x in result + [s[start:]]]
 
 
 def quote(s):
     if "\0" in s:
         raise ValueError("NUL em texto")
     return json.dumps(s, ensure_ascii=False)
+
+
+FOLDED = re.compile(r' folded=(?:[^"]|"[^"]*")*$')
+
+
+def unfolded(s):
+    """Drop GDNC's compile-time "folded=..." annotation from a constant token."""
+    return FOLDED.sub("", s)
 
 
 @dataclass
@@ -150,6 +204,53 @@ class Script:
             raise ValueError(f"{path}: script sem IR")
 
 
+RENDERER = "c3d"
+
+
+def renderer_query(d):
+    return (d.get("method") == "RenderingServer.get_current_rendering_method"
+            and d.get("base", "").endswith("=<RenderingServer>:RenderingServer")
+            and d.get("args") == "[]")
+
+
+def renderer_branches(lines):
+    """Drop only branches guarded by a direct, constant renderer comparison."""
+    active = True
+    stack = []
+    for i, line in enumerate(lines):
+        _, op, d = line
+        if op == "if":
+            decision = None
+            if active and i >= 2:
+                _, query_op, query = lines[i-2]
+                _, cmp_op, cmp = lines[i-1]
+                if (query_op in ("call_method_bind", "call_method_bind_validated")
+                        and renderer_query(query) and cmp_op == "binary_operator"
+                        and cmp["target"] == d["condition"] and cmp["target"].startswith("temp[")
+                        and cmp["left"] == query["target"] and cmp["left"].startswith("temp[")
+                        and cmp["operator"] in ("==", "!=")):
+                    match = re.fullmatch(r'const\[\d+\]=&?"(\w+)":String(?:Name)?', cmp["right"])
+                    if match:
+                        decision = (match[1] == RENDERER) == (cmp["operator"] == "==")
+            stack.append((active, decision))
+            if active and decision is None:
+                yield line
+            active = active and decision is not False
+        elif op == "else":
+            parent, decision = stack[-1]
+            active = parent and decision is not True
+            if active and decision is None:
+                yield line
+        elif op == "endif":
+            active, decision = stack.pop()
+            if active and decision is None:
+                yield line
+        elif active:
+            yield line
+    if stack:
+        raise ValueError("IR incompleta na seleção do renderizador")
+
+
 def immediate_rays(lines):
     """Fuse a typed create/intersect pair only when GDNC releases the query."""
     i = 0
@@ -202,6 +303,7 @@ class Emitter:
         return self.slots[token]
 
     def val(self, s):
+        s = unfolded(s)
         if s.startswith("nil:"):
             return "V{}"
         if s.startswith("self:"):
@@ -219,7 +321,7 @@ class Emitter:
         c = s.split("=", 1)[1].rsplit(":", 1)[0]
         if c in ("<Input>", "<DisplayServer>", "<GDScriptNativeClass>", "null"):
             return "V{}"
-        if c == "<RenderingServer>" or self.p.spatial and c in ("<Engine>", "<PhysicsServer3D>"):
+        if c == "<RenderingServer>" or (self.p.audio and c == "<AudioServer>") or self.p.spatial and c in ("<Engine>", "<PhysicsServer3D>"):
             return "V{}"
         if self.p.spatial and c == "Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)":
             return "makeTransform()"
@@ -239,8 +341,12 @@ class Emitter:
                 raise ValueError("Resource sem caminho válido")
             uid, path = refs[0], refs[-1]
             path = self.p.data.get("aliases", {}).get(path, path)
+            if path in self.p.data.get("sounds", {}):
+                return f"V{{SOUND_STREAM,{self.p.data['sounds'][path]['id']}}}"
             if path in self.p.scenes:
                 return f"resource({self.p.scenes[path]})"
+            if path in self.p.data.get("sky_materials", {}):
+                return f"V{{SKY_MATERIAL,{self.p.data['sky_materials'][path]['id']}}}"
             if self.p.spatial and path in self.p.ids:
                 return f"integer({self.p.ids[path]})"
             textures = self.p.data["textures"]
@@ -277,7 +383,9 @@ class Emitter:
             "clear_temporaries",
         ):
             return
-        if op == "cast" and self.p.spatial and d["type"] in self.p.ids:
+        if op == "cast" and d["type"] in ("int", "float", "bool"):
+            store(f"cast({get('source')},{self.value_type(d['type'])})")
+        elif op == "cast" and self.p.spatial and d["type"] in self.p.ids:
             value = get("source")
             store(f"hasScript({value},{self.p.ids[d['type']]})?{value}:V{{}}")
         elif op == "cast" and self.p.spatial and d["type"] in self.p.node_types:
@@ -309,8 +417,15 @@ class Emitter:
                 store(f"at({get('source')},{get('index')}.num())")
         elif op == "get_named" or op == "get_member":
             base = get("source") if op == "get_named" else "node(me)"
-            if op == "get_named" and d["source"].endswith(":Dictionary"):
+            if op == "get_named" and d["name"] == "owner":
+                self.p.prop("owner")
+                store(f"node(nodes[idOf({base})].owner)")
+            elif op == "get_named" and d["name"] == "paused" and d["source"].endswith(":SceneTree"):
+                store("boolean(treePaused)")
+            elif op == "get_named" and d["source"].endswith(":Dictionary"):
                 store(f"builtin({base},M_get,{{text({quote(d['name'])})}})")
+            elif d.get("source", "").endswith(":Tween") and d["name"] == "finished":
+                store(f"tweenSignal({base})")
             elif op == "get_named" and self.p.spatial and d["source"].endswith(":PhysicsRayQueryParameters3D"):
                 field = f"at({base},{RAY_FIELDS.index(d['name'])})"
                 store(f"copyExcludes({field})" if d["name"] == "exclude" else field)
@@ -326,6 +441,16 @@ class Emitter:
                 store(f"({base}.t==COLOR?channel({base},{shift}):read({base},{self.p.prop(d['name'])}))")
             else:
                 store(f"read({base},{self.p.prop(d['name'])})")
+        elif op in ("await_timer", "await_tween"):
+            if self.loops:
+                raise ValueError("await fora de laços")
+            key = self.p.key(self.fn.name)
+            index = len(self.waits) + 1
+            self.waits.append(index)
+            signal = "Timer" if op == "await_timer" else "Tween"
+            flags = "".join(f",truth({val(arg)})" for arg in d.get("timer_flags", []))
+            out(f"f[0]=integer({index}); suspend{signal}(me,{key},{get('source')},f,width{flags}); goto done; wake{index}:;")
+            store("V{}")
         elif op == "await":
             frame = self.frame_sources.pop(d["operand"], None)
             if not frame or self.loops:
@@ -335,7 +460,7 @@ class Emitter:
             key = self.p.key(self.fn.name)
             index = len(self.waits) + 1
             self.waits.append(index)
-            phase = {"process_frame": 0, "physics_frame": 1, "frame_post_draw": 2}[frame]
+            phase = {"process_frame": "ProcessFrame", "physics_frame": "PhysicsFrame", "frame_post_draw": "PostDraw"}[frame]
             out(
                 f"f[0]=integer({index}); suspendFrame(me,{key},{phase},f,width); goto done; wake{index}:;"
             )
@@ -343,7 +468,11 @@ class Emitter:
         elif op == "set_member":
             out(f"write(node(me),{self.p.prop(d['name'])},{get('value')});")
         elif op == "set_named":
-            if self.p.spatial and d["target"].endswith(":PhysicsRayQueryParameters3D"):
+            if d["target"].endswith(":SceneTree") and d["name"] == "paused":
+                out(f"treePaused=truth({get('source')});")
+            elif d["target"].endswith("=<Input>:Input") and d["name"] == "mouse_mode":
+                out(f"mouseMode={get('source')}.num();")
+            elif self.p.spatial and d["target"].endswith(":PhysicsRayQueryParameters3D"):
                 value = self.ray_mask(d["source"]) if d["name"] == "collision_mask" else get("source")
                 if d["name"] == "exclude":
                     value = f"copyExcludes({value})"
@@ -359,6 +488,8 @@ class Emitter:
                 out(f"setField({dest()},{self.p.prop(d['name'])},{get('source')});")
             else:
                 out(f"write({dest()},{self.p.prop(d['name'])},{get('source')});")
+        elif op == "assert":
+            out(f"if(!truth({get('test')}))fail(101);")
         elif op == "binary_operator":
             store(f"binary({OPS[d['operator']]},{get('left')},{get('right')})")
         elif op == "unary_operator":
@@ -471,6 +602,7 @@ class Emitter:
             "call_method_bind",
             "call_method_bind_validated",
             "call_builtin_type",
+            "call_builtin_type_static",
             "call_native_static",
             "call_native_static_validated",
             "call_self",
@@ -478,6 +610,93 @@ class Emitter:
             "call_gdscript_utility",
         ):
             name = d.get("function", d.get("method", "")).split(".")[-1]
+            method = d.get("method", "")
+            if op in ("call_gdscript_utility", "call_utility") and name == "load":
+                values = args(d["args"])
+                literal = re.fullmatch(r'const\[\d+\]=&?"([^"]+)":String(?:Name)?', values[0]) if len(values) == 1 else None
+                if not literal:
+                    raise ValueError("load() com caminho variável. " + LOAD_HINT)
+                if not self.p.known_resource(literal[1]):
+                    raise ValueError(f"load({quote(literal[1])}): recurso que a cena não referencia. " + LOAD_HINT)
+                store(self.val(f"const[0]=Resource({quote(literal[1])}):Resource"))
+                return
+            if method in ("Object.emit_signal", "Object.connect"):
+                values = args(d["args"])
+                signal = re.fullmatch(r'const\[\d+\]=&?"(\w+)":String(?:Name)?', values[0]) if values else None
+                if not signal or len(values) > 6 or (name == "connect" and len(values) != 2):
+                    raise ValueError("sinal constante e até cinco argumentos, connect sem flags")
+                callable_ = f"V{{CALLABLE,idOf({get('base')}),{self.p.key(signal[1])}}}"
+                argv = "{" + ",".join(map(val, values[1:])) + "}"
+                store(f"builtin({callable_},M_{'connect' if name == 'connect' else 'emit'},{argv})")
+                return
+            if method == "Input.set_mouse_mode":
+                mode, = args(d["args"])
+                out(f"mouseMode={val(mode)}.num();")
+                return
+            if method == "Input.get_action_raw_strength":
+                name = "get_action_strength"  # APP1 actions are digital.
+            if self.p.spatial and op == "call_utility" and name == "print" and len(args(d["args"])) == 1:
+                name = "print_debug"
+            if method in ("Node.create_tween", "SceneTree.create_tween"):
+                owner = get("base") if method == "Node.create_tween" else "V{}"
+                store(f"createTween({owner})")
+                return
+            if method == "Tween.tween_property" or (self.p.tweens and op == "call" and name == "tween_property" and name not in self.p.functions):
+                values = args(d["args"])
+                prop = re.fullmatch(r'const\[\d+\]=NodePath\("(\w+)"\):NodePath', values[1]) if len(values) == 4 else None
+                if not prop:
+                    raise ValueError("tween_property exige propriedade simples e constante")
+                slot = self.p.prop(prop[1])
+                store(f"tweenProperty({get('base')},{val(values[0])},{slot},{val(values[2])},{val(values[3])}.real())")
+                return
+            if method in ("PropertyTweener.set_trans", "PropertyTweener.set_ease",
+                          "Tween.set_trans", "Tween.set_ease"):
+                value, = args(d["args"])
+                store(f"tweenMode({get('base')},{int(name == 'set_ease')},{val(value)}.num())")
+                return
+            if method == "Tween.set_pause_mode" or (self.p.tweens and op == "call" and name == "set_pause_mode" and name not in self.p.functions):
+                value, = args(d["args"])
+                store(f"tweenPauseMode({get('base')},{val(value)}.num())")
+                return
+            if method in ("Tween.kill", "Tween.is_running", "Tween.is_valid"):
+                store(f"tweenStatus({get('base')},{int(name == 'kill')})")
+                return
+            if (d.get("base", "").endswith("=<Input>:Input")
+                    and d.get("method") in ("Input.get_connected_joypads", "Input.vibrate_handheld",
+                                            "Input.start_joy_vibration", "Input.stop_joy_vibration")):
+                # The APP1 frame exposes touch contacts, no controller or haptic device.
+                if name == "get_connected_joypads":
+                    store("array()")
+                else:
+                    print(f"APP1: Input.{name} sem efeito, saída de vibração indisponível")
+                    store("V{}")
+                return
+            if d.get("method") == "SceneTree.call_group":
+                values = args(d["args"])
+                method = re.fullmatch(r'const\[\d+\]=&?"(\w+)":String(?:Name)?', values[1]) if len(values) >= 2 else None
+                if not method or method[1] not in self.p.functions or len(values) > 7:
+                    raise ValueError("call_group exige método de script constante e até cinco argumentos")
+                argv = "{" + ",".join(map(val, values[2:])) + "}"
+                store(f"callGroup({val(values[0])},{self.p.key(method[1])},{argv})")
+                return
+            if d.get("method") == "Object.set_deferred":
+                values = args(d["args"])
+                prop = re.fullmatch(r'const\[\d+\]=&?"(\w+)":String(?:Name)?', values[0]) if values else None
+                if not prop or len(values) != 2:
+                    raise ValueError("set_deferred exige nome de propriedade constante e valor")
+                slot = self.p.prop(prop[1])
+                store(f"deferValue({get('base')},{slot},{val(values[1])})")
+                return
+            if renderer_query(d):
+                # APP1 uses its own software rasterizer on every target board.
+                store(self.p.literal(RENDERER))
+                return
+            if name == "size" and re.fullmatch(r"const\[\d+\]=\{.*\}:Dictionary", d.get("base", "")):
+                # GDNC represents named enum dictionaries with escaped line breaks.
+                literal = d["base"].split("=", 1)[1].rsplit(":", 1)[0]
+                entries = json.loads(literal.replace(r"\n", "\n"))
+                store(f"integer({len(entries)})")
+                return
             if self.p.spatial and (op == "direct_ray" or d.get("method") == "PhysicsRayQueryParameters3D.create"):
                 values = args(d["args"])
                 if not 2 <= len(values) <= 4:
@@ -492,10 +711,15 @@ class Emitter:
             base = get("base") if "base" in d else "node(me)"
             if len(a) > 5:
                 raise ValueError("mais de cinco argumentos")
+            if name == "call_deferred" and a:
+                raise ValueError("APP1 aceita Callable.call_deferred() sem argumentos")
             if name == "new" and "<GDScriptNativeClass>" in d.get("base", ""):
                 kind = d["target"].rsplit(":", 1)[-1]
                 if self.p.spatial and kind == "PhysicsRayQueryParameters3D" and not a:
                     store("rayParameters(vec3(),vec3())")
+                    return
+                if self.p.spatial and kind == "AStar3D" and not a:
+                    store("createAStar()")
                     return
                 if kind in self.p.ctors and not a:
                     store(f"node(instantiate({self.p.ctors[kind]}))")
@@ -533,6 +757,9 @@ class Emitter:
                     else:
                         store(f"invoke({base},{self.p.key(name)},{argv})")
                 elif name in self.p.methods:
+                    receiver = d.get("base", "").rsplit(":", 1)[-1]
+                    if not self.p.spatial and name in MATH_METHODS and receiver not in ("", *VECTOR_RECEIVERS):
+                        raise ValueError("chamada " + name + " em " + receiver)
                     store(f"builtin({base},M_{name},{argv})")
                 else:
                     raise ValueError("chamada " + name)
@@ -583,7 +810,13 @@ class Emitter:
         self.count = 1
         for i in range(self.fn.params):
             self.slot(("param", i + 3))
-        lines = immediate_rays(self.fn.lines) if self.p.spatial else self.fn.lines
+        lines = self.fn.lines
+        if any(renderer_query(d) for _, _, d in lines):
+            lines = list(renderer_branches(lines))
+        if self.p.spatial:
+            lines = immediate_rays(lines)
+        if self.p.frames:
+            lines = direct_waits(lines, self.p.tweens)
         for loc, op, d in lines:
             try:
                 if self.frame_sources and op != "await":

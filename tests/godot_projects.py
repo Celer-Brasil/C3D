@@ -8,6 +8,9 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from platforms.godot.noderun import node  # noqa: E402  (o Node 24 de alguns hosts cai ou trava)
+
 PROJECTS = {
     "snake": ("MCMLXXXV/godot-snake-game", "756094763f49f2d74a24114a14d841a1b6aa287f"),
     "mines": ("Awfyboy/Minesweeper", "8ec5dff0abe22b09c7af14cc0c737143e3493233"),
@@ -55,9 +58,7 @@ def verify(name, source):
             for entry in z.namelist():
                 (work / Path(entry).name).write_bytes(z.read(entry))
         for check in ("godot_projects.js", "godot_ui.js"):
-            subprocess.run(
-                ["node", Path(__file__).with_name(check).resolve(), name, work], check=True, timeout=30
-            )
+            node([str(Path(__file__).with_name(check).resolve()), name, str(work)], timeout=30)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,26 @@ func run() -> void:
 	await get_tree().process_frame
 	assert(ui.visible and ui.targets.size() == 4)
 	var stage := OS.get_environment("C3D_BATCH_PROFILE")
+	if stage == "geometry":
+		var current: Dictionary = ui._profile()
+		assert(current.get("triangle_budget") == 12000 and current.get("raster_triangles") == 4600)
+		assert(ui.settings.raster.editable)
+		assert(not current.has("wheel_visual_contact"))
+		ui.settings.wheel_fit.button_pressed = true
+		ui.settings.nodes.value = 650
+		ui.settings.custom_buffer.button_pressed = false
+		assert(not ui.settings.raster.editable and not ui._profile().has("raster_triangles"))
+		ui.settings.custom_buffer.button_pressed = true
+		ui.settings.triangles.value = 11000
+		ui.save.pressed.emit()
+		var restored: Dictionary = ui.settings.read_options()
+		assert(restored.get("triangle_budget") == 11000 and restored.get("raster_triangles") == 4600)
+		assert(restored.get("wheel_visual_contact") == true and ui.settings.wheel_fit.button_pressed)
+		assert(restored.get("nodes") == 650 and ui.settings.nodes.value == 650)
+		print("GEOMETRY OK")
+		ui.hide()
+		get_tree().quit()
+		return
 	var compact := OS.has_environment("C3D_BATCH_COMPACT")
 	var bullet_kib := int(OS.get_environment("C3D_BATCH_COMPACT")) if compact else 1152
 	if stage in ["save", "restore"] and ui.settings.sd_assets.button_pressed != OS.has_environment("C3D_BATCH_SD"):

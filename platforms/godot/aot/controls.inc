@@ -51,6 +51,10 @@ case M_get_rect:
 case M_get_global_rect:
 case M_get_global_position: {
     int id = idOf(base);
+#if WITH_SPACE
+    if (method == M_get_global_position && def(id).kind >= K_Node3D)
+        return read(base, P_global_position);
+#endif
     V pos = nodes[id].v[P_position];
     if (method != M_get_rect)
         for (int parent = nodes[id].parent; parent; parent = nodes[parent].parent) {
@@ -87,6 +91,9 @@ case M_remove_child: {
         fail(27);
         break;
     }
+#if WITH_COMPOSITION
+    if (nodes[child].inside) unmountBranch(child);
+#endif
     unlink(child);
     setOutside(child);
     changed = true;
@@ -102,13 +109,6 @@ case M_get_columns:
 case M_set_columns:
     write(base, P_columns, a);
     break;
-case M_is_visible_in_tree: {
-    int id = idOf(base);
-    for (int i = id; i; i = nodes[i].parent)
-        if (!nodes[i].inside || !truth(nodes[i].v[P_visible]))
-            return boolean(false);
-    return boolean(id != 0);
-}
 case M_is_visible:
     return read(base, P_visible);
 case M_get_text:
@@ -135,7 +135,9 @@ case M_is_pressed:
     return read(base, P_button_pressed);
 #endif
 case M_is_hovered:
-    return boolean(hovered(idOf(base)));
+    // A S31 só informa a posição com o dedo pousado: sem mouse, nunca há hover,
+    // como um BaseButton sob InputEventScreenTouch no Godot.
+    return boolean(false);
 case M_get_draw_mode:
     return integer(drawMode(idOf(base)));
 case M_set_pressed:

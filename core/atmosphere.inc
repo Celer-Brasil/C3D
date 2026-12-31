@@ -320,11 +320,28 @@ static void expandLit(const Work& w, const uint32_t* src, uint16_t* out, int str
     using Pair = uint32_t __attribute__((may_alias));
     auto* line = reinterpret_cast<Pair*>(out);
     auto* next = reinterpret_cast<Pair*>(out+stride);
+    if (!fx) {
+        for (int x=start; x<end; x+=8) {
+            uint32_t p[8];
+            #pragma GCC unroll 4
+            for (int i=0;i<8;++i) {
+                const uint16_t c = src[x+i];
+                p[i] = w.pairR[c>>11] | w.pairG[c>>5&63] | w.pairB[c&31];
+            }
+            for (int i=0;i<8;++i) line[x+i]=p[i];
+            for (int i=0;i<8;++i) next[x+i]=p[i];
+        }
+        return;
+    }
     for (int x=start; x<end; x+=8) {
         const uint32_t word = x<256 ? uint32_t(fx) : uint32_t(fx>>32);
         uint32_t p[8];
         if ((word>>(x/8&31))&1u) {
-            for (int i=0;i<8;++i) p[i] = uint32_t(swap(uint16_t(src[x+i])))*65537u;
+            for (int i=0;i<8;++i) {
+                const uint32_t c = uint16_t(src[x+i]);
+                const uint32_t sw = ((c & 0xffu) << 8) | (c >> 8);
+                p[i] = sw | (sw << 16);
+            }
         } else {
             #pragma GCC unroll 4
             for (int i=0;i<8;++i) {

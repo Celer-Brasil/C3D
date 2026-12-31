@@ -17,14 +17,15 @@ def build_replay(work, driver):
     from platforms.godot.aot import spatial
 
     out = work / "inspect"
-    symbols = json.loads((out / "symbols.json").read_text())["fields"]
+    symbols = json.loads((out / "symbols.json").read_text())
     driver = driver.read_text()
     host = out / "replay.cpp"
     host.write_text(
         '#include "app.cpp"\n#include "host.cpp"\n'
         + "".join(
-            f"#define FIELD_{key} {symbols[key]}\n"
-            for key in sorted(set(re.findall(r"FIELD_(\w+)", driver)))
+            f"#define {prefix}_{key} {symbols[table][key]}\n"
+            for prefix, table in (("FIELD", "fields"), ("METHOD", "methods"))
+            for key in sorted(set(re.findall(rf"\b{prefix}_(\w+)", driver)))
         )
         + driver
     )

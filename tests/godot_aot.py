@@ -85,7 +85,7 @@ def verify(name, project, tmp):
         ],
         check=True,
     )
-    if name in ("mood", "grid", "boxes", "buttons", "names", "flow", "finger", "action_edges"):
+    if name in ("mood", "grid", "boxes", "buttons", "names", "flow", "paused_areas", "finger", "action_edges"):
 
         def trace(command):
             run = subprocess.run(
@@ -118,11 +118,27 @@ def verify(name, project, tmp):
     )
 
 
+def rotated_label(tmp):
+    project = tmp / "rotated"
+    shutil.copytree(ROOT / "tests/fixtures/theme", project, ignore=shutil.ignore_patterns(".godot"))
+    scene = project / "main.tscn"
+    scene.write_text(scene.read_text().replace(
+        'text = "Ilha do Farol"',
+        'pivot_offset = Vector2(4, -3)\npivot_offset_ratio = Vector2(0.5, 0.5)\n'
+        'text = "Ilha do Farol"'
+    ).replace("outline_size = 1", "outline_size = 4"))
+    script = project / "main.gd"
+    script.write_text(script.read_text() + '\nfunc _ready() -> void:\n\tvar title: Label = $Title\n\ttitle.rotation = 0.25\n')
+    verify("rotated", project, tmp)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", type=Path, default=ROOT / "build/compat")
     args = parser.parse_args()
-    for name in ("theme", "grid", "boxes", "buttons", "finger", "action_edges", "names", "flow", "texture_rect", "alpha", "nine_patch", "gauge"):
+    with tempfile.TemporaryDirectory() as tmp:
+        rotated_label(Path(tmp))
+    for name in ("theme", "grid", "boxes", "buttons", "paused_areas", "finger", "action_edges", "names", "flow", "texture_rect", "alpha", "nine_patch", "gauge"):
         with tempfile.TemporaryDirectory() as tmp:
             verify(name, ROOT / "tests/fixtures" / name, Path(tmp))
     # Repeat the same reflow/scroll oracle with independent Godot tracking

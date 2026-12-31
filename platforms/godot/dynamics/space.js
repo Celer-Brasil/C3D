@@ -221,11 +221,8 @@ function space3D(w,proto,emit,Contact,monitor) {
             } else n.$asleep=asleep;
             if(dirty&1) { n.position=read3(k+112); n.$p=n.position.slice(); }
             if(dirty&2) {
-                var x=w.read(k+115),y=w.read(k+116),z=w.read(k+117),t=w.read(k+124);
-                var rx=Math.asin(Math.min(1,Math.max(-1,2*(t*x-y*z))));
-                var ry=Math.atan2(2*(x*z+t*y),1-2*(x*x+y*y));
-                var rz=Math.atan2(2*(x*y+t*z),1-2*(x*x+z*z));
-                n.rotation=[rx,ry,rz]; n.$r=n.rotation.slice();
+                n.rotation=w.rotation(w.read(k+115),w.read(k+116),w.read(k+117),w.read(k+124));
+                n.$r=n.rotation.slice();
             }
             if(dirty&4) { n.linear_velocity=read3(k+118); n.$v=n.linear_velocity.slice(); }
             if(dirty&8) { n.angular_velocity=read3(k+121); n.$spin=n.angular_velocity.slice(); }

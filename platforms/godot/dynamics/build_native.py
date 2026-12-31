@@ -125,6 +125,15 @@ def pin_header(path):
     # All Box2D translation units and the bridge must see the same joint size.
     header = path / "include/box2d/b2_revolute_joint.h"
     source = header.read_text()
+    # Preserve sub-metre rounding between Box2D island solves. All units
+    # must see the same b2Body layout, including the bridge.
+    body = (header.parent / "b2_body.h").read_text()
+    marker = "class B2_API b2Body\n{\npublic:"
+    if body.count(marker) != 1:
+        raise ValueError("Box2D: declaração de corpo desconhecida")
+    source = body.replace(marker, marker + """
+    b2Vec2 pixelPosition{0,0}, pixelVelocity{0,0};
+    bool pixelStack=false;""") + "\n" + source
     marker = "float m_axialMass;"
     if source.count(marker) != 1:
         raise ValueError("Box2D: declaração de pino desconhecida")
@@ -138,20 +147,121 @@ public:
 
 def godot_box_source(path):
     """Adapt the pinned Box2D sources in the build cache, preserving the checkout."""
-    if path.name not in ("b2_collide_polygon.cpp", "b2_island.cpp", "b2_contact.cpp", "b2_contact_solver.cpp", "b2_revolute_joint.cpp", "b2_wheel_joint.cpp", "b2_distance_joint.cpp"):
+    if path.name not in ("b2_polygon_contact.cpp", "b2_collide_polygon.cpp", "b2_island.cpp", "b2_contact.cpp", "b2_contact_solver.cpp", "b2_revolute_joint.cpp", "b2_wheel_joint.cpp", "b2_distance_joint.cpp"):
         return path
     source = path.read_text()
+    if path.name in ("b2_contact.cpp", "b2_polygon_contact.cpp", "b2_contact_solver.cpp", "b2_island.cpp"):
+        # Only polygon pairs carry the witness cache. Inline the same guarded
+        # header in the factory, update and solver so its contents participate
+        # in all four object keys, including changes to stack_contact.h.
+        header = (path.parent / "b2_polygon_contact.h").read_text()
+        if header.count("class b2PolygonContact :") != 1 or header.count("public:") != 1:
+            raise ValueError("Box2D: declaração de contato poligonal desconhecida")
+        header = header.replace("class b2PolygonContact :", (HERE / "stack_contact.h").read_text() + "\nclass b2PolygonContact :")
+        header = header.replace("public:", "public:\n    StackContact stack;")
+        source = header + "\n" + source
+    if path.name in ("b2_collide_polygon.cpp", "b2_contact.cpp", "b2_island.cpp"):
+        source = """#include <box2d/b2_polygon_shape.h>
+static bool uprightBox(const b2Shape* shape, const b2Transform& xf, float tilt=.20f) {
+    if(shape->GetType()!=b2Shape::e_polygon || b2Abs(xf.q.s)>=tilt)return false;
+    auto* p=static_cast<const b2PolygonShape*>(shape);
+    return p->m_count==4 && p->m_normals[0].y==-1 && p->m_normals[1].x==1 &&
+           p->m_normals[2].y==1 && p->m_normals[3].x==-1;
+}
+""" + source
+    if path.name == "b2_polygon_contact.cpp":
+        return cached_source(path, source)
     if path.name == "b2_island.cpp":
+        marker = "void b2Island::Solve("
+        if source.count(marker) != 1:
+            raise ValueError("Box2D: implementação da ilha desconhecida")
+        source = source.replace(marker, (HERE / "pixel_stack.h").read_text() + "\n" + marker)
         # Godot damps the incoming velocity before integrating the current force.
+        source = source.replace("float h = step.dt;", """float h = step.dt;
+        const b2Vec2 field(PixelStack::fixed(gravity.x),PixelStack::fixed(gravity.y));""", 1)
         start = source.index("// Integrate velocities.")
         end = source.index("w += h * b->m_invI * b->m_torque;", start)
-        force = source[start:source.index(";", end) + 1]
+        force = source[start:source.index(";", end) + 1].replace("* gravity +", "* field +")
         tail = "w *= 1.0f / (1.0f + h * b->m_angularDamping);"
         source = (source[:start] + """// C3D: GodotPhysics2D integration order.
-            v *= b2Max(0.0f, 1.0f - h * b->m_linearDamping);
-            w *= b2Max(0.0f, 1.0f - h * b->m_angularDamping);
+            v *= b2Max(0.0f, 1.0f - h * PixelStack::fixed(b->m_linearDamping));
+            w *= b2Max(0.0f, 1.0f - h * PixelStack::fixed(b->m_angularDamping));
             """ + force + source[source.index(tail, end) + len(tail):])
+        marker = "b2ContactSolverDef contactSolverDef;"
+        if source.count(marker) != 2:
+            raise ValueError("Box2D: construção das restrições da ilha desconhecida")
+        source = source.replace(marker, """
+        // Reinserted middle links are discovered bottom first. Restore
+        // top-down traversal and left-to-right ties on a shared beam.
+        auto upright=[](b2Contact* pair) {
+            auto* a=pair->GetFixtureA();
+            auto* b=pair->GetFixtureB();
+            return pair->GetManifold()->pointCount>0 && !pair->GetRestitution() &&
+                   PixelStack::upright(a) && PixelStack::upright(b);
+        };
+        for(int i=1;i<m_contactCount;i++){
+            auto* a=m_contacts[i]->GetFixtureA()->GetBody();
+            auto* b=m_contacts[i]->GetFixtureB()->GetBody();
+            auto* c=m_contacts[i-1]->GetFixtureA()->GetBody();
+            auto* d=m_contacts[i-1]->GetFixtureB()->GetBody();
+            bool fork=b==d && a->GetPosition().x<c->GetPosition().x && a->GetPosition().y>b->GetPosition().y;
+            bool chain=a==d && b->GetPosition().y<a->GetPosition().y && a->GetPosition().y<c->GetPosition().y;
+            if((fork || chain) && upright(m_contacts[i]) && upright(m_contacts[i-1]))
+                b2Swap(m_contacts[i-1],m_contacts[i]);
+        }
+        b2ContactSolverDef contactSolverDef;""", 1)
+        source = source.replace("contactSolver.StoreImpulses();", """
+        // Accumulate split impulses as displacements. Adding millimetres
+        // directly to a large world coordinate each iteration loses bits.
+        bool relative=false;
+        if(!m_jointCount) for(int i=0;i<m_contactCount;i++){
+            auto* pair=m_contacts[i];
+            if(upright(pair) && pair->GetFixtureA()->GetBody()->GetMass() &&
+               pair->GetFixtureB()->GetBody()->GetMass()){relative=true;break;}
+        }
+        if(relative) for(int i=0;i<m_bodyCount;i++){
+            m_positions[i].c.SetZero();
+            m_positions[i].a=0;
+        }
+        contactSolver.StoreImpulses();""",1)
+        source = source.replace("c += h * v;", "c += h * v; if(relative)c += m_bodies[i]->GetWorldCenter();",1)
+        source = source.replace("a += h * w;", "a += h * w; if(relative)a += m_bodies[i]->GetAngle();",1)
+        # Keep Box2D's island, timers, reporting, sleep and TOI handling.
+        # Only substitute the discrete solve of an isolated column.
+        begin = "contactSolver.InitializeVelocityConstraints();"
+        end = "// Copy state buffers back to the bodies"
+        if source.count(begin) != 2 or source.count(end) != 1:
+            raise ValueError("Box2D: integração da ilha desconhecida")
+        source = source.replace("bool positionSolved = false;", "positionSolved = false;", 1)
+        source = source.replace(begin, """bool positionSolved = false;
+        PixelStack stack{m_bodies,m_contacts,contactSolver.m_velocityConstraints,m_positions,m_velocities,(b2_pi / 8) / h};
+        if(!m_jointCount && stack.accepts(m_bodyCount,m_contactCount)) {
+            for(int i=0;i<m_bodyCount;i++) {
+                auto* b=m_bodies[i];
+                stack.begin(i,h,gravity,b->m_force,b->m_torque);
+            }
+            for(int i=0;i<m_contactCount;i++)stack.prepare(i,h);
+            int end=stack.verticalEnd(m_contactCount);
+            profile->solveInit=timer.GetMilliseconds();
+            timer.Reset();
+            for(int k=0;k<step.velocityIterations;k++)
+                for(int i=0;i<m_contactCount;i++)stack.solve(i && end?end+1-i:i);
+            profile->solveVelocity=timer.GetMilliseconds();
+            timer.Reset();
+            for(int i=0;i<m_bodyCount;i++)stack.finish(i,h);
+            for(int i=0;i<m_contactCount;i++)stack.publish(i);
+            positionSolved=true;
+        } else {
+            stack.reset(m_bodyCount,m_contactCount);
+        """ + begin, 1)
+        source = source.replace(end, "}\n" + end, 1)
     elif path.name == "b2_collide_polygon.cpp":
+        # Use the actual separating axis for almost parallel box faces.
+        marker = "separationB > separationA + k_tol"
+        if source.count(marker) != 1:
+            raise ValueError("Box2D: seleção da face de referência desconhecida")
+        source = source.replace(marker, "separationB > separationA + "
+                                "((uprightBox(polyA,xfA) && uprightBox(polyB,xfB))?0.f:k_tol)")
         # Clip the tangent interval against the real ledge. Keep the normal
         # skin for broadphase and TOI, without extending the lever arm.
         for vertex in ("v11", "v12"):
@@ -165,17 +275,80 @@ def godot_box_source(path):
         marker = "listener->PreSolve(this, &oldManifold);"
         if source.count(marker) != 1:
             raise ValueError("Box2D: atualização do contato desconhecida")
+        source = source.replace("b2Manifold oldManifold = m_manifold;", """b2Manifold oldManifold = m_manifold;
+        StackContact* history=nullptr;
+        int previous=0;
+        if(m_fixtureA->GetType()==b2Shape::e_polygon && m_fixtureB->GetType()==b2Shape::e_polygon) {
+            history=&static_cast<b2PolygonContact*>(this)->stack;
+            if(!oldManifold.pointCount || !m_fixtureA->GetBody()->pixelStack ||
+               !m_fixtureB->GetBody()->pixelStack)history->pixels=0;
+            previous=history->count;
+            history->count=0;
+        }""")
         source = source.replace(marker, marker + """
+        if(history && !IsEnabled())history->pixels=0;
         if (IsEnabled() && m_manifold.pointCount == 2 &&
             m_fixtureA->GetType() == b2Shape::e_polygon && m_fixtureB->GetType() == b2Shape::e_polygon) {
             b2WorldManifold wm;
             GetWorldManifold(&wm);
-            // Godot visits the two incident vertices in tangent order.
-            // Keep Box2D's clip order when one endpoint is the ledge.
-            if (m_manifold.points[0].id.cf.typeA == m_manifold.points[1].id.cf.typeA &&
+            // Keep isolated ledges in clip order. Stacked faces instead
+            // retain tangent order even if the reference polygon changes.
+            bool aligned=b2Abs(wm.normal.y)>.98f && !m_restitution &&
+                         uprightBox(m_fixtureA->GetShape(),xfA) && uprightBox(m_fixtureB->GetShape(),xfB);
+            bool stack=aligned && bodyA->m_invI && bodyB->m_invI;
+            if(aligned && !stack && (bodyA->m_invI || bodyB->m_invI)){
+                auto* box=bodyA->m_invI?bodyA:bodyB;
+                for(auto* e=box->GetContactList();e;e=e->next){
+                    auto* other=e->contact;
+                    if(other!=this && other->IsTouching() &&
+                       !other->GetFixtureA()->IsSensor() && !other->GetFixtureB()->IsSensor()){stack=true;break;}
+                }
+            }
+            if ((stack || m_manifold.points[0].id.cf.typeA == m_manifold.points[1].id.cf.typeA) &&
                 b2Cross(wm.points[1]-wm.points[0],wm.normal)>0) {
                 b2Swap(m_manifold.points[0],m_manifold.points[1]);
-                b2Swap(wm.separations[0],wm.separations[1]);
+                b2Swap(wm.separations[0],wm.separations[1]); b2Swap(wm.points[0],wm.points[1]);
+            }
+            // Project clipped endpoints onto the incident corner's plane.
+            // Keep the floor contact while the other boxes are absent.
+            if(stack || (aligned && previous)){
+                bool refA=m_manifold.type==b2Manifold::e_faceA;
+                auto* shape=static_cast<const b2PolygonShape*>((refA?m_fixtureB:m_fixtureA)->GetShape());
+                auto& xf=refA?xfB:xfA;
+                auto n=b2MulT(xf.q,refA?wm.normal:-wm.normal);
+                // GodotRectangleShape2D returns a single vertex past the
+                // segment support threshold, even if both corners penetrate.
+                bool single=b2Abs(n.y)<=.99998f && !bodyA->IsBullet() && !bodyB->IsBullet();
+                if(single) {
+                    int deep=wm.separations[0]<wm.separations[1]?0:1;
+                    m_manifold.points[0]=m_manifold.points[deep];
+                    m_manifold.pointCount=1;
+                }else{
+                    auto corner=shape->m_vertices[n.y<0?2:1];
+                    for(auto& pt:m_manifold.points) {
+                        if((refA?pt.id.cf.typeA:pt.id.cf.typeB)==b2ContactFeature::e_vertex)
+                            pt.localPoint+=b2Dot(n,corner-pt.localPoint)*n;
+                    }
+                }
+                if(!bodyA->IsBullet() && !bodyB->IsBullet()){
+                    if(history->pixels)return;
+                    history->count=previous;
+                    history->update(m_manifold,oldManifold,xfA,xfB);
+                    return;
+                }
+            }
+            // Reuse impulses by witness proximity (1 cm), even when
+            // clipping has assigned a different Box2D feature ID.
+            if(stack && m_manifold.pointCount==2 && oldManifold.pointCount==2) {
+                b2WorldManifold prev;
+                prev.Initialize(&oldManifold,xfA,0,xfB,0);
+                for(int i=0;i<2;i++){
+                    auto& point=m_manifold.points[i];
+                    auto& old=oldManifold.points[i];
+                    if((wm.points[i]-prev.points[i]).LengthSquared()>.0001f)continue;
+                    point.normalImpulse=old.normalImpulse;
+                    point.tangentImpulse=old.tangentImpulse;
+                }
             }
             bool a = bodyA->GetType() == b2_staticBody && m_manifold.type == b2Manifold::e_faceA;
             bool b = bodyB->GetType() == b2_staticBody && m_manifold.type == b2Manifold::e_faceB;
@@ -212,6 +385,33 @@ def godot_box_source(path):
                 vcp->rA -= gap;
                 vcp->rB += gap;
             }""")
+        # The polygon solver is scalar. Reuse its unused block matrix for the
+        # two normals so the velocity loop does not chase contact pointers.
+        source = source.replace("vc->normal = worldManifold.normal;", """vc->normal = worldManifold.normal;
+            auto* pair=m_contacts[vc->contactIndex];
+            auto* patch=pair->GetFixtureA()->GetType()==b2Shape::e_polygon &&
+                        pair->GetFixtureB()->GetType()==b2Shape::e_polygon?
+                        &static_cast<b2PolygonContact*>(pair)->stack:nullptr;""")
+        begin = source.index("float rnA = b2Cross(vcp->rA, vc->normal)")
+        end = source.index("if (vRel < -vc->threshold)", begin)
+        source = source[:begin] + """
+            b2Vec2 n=vc->normal;
+            if(patch) {
+                if(patch->count){
+                    auto& p=patch->point[j];
+                    vcp->rA=b2Mul(xfA.q,p.a-localCenterA);
+                    vcp->rB=b2Mul(xfB.q,p.b-localCenterB);
+                    n=p.n;
+                }
+                (j?vc->K.ey:vc->K.ex)=n;
+            }
+            """ + source[begin:end].replace("vc->normal", "n") + source[end:]
+        source = source.replace("vc->pointCount == 2 && g_blockSolve", "!patch && vc->pointCount == 2 && g_blockSolve", 1)
+        source = source.replace("b2Vec2 P = vcp->normalImpulse", """if(!m_positionConstraints[i].radiusA && !m_positionConstraints[i].radiusB){
+                normal=j?vc->K.ey:vc->K.ex;
+                tangent=b2Cross(normal,1.f);
+            }
+            b2Vec2 P = vcp->normalImpulse""", 1)
         marker = "if (vRel < -vc->threshold)"
         source = source.replace(marker, """if (!radiusA && !radiusB && vc->restitution) {
                 auto* contact = m_contacts[vc->contactIndex];
@@ -228,6 +428,8 @@ def godot_box_source(path):
         if (!m_positionConstraints[i].radiusA && !m_positionConstraints[i].radiusB) {
             for (int j=0; j<pointCount; ++j) {
                 auto& p = vc->points[j];
+                normal=j?vc->K.ey:vc->K.ex;
+                tangent=b2Cross(normal,1.f);
                 b2Vec2 dv = vB + b2Cross(wB,p.rB) - vA - b2Cross(wA,p.rA);
                 float load = b2Max(0.f,p.normalImpulse + p.normalMass*(p.velocityBias-b2Dot(dv,normal)));
                 float shear = b2Clamp(p.tangentImpulse + p.tangentMass*(vc->tangentSpeed-b2Dot(dv,tangent)),
@@ -256,15 +458,28 @@ def godot_box_source(path):
         auto* contact = m_contacts[vc.contactIndex];
         auto* a = contact->GetFixtureA();
         auto* b = contact->GetFixtureB();
-        if (a->GetBody()->IsBullet() || b->GetBody()->IsBullet()) continue;
+        if (a->GetType()!=b2Shape::e_polygon || b->GetType()!=b2Shape::e_polygon ||
+            a->GetBody()->IsBullet() || b->GetBody()->IsBullet()) continue;
         b2WorldManifold wm;
         wm.Initialize(contact->GetManifold(),a->GetBody()->GetTransform(),0,b->GetBody()->GetTransform(),0);
         for (int j=0; j<vc.pointCount; ++j) {
             auto& p = vc.points[j];
-            p.velocityBias = 0.8f * b2Max(-wm.separations[j]-0.003f,0.f);
+            float depth=-wm.separations[j];
+            auto& history=static_cast<b2PolygonContact*>(contact)->stack;
+            if(history.count) {
+                depth=b2Dot(p.rA-p.rB+(a->GetBody()->GetWorldCenter()-b->GetBody()->GetWorldCenter()),j?vc.K.ey:vc.K.ex);
+                auto& bias=history.point[j].bias;
+                correct |= bias.x>0 || bias.y>0;
+            }
+            p.velocityBias = 0.8f * b2Max(depth-0.003f,0.f);
             correct |= p.velocityBias > 0;
             pc.localPoints[j].SetZero(); // accumulated angular + centre impulses
         }
+        // Preserve the initial coordinates (zero for stack displacements)
+        // before applying the first bias impulse to any body in this island.
+        pc.localCenterA=m_positions[pc.indexA].c;
+        pc.localCenterB=m_positions[pc.indexB].c;
+        pc.localPoint.Set(m_positions[pc.indexA].a,m_positions[pc.indexB].a);
         pc.pointCount = 0; // skip Box2D's later projection on these rows
     }
     if (!correct) return;
@@ -272,24 +487,27 @@ def godot_box_source(path):
         auto& pc = m_positionConstraints[i];
         if (pc.pointCount) continue;
         auto& vc = m_velocityConstraints[i];
-        auto* contact = m_contacts[vc.contactIndex];
-        auto* a = contact->GetFixtureA()->GetBody();
-        auto* b = contact->GetFixtureB()->GetBody();
+        auto& history=static_cast<b2PolygonContact*>(m_contacts[vc.contactIndex])->stack;
         auto& x = m_positions[pc.indexA];
         auto& y = m_positions[pc.indexB];
         float im = pc.invMassA + pc.invMassB;
         for (int j=0; j<vc.pointCount; ++j) {
             auto& p = vc.points[j];
-            auto& acc = pc.localPoints[j];
-            float u = b2Cross(p.rA,vc.normal), v = b2Cross(p.rB,vc.normal);
-            float gap = p.velocityBias - b2Dot((y.c-b->GetWorldCenter())-(x.c-a->GetWorldCenter()),vc.normal)
-                      - (y.a-b->GetAngle())*v + (x.a-a->GetAngle())*u;
+            auto& acc = history.count ? history.point[j].bias : pc.localPoints[j];
+            auto normal=j?vc.K.ey:vc.K.ex;
+            float u = b2Cross(p.rA,normal), v = b2Cross(p.rB,normal);
+            float gap = p.velocityBias - b2Dot((y.c-pc.localCenterB)-(x.c-pc.localCenterA),normal)
+                      - (y.a-pc.localPoint.y)*v + (x.a-pc.localPoint.x)*u;
             float push = b2Max(-acc.x,gap*p.normalMass);
             acc.x += push;
-            float extra = b2Max(-acc.y,(gap-push*(im+u*u*pc.invIA+v*v*pc.invIB))/im);
+            // GodotPhysics2D skips centre impulses below 0.001 px/s.
+            // Here the bias is a displacement in metres over one step.
+            float residual = gap-push*(im+u*u*pc.invIA+v*v*pc.invIB);
+            float extra = history.count && b2Abs(residual)<=.00001f*m_step.dt?
+                          0.f:b2Max(-acc.y,residual/im);
             acc.y += extra;
-            x.c -= ((push+extra)*pc.invMassA)*vc.normal;
-            y.c += ((push+extra)*pc.invMassB)*vc.normal;
+            x.c -= ((push+extra)*pc.invMassA)*normal;
+            y.c += ((push+extra)*pc.invMassB)*normal;
             x.a -= push*u*pc.invIA;
             y.a += push*v*pc.invIB;
         }
@@ -539,21 +757,48 @@ def area_guards(src, unity):
     return unity.replace(include, source.replace(marker, marker + hook))
 
 
-def triangle_guard(src, unity):
+def triangle_guard(src, unity, indexed=False):
     path = "BulletCollision/CollisionDispatch/btConvexConcaveCollisionAlgorithm.cpp"
     include = f'#include "{path}"'
     code = (src / path).read_text()
     marker = "btTriangleShape tm(triangle[0], triangle[1], triangle[2]);"
     if code.count(marker) != 1 or unity.count(include) != 1:
         raise ValueError("Versão do Bullet incompatível com a projeção de triângulos")
+    # The convex bounds are already in mesh space. Their midpoint tracks
+    # the individual compound child, even for a rotated or offset shape.
     hook = """
+        // Godot concave polygons wind clockwise. Keep the face offset in
+        // the upper bits separate from sidedness and height-map metadata.
+        if (!(m_triBodyWrap->getCollisionShape()->getUserIndex2() & 3)) {
+            const btVector3 normal = (triangle[1] - triangle[0]).cross(triangle[2] - triangle[0]);
+            const btVector3 center = (m_aabbMin + m_aabbMax) * btScalar(0.5);
+            if (normal.dot(center - triangle[0]) > 0) return;
+        }
+        """
+    helper = ""
+    if indexed:
+        guard = os.environ.get("C3D_HULL_TRIANGLES", "1")
+        if guard not in ("0", "1"):
+            raise ValueError("C3D_HULL_TRIANGLES deve ser 0 ou 1")
+        if guard == "1":
+            helper = (HERE / "hull_triangle.h").read_text()
+            hook += """
         if (!m_resultOut->m_closestPointDistanceThreshold &&
             c3dSeparatedTriangle(*m_convexBodyWrap, *m_triBodyWrap, triangle,
                 m_collisionMarginTriangle + m_manifoldPtr->getContactBreakingThreshold()))
             return;
         """
-    helper = (HERE / "hull_triangle.h").read_text()
+    dispatch = "colAlgo->processCollision(m_convexBodyWrap, &triObWrap, *m_dispatchInfoPtr, m_resultOut);"
+    if code.count(dispatch) != 1:
+        raise ValueError("Bullet: contato de caixa com malha desconhecido")
+    code = code.replace(dispatch, """if (m_resultOut->m_closestPointDistanceThreshold ||
+                m_collisionMarginTriangle ||
+                !c3dBoxOnTriangle(*m_convexBodyWrap, *m_triBodyWrap, triangle, *m_resultOut))
+                """ + dispatch)
+    helper += (HERE / "mesh_box.h").read_text()
     deps = '#include "BulletCollision/CollisionShapes/btConvexHullShape.h"\n'
+    deps += '#include "BulletCollision/CollisionShapes/btBoxShape.h"\n'
+    deps += '#include "BulletCollision/CollisionDispatch/btManifoldResult.h"\n'
     deps += '#include "BulletCollision/CollisionDispatch/btCollisionObjectWrapper.h"\n'
     return unity.replace(include, deps + helper + "// C3D: conservative triangle filter\n"
                          + code.replace(marker, hook + marker))
@@ -564,11 +809,6 @@ def hull_support(src, unity, indexed=False):
     header = (HERE / "hull_support.h").read_text()
     if indexed:
         header = "#define C3D_HULL_INDEX 1\n" + header
-        guard = os.environ.get("C3D_HULL_TRIANGLES", "1")
-        if guard not in ("0", "1"):
-            raise ValueError("C3D_HULL_TRIANGLES deve ser 0 ou 1")
-        if guard == "1":
-            unity = triangle_guard(src, unity)
     for name, calls in (("btConvexShape", 1), ("btConvexHullShape", 2)):
         path = f"BulletCollision/CollisionShapes/{name}.cpp"
         include = f'#include "{path}"'
@@ -598,7 +838,7 @@ def hull_support(src, unity, indexed=False):
 
 def compile_sources(
     engines, host=False, library_only=False, vehicles=False, deform=False, *, bullet_kib=1536,
-    profile_steps=False, hull_index=False, lto=False,
+    profile_steps=False, hull_index=False, lto=False, indexed_mesh=False, app_arena=False,
 ):
     if not 512 <= bullet_kib <= 1536:
         raise ValueError("C3D_APP_BULLET_KIB deve estar entre 512 e 1536")
@@ -637,6 +877,9 @@ def compile_sources(
             ]
         )
     jobs = not host and "box2d" in engines and "bullet" in engines
+    # Preserve compact defaults. An explicit -O2 can also optimize the
+    # bridge and Box2D setup when the two modules use the SD budget.
+    compact = jobs and os.environ.get("C3D_DYNAMICS_OPT") != "2"
     if jobs:
         flags += ["-DC3D_JOBS", "-I", str(Path(sdk.HERE) / "common")]
     sources = [HERE / "box_heap.c"] if jobs else []
@@ -667,8 +910,9 @@ def compile_sources(
             original = original.replace(
                 '#include "' + gjk + '"', "// C3D adaptation for single precision\n" + adapted
             )
+            scan = "0" if host else os.environ.get("C3D_HULL_SCAN", "1" if optimize == "s" else "0")
+            original = triangle_guard(src, original, scan == "1" and hull_index)
             if not host:
-                scan = os.environ.get("C3D_HULL_SCAN", "1" if optimize == "s" else "0")
                 if scan not in ("0", "1"):
                     raise ValueError("C3D_HULL_SCAN deve ser 0 ou 1")
                 if scan == "1":
@@ -744,7 +988,7 @@ def compile_sources(
         args = [cxx, *flags]
         if "box2d" in engines and (src.name == "world.cpp" or src.name.startswith("b2_")):
             args += ["-I", str(deps["box2d"] / "include/box2d"), "-include", str(pin)]
-        if src.name in ("b2_collide_polygon.cpp", "b2_island.cpp", "b2_contact.cpp", "b2_contact_solver.cpp", "b2_revolute_joint.cpp", "b2_wheel_joint.cpp", "b2_distance_joint.cpp"):
+        if src.name in ("b2_polygon_contact.cpp", "b2_collide_polygon.cpp", "b2_island.cpp", "b2_contact.cpp", "b2_contact_solver.cpp", "b2_revolute_joint.cpp", "b2_wheel_joint.cpp", "b2_distance_joint.cpp"):
             args += ["-I", str(deps["box2d"] / "src/dynamics")]
         # One rounding in a dot product or in the world inertia tensor
         # can change which corner supports a stack on FMA targets.
@@ -760,6 +1004,10 @@ def compile_sources(
                 args += ["-I", str(deps["bullet"] / "src/BulletDynamics/Vehicle")]
         if src.name == "port.cpp" and "bullet" in engines:
             args.append(f"-DC3D_BULLET_KIB={bullet_kib}")
+            if app_arena:
+                args.append("-DC3D_APP_ARENA")
+        if src.name == "world.cpp" and (indexed_mesh or host) and "bullet" in engines:
+            args.append("-DC3D_INDEXED_MESH")
         if src.name == "world.cpp" and (vehicles or host) and "bullet" in engines:
             args.append("-DC3D_VEHICLES")
         # Prevent speculative references to Bullet's desktop serializer.
@@ -771,20 +1019,18 @@ def compile_sources(
             args.append("-DC3D_PROFILE_STEPS")
         # Keep the mixed native package within the S31 code budget. Compact
         # setup and shape operations without changing the contact solver.
-        if jobs and (src.name in ("b2_world.cpp", "b2_body.cpp", "b2_fixture.cpp", "b2_joint.cpp",
+        if compact and (src.name in ("b2_world.cpp", "b2_body.cpp", "b2_fixture.cpp", "b2_joint.cpp",
                                  "b2_contact_manager.cpp", "b2_broad_phase.cpp", "b2_world_callbacks.cpp")
                      or src.name.startswith("b2_") and src.name.endswith(("_shape.cpp", "_joint.cpp"))):
             args.append("-Os")
-        if jobs and deform and src.name in (
+        if compact and deform and src.name in (
             "b2_time_of_impact.cpp", "b2_collide_edge.cpp", "b2_distance.cpp",
         ):
             args.append("-Os")
         if jobs and src.name == "world.cpp":
             args += ["-march=" + sdk.RV_S31]
-            # The renderer shares the 512 KiB package budget with physics.
-            # Compact the bridge and contact adapters. Bullet and Box2D
-            # solver units retain the selected optimisation.
-            args.append("-Os")
+            if compact:
+                args.append("-Os")
         if src.suffix == ".c":
             args = [
                 tc["gcc"],
@@ -807,6 +1053,8 @@ def compile_sources(
             inputs += (HERE / "statistics.h").read_bytes()
         if src.name == "world.cpp" and "bullet" in engines:
             inputs += (HERE / "contacts.h").read_bytes()
+            if indexed_mesh or host:
+                inputs += (HERE / "indexed_mesh.h").read_bytes()
             inputs += (HERE / "grid_tree.h").read_bytes()
             inputs += (HERE / "sliding_face.h").read_bytes()
             inputs += (HERE / "jolt_face.h").read_bytes()
@@ -828,7 +1076,15 @@ def compile_sources(
                 subprocess.run([*args, "-c", src, "-o", temp], check=True)
                 if not host and not lto:
                     temp.with_suffix(".su").replace(target.with_suffix(".su"))
-                temp.replace(target)
+                if lto:
+                    # Two cold builds can produce different GCC LTO section IDs
+                    # for the same key. Never replace a winner during linking.
+                    try:
+                        os.link(temp, target)
+                    except FileExistsError:
+                        pass
+                else:
+                    temp.replace(target)
             finally:
                 temp.unlink(missing_ok=True)
                 temp.with_suffix(".su").unlink(missing_ok=True)
@@ -858,20 +1114,86 @@ def build(engines, output, host=False, vehicles=False, deform=False):
     link_module(engines, output, sdk, tc, objects)
 
 
+def s31_limits():
+    """Image KiB, package MiB and contiguous block MiB for each loader."""
+    kib = os.environ.get("C3D_S31_IMAGE_KIB", "12288")
+    if kib not in ("512", "1024", "12288"):
+        raise ValueError("C3D_S31_IMAGE_KIB deve ser 512, 1024 ou 12288")
+    return (12288, 12, 12) if kib == "12288" else (int(kib), 1, 4)
+
+
 class AppSizeError(ValueError):
-    """An otherwise valid APP1 module exceeds MAX_NATIVE_FILE."""
+    """A valid module exceeds the selected image or package budget."""
 
 
-def check_app_size(image, total):
-    # CelerOS applies MAX_NATIVE_FILE to main.clrn, including the header
-    # and runtime relocation sites, before it opens the executable.
-    free = 512 * 1024 - total
+def check_app_size(image, total, name="main.clrn"):
+    # Legacy firmware reads up to 512 KiB of executable bytes per image.
+    # Header and relocations count only towards the aggregate file budget.
+    kib, _, _ = s31_limits()
+    available = kib * 1024 - image
+    if available < 0:
+        raise AppSizeError(f"{name}: imagem excede {kib} KiB em {-available} B.")
+    return min(available, check_package_size(total))
+
+
+def check_package_size(total):
+    _, package, _ = s31_limits()
+    free = package * 1024 * 1024 - total
     if free < 0:
-        raise AppSizeError(
-            f"APP1: main.clrn excede 512 KiB em {-free} B "
-            f"({image} B de imagem + {total - image} B de cabeçalho e relocações)"
-        )
+        raise AppSizeError(f"Pacote nativo S31 excede {package} MiB em {-free} B com cabeçalhos e relocações")
     return free
+
+
+def block_size(image, bss_offset, bss_size):
+    # loadClrn allocates the padded span, not the file or scratch space.
+    span = bss_offset + bss_size if bss_size else image
+    required = (span + 63) & ~63
+    _, _, block = s31_limits()
+    limit = block * 1024 * 1024
+    if required > limit:
+        raise ValueError(f"CLRN: bloco de imagem + BSS excede {block} MiB em {required - limit} B")
+    return required
+
+
+def app_blocks(header):
+    """Physical PSRAM requests for RAM1/RAM2, including the APP1 frame."""
+    if header[112:116] != b"APP1" or header[116:120] not in (b"RAM1", b"RAM2"):
+        return ()
+    off, size = struct.unpack_from("<II", header, 56)
+    if header[116:120] == b"RAM2":
+        pools = [n * 256 for n in struct.unpack_from("<HH", header, 120)]
+    else:
+        pools = [struct.unpack_from("<I", header, 120)[0]]
+    if (off + size) % 64 or not all(pools) or sum(pools) > size or any(n % 64 for n in pools):
+        raise ValueError("APP1: reservas de PSRAM incompatíveis com BSS")
+    return (off + size - sum(pools), pools[0] + 4096, *pools[1:])
+
+
+def report_package(app):
+    modules = [app / name for name in ("c3d.bin", "world.bin", "main.clrn") if (app / name).is_file()]
+    if not modules:
+        return
+    total = sum(path.stat().st_size for path in modules)
+    _, package, block = s31_limits()
+    remaining = check_package_size(total)
+    print(f"CLRN S31 · {total} B no pacote · {remaining} B livres do limite de {package} MiB")
+    for path in modules:
+        with path.open("rb") as source:
+            header = source.read(128)
+        if len(header) != 128 or header[:4] != b"CLRN":
+            raise ValueError(f"{path.name}: cabeçalho CLRN incompleto ou inválido")
+        image = struct.unpack_from("<I", header, 8)[0]
+        required = block_size(image, *struct.unpack_from("<II", header, 56))
+        free = check_app_size(image, total, path.name)
+        label = "APP1" if path.name == "main.clrn" else "CLRN"
+        print(f"{label} · {path.name} {path.stat().st_size} B · imagem {image} B · "
+              f"folga de código {min(free, block * 1024 * 1024 - required)} B · "
+              f"bloco contínuo {required} B · folga do bloco {block * 1024 * 1024 - required} B")
+        blocks = app_blocks(header)
+        if blocks:
+            tag = header[116:120].decode("ascii")
+            print(f"APP1 · com {tag} · PSRAM " + " + ".join(f"{n} B" for n in blocks)
+                  + f" · maior bloco {max(blocks)} B")
 
 
 def check_lto_stack(folder):
@@ -887,6 +1209,25 @@ def check_lto_stack(folder):
                 frames.append(int(size))
     if not frames or max(frames) > 4096:
         raise ValueError(f"Uso de pilha do EPA com LTO fora do orçamento na S31: {frames}")
+
+
+def append_app_arena(image, sites, offset, bss, size):
+    """Reserve a relocatable tail while retaining the original contiguous CLRN layout."""
+    if offset < 0 or offset % 4 or offset + 12 > len(image):
+        raise ValueError("Descritor RAM1 fora da imagem")
+    magic, count, pointer = struct.unpack_from("<4sII", image, offset)
+    if magic != b"RAM1" or pointer or not count or count % 256 or count // 256 > 65535:
+        raise ValueError("Descritor RAM1 inválido")
+    start = (bss + size + 63) & ~63
+    for site, kind in sites:
+        if offset <= site < offset + 12 or (
+            kind and start <= struct.unpack_from("<I", image, site)[0] < start + count
+        ):
+            raise ValueError("Referência inesperada à reserva RAM1")
+    image = bytearray(image)
+    struct.pack_into("<I", image, offset + 8, start)
+    sites = sorted([*sites, (offset + 8, 1)])
+    return bytes(image), sites, start + count - bss, image[offset:offset + 8]
 
 
 def link_module(engines, output, sdk, tc, objects, *, app=False, lto=False):
@@ -942,23 +1283,35 @@ def link_module(engines, output, sdk, tc, objects, *, app=False, lto=False):
         # hints next to PC-relative calls. Keep rejecting all absolute HI/LO.
         sdk.RV_RELATIVE.add("R_RISCV_RELAX")
         sites = sdk.absolute_relocs(tc["readelf"], elf, sections, tc["nm"], True)
-        if len(sites) > sdk.MAX_RELOCS or any(off % 4 or off + 4 > len(image) for off, _ in sites):
-            raise ValueError("Relocações inválidas na física")
-        reloc = b"".join(struct.pack("<I", off | (kind << 31)) for off, kind in sites)
         symbols = subprocess.check_output([tc["nm"], "-n", elf], text=True)
         (entry,) = [int(s.split()[0], 16) for s in symbols.splitlines() if s.endswith(" T "+entry_name)]
         bss, size = sections[".bss"]
+        arena = bytes(8)
+        pools = []
+        for symbol in ("c3d_app_arena", "c3d_raster_arena"):
+            descriptors = [int(s.split()[0], 16) for s in symbols.splitlines() if s.endswith(" " + symbol)]
+            if not descriptors:
+                continue
+            if not app or len(descriptors) != 1:
+                raise ValueError("Descritor de memória inválido no APP1")
+            image, sites, size, arena = append_app_arena(image, sites, descriptors[0], bss, size)
+            pools.append(int.from_bytes(arena[4:], "little"))
+        if pools:
+            if len(pools) == 2:
+                arena = struct.pack("<4sHH", b"RAM2", pools[0] // 256, pools[1] // 256)
+        if len(sites) > sdk.MAX_RELOCS or any(off % 4 or off + 4 > len(image) for off, _ in sites):
+            raise ValueError("Relocações inválidas na física")
+        reloc = b"".join(struct.pack("<I", off | (kind << 31)) for off, kind in sites)
         if entry % 4 or entry >= sections[".text"][1] or bss < len(image):
             raise ValueError("Layout CLRN inválido")
-        if app:
-            check_app_size(len(image), sdk.HEADER_SIZE + len(image) + len(reloc))
-        if len(image) > 512 * 1024 or bss + size > 4 * 1024 * 1024:
-            raise ValueError(f"Física acima do limite CLRN: {len(image)} B, imagem e BSS {bss + size} B")
+        check_app_size(len(image), sdk.HEADER_SIZE + len(image) + len(reloc),
+                       "main.clrn" if app else "world.bin")
+        block_size(len(image), bss, size)
         if app:
             jobs = os.environ.get("C3D_APP_JOBS", "1")
             if jobs not in ("0", "1"):
                 raise ValueError("C3D_APP_JOBS deve ser 0 ou 1")
-            abi = b"APP1" + bytes(8) + (b"JOB1" if jobs == "1" else bytes(4))
+            abi = b"APP1" + arena + (b"JOB1" if jobs == "1" else bytes(4))
         else:
             abi = b"CIO1" + bytes(8) + b"JOB1" if len(engines) == 2 else bytes(16)
         header = struct.pack(

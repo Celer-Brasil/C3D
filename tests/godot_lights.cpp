@@ -3,6 +3,7 @@
 #include <cmath>
 #include "model.inc"
 #define C3D_RETAIN_STRIPS
+#define C3D_DECALS 2
 #include "../engine.cpp"
 
 int main() {
@@ -62,4 +63,35 @@ int main() {
     s.visibleMask = 0;
     prepareContacts(s);
     assert(!s.contacts && pixel(50,5.4f) == 0xffff);
+
+    // Looking straight down onto an XZ decal. Test both sides of its box,
+    // an excluded receiver, background pixels and rotation of the UV axes.
+    static uint32_t image[256];
+    static uint8_t fade[66];
+    for (int i=0; i<256; ++i) image[i] = (i%16 < 8) ? 0xff0000ffu : 0x00ff00ffu;
+    for (int i=0; i<=32; ++i) {
+        fade[i] = 255 - 255*i/32;
+        fade[33+i] = 255 - 255*i*i/1024;
+    }
+    s.decalCount=1;
+    auto& d=s.decals[0];
+    d.axis[0]={1,0,0}; d.axis[1]={0,0,1}; d.axis[2]={0,1,0};
+    d.pixels=image; d.fade=fade; d.mask=1;
+    s.layers[0]=1; s.layers[1]=2;
+    prepareDecals(s);
+    auto stamp = [&](int x, float distance, int slot=0) {
+        unsigned depth = distance ? unsigned(kDepth/distance) : 0;
+        w.receiver[0][x] = slot;
+        w.px[0][x] = (depth<<16) | 0xffff;
+        paintDecals(s,w,50,51);
+        assert((w.px[0][x]>>16) == depth);
+        return uint16_t(w.px[0][x]);
+    };
+    assert(stamp(43,5)==0xf800 && stamp(57,5)==0x07e0);
+    assert(stamp(43,5,1)==0xffff && stamp(57,0)==0xffff);
+    assert(stamp(43,3)==0xffff && stamp(43,7)==0xffff && stamp(76,5)==0xffff);
+    assert(stamp(43,5.5f)>stamp(43,4.5f) && stamp(43,4.5f)>0xf800);
+    d.axis[0]={-1,0,0}; d.axis[2]={0,-1,0};
+    prepareDecals(s);
+    assert(stamp(43,5)==0x07e0 && stamp(57,5)==0xf800);
 }

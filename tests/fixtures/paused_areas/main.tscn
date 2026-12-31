@@ -1,0 +1,30 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[sub_resource type="CircleShape2D" id="Circle"]
+radius = 20.0
+
+[node name="Game" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+offset_right = 100.0
+offset_bottom = 100.0
+
+[node name="Group" type="Node2D" parent="."]
+
+[node name="Target" type="Area2D" parent="Group"]
+position = Vector2(40, 40)
+
+[node name="Shape" type="CollisionShape2D" parent="Group/Target"]
+shape = SubResource("Circle")
+
+[node name="Sensor" type="Area2D" parent="."]
+position = Vector2(50, 40)
+
+[node name="Shape" type="CollisionShape2D" parent="Sensor"]
+shape = SubResource("Circle")
+
+[connection signal="area_entered" from="Sensor" to="." method="_enter"]
+[connection signal="area_exited" from="Sensor" to="." method="_exit"]

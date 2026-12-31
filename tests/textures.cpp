@@ -1,5 +1,6 @@
 #define C3D_TEXTURE_TRIS 8
 #define C3D_MIPMAPS
+#define C3D_ALPHA_TEXTURES
 #define C3D_VERTEX_RGB
 #define C3D_LIGHT_CACHE_VERTS 4
 #include "host.h"
@@ -12,7 +13,7 @@ int main(int argc, char** argv) {
         for (unsigned v = 0; v <= 63; ++v) CHECK(modulate<63>(light,v) == light*v/63);
     }
     Host h(160,120);
-    CHECK(argc == 2 && h.file(argv[1],kArena) && h.set(SetPack,kArena) == 4);
+    CHECK(argc == 2 && h.file(argv[1],kArena) && h.set(SetPack,kArena) == 5);
     CHECK(h.set(SetMesh,0));
     h.set(SetEyeY,0); h.set(SetEyeZ,0); h.set(SetAtY,1000); h.set(SetAtZ,0); h.set(SetFocal,500);
     auto stat = [&](int i) { return core_get(h.memory.data(),i,0); };
@@ -72,5 +73,18 @@ int main(int argc, char** argv) {
     const auto tinted = h.buffer[(h.frame-1)&1];
     CHECK(h.set(SetCacheLighting,0) == 1 && h.draw(16,true));
     CHECK(h.buffer[(h.frame-1)&1] == tinted);
+    // A transparent leaf must not write Z, even when the wall is submitted last.
+    CHECK(h.set(SetMesh,4) && h.set(SetMesh,0,1) && h.set(SetXY,8*65536,1));
+    CHECK(h.draw(16,true));
+    CHECK((pixel(95,30)&0xf800) && !(pixel(95,30)&31));
+    CHECK((pixel(130,30)&31) && !(pixel(130,30)&0x7e0));
+    // Half coverage over the sky should leave exactly eight samples untouched.
+    CHECK(h.set(SetMesh,-1,1) && h.draw(16,true));
+    auto foreground = h.buffer[(h.frame-1)&1];
+    CHECK(h.set(SetMesh,-1) && h.draw(16,true));
+    int changed = 0;
+    for (int y=80; y<84; ++y) for (int x=92; x<96; ++x)
+        changed += foreground[y*h.w+x] != h.buffer[(h.frame-1)&1][y*h.w+x];
+    CHECK(changed == 8);
     return 0;
 }

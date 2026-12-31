@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world.gd" id="1"]
+[ext_resource type="Script" path="res://counter.gd" id="2"]
+[sub_resource type="SphereShape3D" id="shape"]
+radius = 0.5
+[sub_resource type="SphereMesh" id="sphere"]
+radius = 0.5
+height = 1.0
+radial_segments = 12
+rings = 6
+
+[node name="PauseLab" type="Node3D"]
+script = ExtResource("1")
+[node name="Probe" type="RayCast3D" parent="."]
+position = Vector3(0, 6, 0)
+target_position = Vector3(0, -100, 0)
+[node name="Rig" type="Node3D" parent="."]
+process_mode = 2
+[node name="Ball" type="RigidBody3D" parent="Rig"]
+position = Vector3(0, 3, 0)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Rig/Ball"]
+shape = SubResource("shape")
+[node name="Visual" type="MeshInstance3D" parent="Rig/Ball"]
+mesh = SubResource("sphere")
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4, 7)
+rotation = Vector3(-0.32, 0, 0)
+current = true
+[node name="Game" type="Node" parent="."]
+script = ExtResource("2")
+[node name="Clock" type="Timer" parent="Game"]
+wait_time = 0.1
+one_shot = true
+autostart = true
+[node name="Menu" type="Node" parent="."]
+process_mode = 2
+[node name="Inherited" type="Node" parent="Menu"]
+script = ExtResource("2")
+[node name="Clock" type="Timer" parent="Menu"]
+process_callback = 0
+wait_time = 0.1
+one_shot = true
+autostart = true
+[node name="Running" type="Node" parent="Menu"]
+process_mode = 1
+script = ExtResource("2")
+[node name="Off" type="Node" parent="."]
+process_mode = 4
+script = ExtResource("2")
+[node name="Overlay" type="Node" parent="Off"]
+process_mode = 3
+script = ExtResource("2")
+[node name="Pause" type="Button" parent="."]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 200.0
+offset_bottom = 84.0
+text = "Pause"
+[node name="Resume" type="Button" parent="."]
+process_mode = 2
+offset_left = 360.0
+offset_top = 24.0
+offset_right = 540.0
+offset_bottom = 84.0
+text = "Resume"
+
+[connection signal="pressed" from="Pause" to="." method="_pause"]
+[connection signal="pressed" from="Resume" to="." method="_resume"]
+[connection signal="timeout" from="Game/Clock" to="." method="_game_time"]
+[connection signal="timeout" from="Menu/Clock" to="." method="_menu_time"]

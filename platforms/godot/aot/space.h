@@ -2,16 +2,62 @@
 // boundary and body numbering as the scripted physics profile.
 
 extern "C" uint32_t core_world(void *, int32_t, int32_t);
+extern "C" void c3dSetPoseF(int, float, float, float, float, float, float);
+extern "C" void c3dSetVelF(int, float, float, float, float, float, float);
+extern "C" uint32_t c3dSampleF(int, float *, float *, float *, float *);
+extern "C" int c3dSweepF(int, float, float, float, int, float *, float *);
 extern "C" bool rasterInit();
+#ifdef C3D_WHEEL_FIT
+extern "C" float rasterTreadLift(unsigned, const float*, const float*, const float*, float, float);
+extern "C" float rasterMeshClearance(int, const float *, const float *, float *);
+#endif
+extern "C" bool rasterTouched(int, int, int, int);
+#ifdef APP_WIDE_MESHES
+extern "C" void rasterVisibleMask64(uint64_t);
+#endif
+#if WITH_OCEAN
+extern "C" void rasterOcean(bool, float, float);
+float oceanTime, oceanStorm;
+#endif
+#if WITH_SWAY
+extern "C" void rasterSway(uint64_t);
+#endif
+#if WITH_STATIC_LAYER
+extern "C" void rasterStaticLayer(uint64_t);
+#endif
+#if WITH_ATMOSPHERE
+extern "C" void rasterAtmosphere(bool, float, float, float, float, float, float, float,
+                                 int, float, bool, int, int, int, float, float, uint16_t);
+void updateAtmosphere();
+#endif
+extern "C" float sinf(float), cosf(float), atan2f(float, float), asinf(float), sqrtf(float);
+#if WITH_ASTAR
+#include "astar.h"
+#endif
+#if WITH_SKY
+extern "C" void rasterSky(const uint32_t*, float, uint32_t, float);
+#endif
+#if WITH_LIVE_SUN
+extern "C" void rasterSun(int, float, float, float, unsigned);
+#endif
+#ifdef APP_TERRAIN_WORDS
+extern "C" void rasterTerrainWords(const unsigned *);
+#elif defined(APP_WIDE_TERRAIN)
+extern "C" void rasterHighTerrain(unsigned);
+#endif
+#if WITH_DECALS
+extern "C" bool rasterDecal(int, const float*, const uint32_t*, const uint8_t*, unsigned);
+#endif
 #if WITH_LAMPS
 extern "C" void rasterLights(const float*, unsigned);
 #if WITH_OMNI_RANGE
 extern "C" void rasterOmni(int, float, float, float, float);
+extern "C" void rasterSpot(int, float, float, float, float, float, float);
 #endif
 #endif
 extern "C" bool rasterSet(int, int);
+extern "C" void rasterCamera(const float *);
 extern "C" uint32_t rasterDraw(CelerAppFrame *, int *, uint32_t *);
-extern "C" float sinf(float), cosf(float), atan2f(float, float), asinf(float), sqrtf(float);
 constexpr int BODY_COUNT = sizeof(bodies) / sizeof(*bodies) - 1;
 constexpr int CONTACT_WORDS = (BODY_COUNT + 31) / 32;
 struct BodyState {
@@ -19,6 +65,9 @@ struct BodyState {
     V p, r, v, w;
     float mass;
     bool frozen, sleeping;
+#if WITH_PHYSICS_MODES
+    bool removed;
+#endif
     unsigned disabled, overlap[CONTACT_WORDS];
     int contacts;
 #if WITH_INTEGRATE
@@ -34,10 +83,16 @@ int byDef[DEF_COUNT], bodyFor[MAX_NODES + 1];
 // scan contiguous and avoid fetching their shapes and transforms from PSRAM.
 enum SyncMode : uint8_t { Idle, Once, Continuous };
 SyncMode bodySync[BODY_COUNT + 1];
-void requestBodySync(int id) {
+void requestBodySync(int id, bool shapes) {
+    if (!id || bodyFor[id] < 0)
+        return;
+    int i = bodyFor[id];
+    // For a large static compound this word is a dirty flag. Read the
+    // authored switches only when attaching or rebuilding its children.
+    if (shapes && states[i].id == id && bodies[i].count > 32)
+        states[i].disabled = 1;
     if constexpr (BODY_COUNT > 32) {
-        int i = bodyFor[id];
-        if (id && i >= 0 && bodySync[i] == Idle)
+        if (bodySync[i] == Idle)
             bodySync[i] = Once;
     }
 }
@@ -138,6 +193,14 @@ float scalar(int op) {
 V read3(int op) {
     return vec3(scalar(op), scalar(op + 1), scalar(op + 2));
 }
+bool childDisabled(int slot, int child) {
+    if (!child)
+        return false;
+    int id = nodes[states[slot].id].first;
+    while (id && nodes[id].def != child)
+        id = nodes[id].next;
+    return id && truth(nodes[id].v[P_disabled]);
+}
 unsigned disabledShapes(int slot) {
     const auto &b = bodies[slot];
     // Only authored CollisionShape children can be disabled individually.
@@ -145,13 +208,7 @@ unsigned disabledShapes(int slot) {
         return 0;
     unsigned mask = 0;
     for (int i = 0; i < b.count; i++) {
-        int child = colliders[b.first + i].def;
-        if (!child)
-            continue;
-        int id = nodes[states[slot].id].first;
-        while (id && nodes[id].def != child)
-            id = nodes[id].next;
-        if (id && truth(nodes[id].v[P_disabled]))
+        if (childDisabled(slot, colliders[b.first + i].def))
             mask |= 1u << i;
     }
     return mask;
@@ -207,26 +264,41 @@ void configureMass(int i, int flags) {
     vector(3, b.inertia);
     send((i << 8) + 133, flags);
 }
+#if WITH_INDEXED_MESH
+extern "C" int c3dAttachMesh(unsigned, const int32_t *);
+#endif
 void attach(int i, bool replace) {
     const auto &b = bodies[i];
     auto &s = states[i];
     const int base = i << 8;
     s.disabled = disabledShapes(i);
+    auto disabled = [&](int j) {
+        return b.count > 32 ? childDisabled(i, colliders[b.first + j].def)
+                            : bool(s.disabled & (1u << j));
+    };
     if (replace) {
         put(16, b.friction);
         put(17, b.bounce);
         int count = 0;
         for (int j = 0; j < b.count; j++)
-            count += j >= 32 || !(s.disabled & (1u << j));
+            count += !disabled(j);
         send(base + 144, count);
     }
     for (int j = 0; j < b.count && !error; j++) {
-        if (j < 32 && (s.disabled & (1u << j)))
+        if (disabled(j))
             continue;
         const auto &shape = colliders[b.first + j];
         pose(shape.pos, shape.rot);
         vector(21, shape.half);
         send(93, shape.index);
+        if (shape.kind == 6)
+            send(92, shape.meshMode);
+#if WITH_INDEXED_MESH
+        if (shape.kind==6 && shape.points) {
+            if (!c3dAttachMesh(i,vertices + shape.offset)) fail(70);
+            continue;
+        }
+#endif
         if (shape.points) {
             send(base + 103, shape.points);
             const int32_t *v = vertices + shape.offset;
@@ -317,7 +389,13 @@ void registerBody(int i, int id) {
     }
     worldActive = true;
 }
+#if APP_JOINTS
+#include "joints.h"
+#endif
 void removeInstance(int id) {
+#if APP_JOINTS
+    releaseJoints(id);
+#endif
     int slot = bodyFor[id];
     if (slot < 0 || states[slot].id != id)
         return;
@@ -385,6 +463,9 @@ void addInstance(int id) {
 #include "composition.h"
 #endif
 void openWorld() {
+#if WITH_OCEAN
+    oceanTime = oceanStorm = 0.f;
+#endif
 #if WITH_CAST && !FRAME_RAYS && !WITH_RAY_HITS && !WITH_FORCE_RAY
     invalidateHits(-1);
 #endif
@@ -407,6 +488,15 @@ void openWorld() {
         int d = nodes[i].def;
         if (!d)
             continue;
+#if WITH_COMPOSITION
+        // The new root has a parent but has not received _ready yet.
+        // Unattached PackedScenes must stay dormant across scene changes.
+        int ancestor = i;
+        while (ancestor && ancestor != viewportRoot)
+            ancestor = nodes[ancestor].parent;
+        if (!ancestor)
+            continue;
+#endif
         byDef[d] = i;
         if (spatialMeta[d].camera)
             camera = i;
@@ -420,13 +510,22 @@ void openWorld() {
         return;
     }
     send(0);
+#if APP_JOINTS
+    for (auto &j : jointBindings) j = {};
+#endif
     for (int i = 0; i < BODY_COUNT && !error; i++) {
         const auto &b = bodies[i];
         rigidSlots.set(i, b.kind == 1);
         if (int id = byDef[b.def])
             registerBody(i, id);
     }
+#if APP_JOINTS
+    openJoints();
+#endif
 #if WITH_VEHICLES
+#if WITH_COMPOSITION
+    for (auto &wheel : wheels) wheel = {};
+#endif
     openVehicles();
 #endif
     if (worldActive && !rasterInit())
@@ -437,6 +536,19 @@ void syncBody(int i) {
     const auto &b = bodies[i];
     auto &v = nodes[s.id].v;
     int base = i << 8;
+#if WITH_PHYSICS_MODES
+    // Only PROCESS_MODE_DISABLED changes physics membership. In particular
+    // WHEN_PAUSED bodies still fall when the game is running.
+    int mode = effectiveMode(s.id) == Disabled ? v[P_disable_mode].num() : KeepActive;
+    if (s.removed != (mode == Remove)) {
+#if WITH_CAST && !FRAME_RAYS && !WITH_RAY_HITS && !WITH_FORCE_RAY
+        invalidateHits(i);
+#endif
+        s.removed = mode == Remove;
+        send(base + 185, s.removed ? -1 : 0);
+    }
+    if (s.removed) return;
+#endif
     if (disabledShapes(i) != s.disabled) {
 #if WITH_CAST && !FRAME_RAYS && !WITH_RAY_HITS && !WITH_FORCE_RAY
         invalidateHits(i);
@@ -460,6 +572,14 @@ void syncBody(int i) {
         }
 #endif
         bool freeze = truth(v[P_freeze]);
+#if WITH_PHYSICS_MODES
+        if (mode == MakeStatic && !s.frozen) {
+            // MAKE_STATIC discards momentum. KEEP_ACTIVE and REMOVE retain it.
+            pose(vec3(), vec3());
+            send(base + 5);
+        }
+        freeze |= mode == MakeStatic;
+#endif
         if (s.mass != v[P_mass].real() || s.frozen != freeze) {
             s.mass = v[P_mass].real();
             s.frozen = freeze;
@@ -481,26 +601,25 @@ void syncBody(int i) {
 #endif
         s.p = v[P_position];
         s.r = v[P_rotation];
-        pose(s.p, s.r);
-        send(base + 6);
+        c3dSetPoseF(i, s.p.x, s.p.y, s.p.z, s.r.x, s.r.y, s.r.z);
     }
     if (b.kind == 1 && !s.frozen &&
         (!equal(s.v, v[P_linear_velocity]) || !equal(s.w, v[P_angular_velocity]))) {
         s.v = v[P_linear_velocity];
         s.w = v[P_angular_velocity];
-        pose(s.v, s.w);
-        send(base + 5);
+        c3dSetVelF(i, s.v.x, s.v.y, s.v.z, s.w.x, s.w.y, s.w.z);
     }
 }
 void sample(int i) {
     auto &s = states[i];
     auto &v = nodes[s.id].v;
-    int base = i << 8, dirty = world(base + 102);
+    float pos[3]{}, quat[4]{}, vel[3]{}, ang[3]{};
+    uint32_t dirty = c3dSampleF(i, pos, quat, vel, ang);
     v[P_sleeping] = boolean(s.sleeping = !(dirty & 16));
     if (dirty & 1)
-        v[P_position] = s.p = read3(base + 112);
+        v[P_position] = s.p = vec3(pos[0], pos[1], pos[2]);
     if (dirty & 2) {
-        float x = scalar(base + 115), y = scalar(base + 116), z = scalar(base + 117), t = scalar(base + 124);
+        float x = quat[0], y = quat[1], z = quat[2], t = quat[3];
         float pitch = 2 * (t * x - y * z);
         s.r = vec3(asinf(pitch > 1    ? 1
                          : pitch < -1 ? -1
@@ -510,9 +629,9 @@ void sample(int i) {
         v[P_rotation] = s.r;
     }
     if (dirty & 4)
-        v[P_linear_velocity] = s.v = read3(base + 118);
+        v[P_linear_velocity] = s.v = vec3(vel[0], vel[1], vel[2]);
     if (dirty & 8)
-        v[P_angular_velocity] = s.w = read3(base + 121);
+        v[P_angular_velocity] = s.w = vec3(ang[0], ang[1], ang[2]);
 }
 void monitor(int i) {
     auto &s = states[i];
@@ -661,7 +780,8 @@ void raycast(int id, bool force = false) {
                 return;
             }
             int other = states[collider - 1].id;
-            r = {n.gen, other, nodes[other].gen, world(128), world(129), rayVector(0), rayVector(3)};
+            r = {n.gen, other, nodes[other].gen, world(128), rayFaceIndex ? world(129) : -1,
+                 rayVector(0), rayVector(3)};
         } else {
             // Godot keeps the last point and normal on a miss.
             r.collider = r.generation = r.shape = 0;
@@ -732,6 +852,7 @@ void reportMotion() {
 struct FrameStats {
     uint32_t start, frames, total, solver, physics, raster, steps, push, queries, pull;
     uint32_t painted, partial, dual, expanded, kcycles[3], ui;
+    uint32_t submitted, visible, dropped, peakSubmitted, peakVisible;
     void report(uint32_t elapsed) {
         TextBuffer<144> b{};
         auto field = [&](const char *key, uint32_t value) {
@@ -790,6 +911,19 @@ struct FrameStats {
         b.digits(start);
         screen->log(b.b);
         b = {};
+        b.put("APP1 triangles");
+        field(" submitted=", submitted);
+        field(" visible=", visible);
+        b.put(" peak_submitted=");
+        b.digits(peakSubmitted);
+        b.put(" peak_visible=");
+        b.digits(peakVisible);
+        b.put(" dropped=");
+        b.digits(dropped);
+        b.put(" ms=");
+        b.digits(start);
+        screen->log(b.b);
+        b = {};
         b.put("APP1 raster dual=");
         b.digits(dual);
         b.put(" expanded=");
@@ -835,6 +969,9 @@ static int integrating, directSlot;
 void integrateBodies() {
     rigidSlots.each([](int i) {
         int id=states[i].id;
+#if WITH_PHYSICS_MODES
+        if (id && effectiveMode(id) == Disabled && nodes[id].v[P_disable_mode].num() != KeepActive) return;
+#endif
         if (!id || !(scriptTicks[nodes[id].script] & 4) || nodes[id].queued ||
             !nodes[id].inside || truth(nodes[id].v[P_freeze])) return;
         directSlot=i;
@@ -844,6 +981,9 @@ void integrateBodies() {
     });
 }
 #endif
+#ifdef APP_SPRING_ARMS
+#include "spring_arm.h"
+#endif
 void simulate(bool lastStep) {
 #if APP_PROFILE
     auto beforePush = screen->micros();
@@ -852,6 +992,15 @@ void simulate(bool lastStep) {
         return;
 #if WITH_INTEGRATE
     integrateBodies();
+#endif
+#if WITH_PHYSICS_MODES
+    if constexpr (BODY_COUNT > 32) {
+        if (bodyModesChanged) {
+            for (int i = 0; i < BODY_COUNT; ++i)
+                if (states[i].id && bodySync[i] == Idle) bodySync[i] = Once;
+            bodyModesChanged = false;
+        }
+    }
 #endif
     for (int i = 0; i < BODY_COUNT; i++) {
         if constexpr (BODY_COUNT > 32) {
@@ -867,9 +1016,12 @@ void simulate(bool lastStep) {
     auto pushed = screen->micros();
     stats.push += pushed - beforePush;
 #endif
+#ifdef APP_SPRING_ARMS
+    springSlots.each(updateArm);
+#endif
     if (!FRAME_RAYS || lastStep)
         castSlots.each([](int i) {
-            if (nodes[i].inside)
+            if (canProcess(i))
                 raycast(i);
         });
 #if APP_PROFILE
@@ -879,12 +1031,35 @@ void simulate(bool lastStep) {
 #if WITH_VEHICLES
     driveVehicles();
 #endif
+#if WITH_CONSTANT_FORCES
+    // Bullet clears accumulated forces after a step. Reapply Godot's
+    // persistent world-space vectors exactly once per physics tick.
+    rigidSlots.each([](int i) {
+#if WITH_PHYSICS_MODES
+        if (states[i].removed) return;
+#endif
+        if (!states[i].id || states[i].frozen) return;
+        const auto &v = nodes[states[i].id].v;
+        V force = v[P_constant_force], torque = v[P_constant_torque];
+        if (force.x || force.y || force.z) {
+            vector(0, force);
+            send((i << 8) + 8);
+        }
+        if (torque.x || torque.y || torque.z) {
+            vector(3, torque);
+            send((i << 8) + 12);
+        }
+    });
+#endif
     send(1, TICKS);
 #if APP_PROFILE
     auto solved = screen->micros();
     stats.solver += solved - begin;
 #endif
     rigidSlots.each([](int i) {
+#if WITH_PHYSICS_MODES
+        if (states[i].removed) return;
+#endif
         if (states[i].id && !states[i].frozen) {
             sample(i);
 #ifdef C3D_TEST_BODY_SAMPLE
@@ -927,36 +1102,119 @@ extern "C" void rasterCopy(int index, int slot, float x, float y, float z);
 extern "C" void rasterCopyCount(int count);
 #endif
 void drawWorld(int *rect) {
+#if WITH_SKY
+    bool environmentActive = false;
+    for (int id=1; id<=high; ++id)
+        if (nodes[id].inside && skyOwner(nodes[id].def)) { environmentActive=true; break; }
+    rasterSky(environmentActive ? skyColors[skyMaterial.i-1] : nullptr,
+              sqrtf(skyEnergy), fogColor.i, environmentActive ? fogDensity : 0.f);
+#endif
+#ifdef APP_TERRAIN_WORDS
+    unsigned words[APP_TERRAIN_WORDS]{};
+    for (int id=1; id<=high; ++id) {
+        unsigned index = terrainIds[nodes[id].def];
+        if (!index || !nodes[id].inside) continue;
+        int p=id;
+        while (p && truth(nodes[p].v[P_visible])) p=nodes[p].parent;
+        if (!p) words[(index-1) >> 5] |= 1u << ((index-1) & 31);
+    }
+    rasterTerrainWords(words);
+#elif defined(APP_WIDE_TERRAIN)
+    unsigned extra = 0;
+    for (int id=1; id<=high; ++id) {
+        unsigned bit = terrainHigh[nodes[id].def];
+        if (!bit || !nodes[id].inside) continue;
+        int p=id;
+        while (p && truth(nodes[p].v[P_visible])) p=nodes[p].parent;
+        if (!p) extra |= bit;
+    }
+    rasterHighTerrain(extra);
+#endif
+#if WITH_DECALS
+    int decalCount = 0;
+    for (int id=1; id<=high; ++id) {
+        int slot = decalIndex[nodes[id].def];
+        if (!slot || !nodes[id].inside) continue;
+        int p=id;
+        while (p && truth(nodes[p].v[P_visible])) p=nodes[p].parent;
+        if (p) continue;
+        const auto& spec = decalSpecs[slot-1];
+        V t = transformAt(id,true);
+        float pose[12] = {t.x,t.y,t.z};
+        V r = basisOf(vec3(t.rx,t.ry,t.rz));
+        for (int k=0; k<3; ++k) {
+            V a = scaledPoint(axisOf(r,k), spec.inv[k]);
+            pose[3+3*k]=a.x; pose[4+3*k]=a.y; pose[5+3*k]=a.z;
+        }
+        if (!rasterDecal(decalCount++, pose, spec.pixels, spec.fade, spec.mask)) {
+            fail(75);
+            return;
+        }
+    }
+    rasterDecal(decalCount, nullptr, nullptr, nullptr, 0);
+#endif
 #ifdef APP_COPY_MASK
     int copies = 0;
 #endif
     if (camera) {
-        V eye = nodes[camera].v[P_position],
-          at = binary(Add, eye, rotate(vec3(0, 0, -1), nodes[camera].v[P_rotation]));
-        setPose(8, roundToInt(-eye.z * 1000));
-        setPose(9, roundToInt(-eye.x * 1000));
-        setPose(10, roundToInt(eye.y * 1000));
-        setPose(11, roundToInt(-at.z * 1000));
-        setPose(12, roundToInt(-at.x * 1000));
-        setPose(13, roundToInt(at.y * 1000));
+#if WITH_BASIS
+        // A camera may switch at runtime between an independent rig and
+        // a socket on a moving body. Both the eye and aim are world-space.
+        V pose = transformAt(camera, true);
+        V eye = vec3(pose.x, pose.y, pose.z), angles = vec3(pose.rx, pose.ry, pose.rz);
+#else
+        V eye = nodes[camera].v[P_position], angles = nodes[camera].v[P_rotation];
+#endif
+        V fwd = rotate(vec3(0,0,-1), angles), right = rotate(vec3(1,0,0), angles);
+        float view[] = {-eye.z, -eye.x, eye.y, -fwd.z, -fwd.x, fwd.y, -right.z, -right.x, right.y};
+        rasterCamera(view);
+#if WITH_LIVE_FOV
+        float degrees=nodes[camera].v[P_fov].real();
+        if (degrees > 0 && degrees < 180) {
+            float angle=degrees*.00872664626f;
+            float aspect=cameraLens[nodes[camera].def]<0 ? 1.f : 600.f/1024;
+            setPose(14,roundToInt(500*aspect*cosf(angle)/sinf(angle)));
+        }
+#endif
     }
-    unsigned mask = 0;
+    MeshMask mask = 0;
+#if WITH_LIVE_MESHES
+    MeshMask liveHandled = 0;
+#endif
+#if WITH_OCEAN
+    bool hasOcean = false;
+#endif
+#if WITH_SWAY
+    MeshMask activeSway = 0;
+#endif
+#if WITH_STATIC_LAYER
+    MeshMask activeStaticLayer = 0;
+#endif
 #if WITH_MESH_SCALE
     struct MeshPose { int scale; Triple pivot; };
-    MeshPose poses[32]{};
+    MeshPose poses[64]{};
 #endif
 #if WITH_LAMPS
     float power[LAMP_COUNT]{};
     unsigned shadows = 0;
 #endif
     for (int id = 1; id <= high; id++) {
-        unsigned meshes = spatialMeta[nodes[id].def].meshes;
+        if (!nodes[id].inside)
+            continue;
+#if WITH_OCEAN
+        if (oceanFlags[nodes[id].def]) {
+            int p = id;
+            while (p && truth(nodes[p].v[P_visible])) p = nodes[p].parent;
+            if (!p) hasOcean = true;
+        }
+#endif
+        MeshMask meshes = spatialMeta[nodes[id].def].meshes;
 #if WITH_LAMPS
         int slot = int(lampSlots[nodes[id].def]) - 1;
-        if ((!meshes && slot < 0) || !nodes[id].inside)
+        if (!meshes && slot < 0)
             continue;
 #else
-        if (!meshes || !nodes[id].inside)
+        if (!meshes)
             continue;
 #endif
 #if WITH_POOL
@@ -978,30 +1236,50 @@ void drawWorld(int *rect) {
             if (meshes && def(id).kind == K_MeshInstance3D && mesh.v[P_mesh_scale].t) {
                 int scale = roundToInt(mesh.v[P_mesh_scale].real() * 1000);
                 if (scale <= 0) continue;
-                int source = __builtin_ctz(spatialMeta[nodes[id].def].meshes);
-                poses[__builtin_ctz(meshes)] = {scale, meshPivot[source]};
+                int source = ctzMask(spatialMeta[nodes[id].def].meshes);
+                poses[ctzMask(meshes)] = {scale, meshPivot[source]};
             }
 #endif
 #ifdef APP_COPY_MASK
             if (meshes & APP_COPY_MASK) {
 #if WITH_MOVING_COPIES
                 V pos = def(id).meshMotion ? transformAt(id, true) : nodes[id].v[P_position];
-                rasterCopy(copies++, __builtin_ctz(meshes), -pos.z, -pos.x, pos.y,
+                rasterCopy(copies++, ctzMask(meshes), -pos.z, -pos.x, pos.y,
                            roundToInt(-pos.rz * 10430.37835f), roundToInt(-pos.rx * 10430.37835f),
                            roundToInt(pos.ry * 10430.37835f), basisScale(pos));
 #else
                 V pos = nodes[id].v[P_position];
-                rasterCopy(copies++, __builtin_ctz(meshes), -pos.z, -pos.x, pos.y);
+                rasterCopy(copies++, ctzMask(meshes), -pos.z, -pos.x, pos.y);
 #endif
+            }
+#endif
+#if WITH_SWAY
+            if (swayFlags[nodes[id].def])
+                activeSway |= meshes;
+#endif
+#if WITH_STATIC_LAYER
+            if (staticLayerFlags[nodes[id].def])
+                activeStaticLayer |= meshes;
+#endif
+#if WITH_LIVE_MESHES
+            if (liveMeshFlags[nodes[id].def]) {
+                int mslot = ctzMask(meshes);
+                V t = transformAt(id, true);
+#if WITH_SWAY
+                if (swayFlags[nodes[id].def])
+                    rigidPose(mslot << 8, vec3(t.x, t.y, t.z), vec3());
+                else
+#endif
+                    rigidPose(mslot << 8, t, vec3(t.rx, t.ry, t.rz));
+                liveHandled |= meshes;
             }
 #endif
             mask |= meshes;
 #if WITH_LAMPS
             if (slot >= 0) {
 #if WITH_OMNI_RANGE
-                if (def(id).kind == K_OmniLight3D) {
-                    float range = nodes[id].v[P_omni_range].real();
-                    if (range <= 0) continue;
+                bool spot = def(id).kind == K_SpotLight3D && (bodyLamps & (1u << slot));
+                if (def(id).kind == K_OmniLight3D || spot) {
                     V point = nodes[id].v[P_position];
                     if (bodyLamps & (1u << slot)) {
                         int parent = nodes[id].parent, body = bodyFor[parent];
@@ -1013,8 +1291,22 @@ void drawWorld(int *rect) {
                         }
                         auto &fields = nodes[parent].v;
                         point = binary(Add, fields[P_position], rotate(point, fields[P_rotation]));
+                        if (spot && nodes[id].v[P_light_energy].real() > 0) {
+                            V dir = rotate(rotate(vec3(0,0,-1), nodes[id].v[P_rotation]), fields[P_rotation]);
+                            rasterSpot(slot, -point.z, -point.x, point.y, -dir.z, -dir.x, dir.y);
+                        }
                     }
-                    rasterOmni(slot, -point.z, -point.x, point.y, range);
+                    if (!spot) {
+                        float range = nodes[id].v[P_omni_range].real();
+                        if (range <= 0) continue;
+                        rasterOmni(slot, -point.z, -point.x, point.y, range);
+                    }
+                }
+#endif
+#if WITH_LIVE_SUN
+                if (def(id).kind == K_DirectionalLight3D) {
+                    V axis = rotate(vec3(0,0,-1), nodes[id].v[P_rotation]);
+                    rasterSun(slot,-axis.z,-axis.x,axis.y,nodes[id].v[P_light_color].i);
                 }
 #endif
                 power[slot] = nodes[id].v[P_light_energy].real();
@@ -1030,47 +1322,101 @@ void drawWorld(int *rect) {
 #ifdef APP_COPY_MASK
     rasterCopyCount(copies);
 #endif
+#if WITH_OCEAN
+    rasterOcean(hasOcean, oceanTime, oceanStorm);
+#endif
+#if WITH_SWAY
+    rasterSway(uint64_t(activeSway));
+#endif
+#if WITH_STATIC_LAYER
+    rasterStaticLayer(uint64_t(activeStaticLayer));
+#endif
+#if WITH_ATMOSPHERE
+    updateAtmosphere();
+#endif
+#ifdef APP_WIDE_MESHES
+    rasterVisibleMask64(mask);
+#else
     setPose(69, mask);
+#endif
     for (int i = 0; i < BODY_COUNT; i++)
         if (states[i].id && bodies[i].meshes) {
             auto &n = nodes[states[i].id];
             V r = n.v[P_rotation];
-            for (int j = 0; j < 32; j++)
-                if (bodies[i].meshes & (1u << j)) {
-                    int k = j << 8;
-                    V p = n.v[P_position];
-#if WITH_MESH_SCALE
-                    auto &pose = poses[j];
-                    if (pose.scale) {
-                        // The baked mesh includes its local translation. Keep
-                        // the pivot fixed while scaling only its geometry.
-                        V shift = rotate(pose.pivot, r);
-                        float correction = 1.f - pose.scale * .001f;
-                        p.x += shift.x * correction;
-                        p.y += shift.y * correction;
-                        p.z += shift.z * correction;
-                        setPose(k + 44, pose.scale);
-                    }
+            MeshMask bm = bodies[i].meshes;
+#if WITH_LIVE_MESHES
+            bm &= ~liveHandled;
 #endif
-                    rigidPose(k, p, r);
+            for (; bm; bm &= bm - 1) {
+                int j = ctzMask(bm);
+                int k = j << 8;
+                V p = n.v[P_position];
+#if WITH_MESH_SCALE
+                auto &pose = poses[j];
+                if (pose.scale) {
+                    // The baked mesh includes its local translation. Keep
+                    // the pivot fixed while scaling only its geometry.
+                    V shift = rotate(pose.pivot, r);
+                    float correction = 1.f - pose.scale * .001f;
+                    p.x += shift.x * correction;
+                    p.y += shift.y * correction;
+                    p.z += shift.z * correction;
+                    setPose(k + 44, pose.scale);
                 }
+#endif
+                rigidPose(k, p, r);
+            }
         }
 #if WITH_VEHICLES
     for (int i = 0; i < WHEEL_COUNT; ++i) {
         if (!wheels[i].live())
             continue;
         V t = transformAt(wheels[i].id, true);
-        for (int j = 0; j < 32; ++j)
-            if (wheelDefs[i].meshes & (1u << j))
-                rigidPose(j << 8, t, vec3(t.rx, t.ry, t.rz));
+        auto placeWheel = [&]() {
+            for (unsigned mask = wheelDefs[i].meshes; mask; mask &= mask-1)
+                rigidPose(__builtin_ctz(mask) << 8, t, vec3(t.rx, t.ry, t.rz));
+        };
+        placeWheel();
+#ifdef C3D_WHEEL_FIT
+        // Shift only the rendered meshes along the suspension axis. The
+        // native node, suspension impulse, body pose and telemetry stay intact.
+        const auto &wheel = wheels[i];
+        if (!wheelDefs[i].meshes || !world((wheel.slot<<8)+152,wheel.index)) continue;
+        V axis = rotate(wheelDefs[i].direction,nodes[states[wheel.slot].id].v[P_rotation]);
+        const float point[] = {wheel.read(157),wheel.read(158),wheel.read(159)};
+        const float normal[] = {wheel.read(160),wheel.read(161),wheel.read(162)};
+        float incidence = -(axis.x*normal[0]+axis.y*normal[1]+axis.z*normal[2]);
+        if (incidence < .5f) continue;
+        float penetration = 0;
+        for (unsigned mask = wheelDefs[i].meshes; mask; mask &= mask-1) {
+            float gap = rasterMeshClearance(__builtin_ctz(mask),point,normal,nullptr);
+            if (-gap > penetration) penetration = -gap;
+        }
+        const float direction[] = {axis.x,axis.y,axis.z};
+        float shift = rasterTreadLift(wheelDefs[i].meshes,point,normal,direction,
+                                      penetration/incidence,wheel.config[0]);
+        float travel = wheel.read(155) - wheel.config[1] + wheel.config[3];
+        if (shift > travel) shift = travel;
+        if (shift > wheel.config[0]) shift = wheel.config[0];
+        if (shift <= 0) continue;
+        t.x -= axis.x*shift;
+        t.y -= axis.y*shift;
+        t.z -= axis.z*shift;
+        placeWheel();
+#endif
     }
 #endif
 #if WITH_RIG
     updateRigs(lo(200, screen->deltaMs) * .001f);
 #endif
 #if APP_PROFILE
-    uint32_t ticks[3]{};
+    uint32_t ticks[6]{};
     uint32_t result = rasterDraw(screen, rect, ticks);
+    stats.submitted += ticks[3];
+    stats.visible += ticks[4];
+    stats.dropped += ticks[5];
+    if (ticks[3] > stats.peakSubmitted) stats.peakSubmitted = ticks[3];
+    if (ticks[4] > stats.peakVisible) stats.peakVisible = ticks[4];
     stats.dual += (result & 2u) != 0;
     stats.expanded += (result & 128u) != 0;
     for (int i = 0; i < 3; ++i)
@@ -1092,6 +1438,22 @@ float dot3(V a, V b) {
 #endif
 V spatialCall(V base, int method, const Args &args) {
     V a = args.a[0], b = args.a[1], c = args.a[2];
+#if WITH_ASTAR
+    if (base.t == ASTAR_3D)
+        return astarCall(base, method, args);
+#endif
+#if WITH_SHADER_PARAMS
+    if (base.t == SHADER_MAT && method == M_set_shader_parameter) {
+#if WITH_OCEAN
+        if (base.i > 0 && base.i <= high && oceanFlags[nodes[base.i].def]) {
+            const char *name = str(a);
+            if (same(name, "tempo")) oceanTime = b.real();
+            else if (same(name, "temporal")) oceanStorm = b.real();
+        }
+#endif
+        return {};
+    }
+#endif
 #if WITH_INTEGRATE
     if (base.t == BODY_STATE) {
         int i=directSlot;
@@ -1118,6 +1480,19 @@ V spatialCall(V base, int method, const Args &args) {
     }
 #endif
     switch (method) {
+#ifdef APP_SPRING_ARMS
+    case M_get_hit_length: return number(armLengths[idOf(base)]);
+    case M_get_length: return read(base, P_spring_length);
+    case M_set_length: write(base, P_spring_length, a); break;
+    case M_get_margin: return read(base, P_margin);
+    case M_set_margin: write(base, P_margin, a); break;
+    case M_get_collision_mask: return read(base, P_collision_mask);
+    case M_set_collision_mask: write(base, P_collision_mask, a); break;
+    case M_add_excluded_object:
+    case M_remove_excluded_object:
+    case M_clear_excluded_objects:
+        return armException(idOf(base), method, a);
+#endif
 #if WITH_VEHICLES
     case M_get_rpm:
     case M_is_in_contact:
@@ -1181,7 +1556,31 @@ V spatialCall(V base, int method, const Args &args) {
     case M_get_euler:
         return vec3(base.x, base.y, base.z);
     case M_rotated:
+        if (base.t == VEC3) {
+            float angle = b.real(), cs = cosf(angle), sn = sinf(angle), d = dot3(a, base);
+            float cx = a.y * base.z - a.z * base.y;
+            float cy = a.z * base.x - a.x * base.z;
+            float cz = a.x * base.y - a.y * base.x;
+            float k = d * (1.f - cs);
+            return vec3(base.x * cs + cx * sn + a.x * k,
+                        base.y * cs + cy * sn + a.y * k,
+                        base.z * cs + cz * sn + a.z * k);
+        }
         return composeBasis(axisBasis(a, b.real()), base);
+#else
+    case M_rotated:
+        if (base.t == VEC3) {
+            float angle = b.real(), cs = cosf(angle), sn = sinf(angle), d = dot3(a, base);
+            float cx = a.y * base.z - a.z * base.y;
+            float cy = a.z * base.x - a.x * base.z;
+            float cz = a.x * base.y - a.y * base.x;
+            float k = d * (1.f - cs);
+            return vec3(base.x * cs + cx * sn + a.x * k,
+                        base.y * cs + cy * sn + a.y * k,
+                        base.z * cs + cz * sn + a.z * k);
+        }
+        fail(82);
+        return {};
 #endif
 #if WITH_ACTOR_MATH
     case M_cross:
@@ -1192,7 +1591,6 @@ V spatialCall(V base, int method, const Args &args) {
     case M_cos: return number(cosf(a.real()));
     case M_sin: return number(sinf(a.real()));
     case M_acos: return number(1.57079632679f - asinf(a.real() < -1 ? -1 : a.real() > 1 ? 1 : a.real()));
-    case M_minf: return number(a.real() < b.real() ? a.real() : b.real());
     case M_set_linear_velocity:
         write(base, P_linear_velocity, a);
         break;
@@ -1218,8 +1616,15 @@ V spatialCall(V base, int method, const Args &args) {
         return number(strength(str(b)) - strength(str(a)));
 #if WITH_TRANSFORM_CALLS
     case M_get_transform:
+    case M_get_camera_transform:
     case M_get_global_transform:
-        return transformAt(idOf(base), method == M_get_global_transform);
+        return transformAt(idOf(base), method != M_get_transform);
+    case M_is_set_as_top_level:
+        return boolean(truth(read(base, P_top_level)));
+    case M_set_global_position:
+    case M_set_global_transform:
+        write(base, method == M_set_global_position ? P_global_position : P_global_transform, a);
+        break;
     case M_set_transform:
     case M_set_as_top_level:
         write(base, method == M_set_transform ? P_transform : P_top_level, a);
@@ -1293,6 +1698,7 @@ V spatialCall(V base, int method, const Args &args) {
     case M_is_colliding:
         return boolean(hits[idOf(base)]);
     case M_get_contact_count:
+    case M_apply_central_force:
     case M_apply_central_impulse: {
         int i = bodyFor[idOf(base)];
         if (i < 0) {
@@ -1303,7 +1709,7 @@ V spatialCall(V base, int method, const Args &args) {
             return integer(states[i].contacts);
         syncBody(i);
         vector(0, a);
-        send((i << 8) + 7);
+        send((i << 8) + (method == M_apply_central_force ? 8 : 7));
         // The scene reads the last server snapshot until the next physics sync.
         break;
     }
@@ -1326,7 +1732,58 @@ V spatialCall(V base, int method, const Args &args) {
         V d = binary(Sub, base, a);
         return number(sqrtf(dot3(d, d)));
     }
+    case M_distance_squared_to: {
+        V d = binary(Sub, base, a);
+        return number(dot3(d, d));
+    }
+    case M_direction_to: {
+        V d = binary(Sub, a, base);
+        float len = sqrtf(dot3(d, d));
+        return len > 0.f ? vec3(d.x / len, d.y / len, d.z / len) : vec3();
+    }
+    case M_get_parent_node_3d: {
+        int id = idOf(base), p = id ? nodes[id].parent : 0;
+        return p && def(p).kind >= K_Node3D ? node(p) : V{};
+    }
+    case M_rotate_x:
+    case M_rotate_y:
+    case M_rotate_z: {
+        int id = idOf(base);
+        if (id) {
+            V r = nodes[id].v[P_rotation];
+            if (r.t != VEC3) r = vec3();
+            if (method == M_rotate_x) r.x += a.real();
+            else if (method == M_rotate_y) r.y += a.real();
+            else r.z += a.real();
+            write(base, P_rotation, r);
+        }
+        break;
+    }
+    case M_atan:
+        return number(atan2f(a.real(), 1.f));
+    case M_ceili: {
+        int i = int(a.real());
+        return integer(i + (a.real() > float(i)));
+    }
+    case M_maxf:
+        return number(a.real() > b.real() ? a.real() : b.real());
+    case M_minf:
+        return number(a.real() < b.real() ? a.real() : b.real());
     case M_move_toward: {
+        if (base.t == VEC3) {
+            V d = vec3(a.x - base.x, a.y - base.y, a.z - base.z);
+            float dist = sqrtf(dot3(d, d)), step = b.real();
+            if (dist <= step || dist < 1e-12f) return a;
+            float s = step / dist;
+            return vec3(base.x + d.x * s, base.y + d.y * s, base.z + d.z * s);
+        }
+        if (base.vector()) {
+            float dx = a.x - base.x, dy = a.y - base.y;
+            float dist = sqrtf(dx * dx + dy * dy), step = b.real();
+            if (dist <= step || dist < 1e-12f) return a;
+            float s = step / dist;
+            return vec(base.x + dx * s, base.y + dy * s);
+        }
         float distance = b.real() - a.real();
         if (__builtin_fabsf(distance) <= c.real())
             return b;
@@ -1357,8 +1814,6 @@ V spatialCall(V base, int method, const Args &args) {
     }
     case M_pick_random:
         return length(base) ? at(base, pick(length(base))) : V{};
-    case M_load:
-        return a;
     case M_linear_to_db: {
         float x = a.real();
         if (x <= 0)

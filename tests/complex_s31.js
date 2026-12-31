@@ -1,9 +1,9 @@
             if(report.steps===reference.steps.length) {
                 report.checkQueries();
-                var middle=reference.suite==="middle",branch=middle||reference.suite==="branch";
-                var lines=["C3D   |   Godot 4.8   |   S31   |   "+reference.engine+(middle?"   |   Middle":""),
+                var repeat=reference.suite==="repeat",middle=repeat||reference.suite==="middle",branch=middle||reference.suite==="branch";
+                var lines=["C3D   |   Godot 4.8   |   S31   |   "+reference.engine+(repeat?"   |   Gap "+reference.gap+"   |   Phase "+reference.phase:middle?"   |   Middle":""),
                     report.steps+" steps    "+Object.keys(report.peak).length+" bodies    "+
-                        (branch||reference.suite==="support"?"Peak position error (2D px, 3D m)":reference.suite==="coupled"?"Chains, friction and angular stops":report.queries+" queries"),
+                        (repeat?"Peak error (2D px/s, 3D rad/s)":branch||reference.suite==="support"?"Peak position error (2D px, 3D m)":reference.suite==="coupled"?"Chains, friction and angular stops":report.queries+" queries"),
                     report.error||"PASS    All samples within tolerance"];
                 var groups=branch?
                     [["Beam2","Upper2","High2"],["Beam3","Upper3","High3"],

@@ -128,6 +128,23 @@ template <int N> struct TextBuffer {
         while (count)
             add(tmp[--count]);
     }
+    // Bounded fixed-point output without pulling printf into the ESP32 image.
+    void fixed(float x, int precision, int width) {
+        if (precision > 6 || !(x > -2147483648.f && x < 2147483648.f)) {
+            fail(14);
+            return;
+        }
+        if (x < 0) { add('-'); x = -x; --width; }
+        int whole = int(x), scale = 1;
+        for (int i = 0; i < precision; ++i) scale *= 10;
+        float f = (x - whole) * scale;
+        int frac = int(f);
+        if (f - frac > .5f || (f - frac == .5f && ((precision ? frac : whole) & 1)))
+            ++frac;
+        if (frac == scale) { ++whole; frac = 0; }
+        digits(whole, width - (precision ? precision + 1 : 0));
+        if (precision) { add('.'); digits(frac, precision); }
+    }
     void format(V v, int width = 0) {
         if (v.t == STR)
             put(str(v));
@@ -163,6 +180,21 @@ int length(V v) {
     return v.t == INT ? v.i : list(v).count;
 }
 V at(V v, int i) {
+#if WITH_SPACE
+    if (v.t == VEC3) {
+        if (i == 0) return number(v.x);
+        if (i == 1) return number(v.y);
+        if (i == 2) return number(v.z);
+        fail(7);
+        return {};
+    }
+#endif
+    if (v.vector()) {
+        if (i == 0) return v.t == IVEC ? integer(int(v.x)) : number(v.x);
+        if (i == 1) return v.t == IVEC ? integer(int(v.y)) : number(v.y);
+        fail(7);
+        return {};
+    }
 #if WITH_BASIS
     if (v.t == BASIS)
         return axisOf(v, i);
@@ -176,7 +208,23 @@ V at(V v, int i) {
     }
     return heap[bank][l.offset + i];
 }
-void setAt(V v, int i, V value) {
+void setAt(V &v, int i, V value) {
+#if WITH_SPACE
+    if (v.t == VEC3) {
+        if (i == 0) v.x = value.real();
+        else if (i == 1) v.y = value.real();
+        else if (i == 2) v.z = value.real();
+        else fail(7);
+        return;
+    }
+#endif
+    if (v.vector()) {
+        float x = v.t == IVEC ? float(value.num()) : value.real();
+        if (i == 0) v.x = x;
+        else if (i == 1) v.y = x;
+        else fail(7);
+        return;
+    }
     auto &l = list(v);
     if (i < 0)
         i += l.count;
@@ -186,6 +234,7 @@ void setAt(V v, int i, V value) {
     }
     heap[bank][l.offset + i] = value;
 }
+inline void setAt(V &&v, int i, V value) { setAt(v, i, value); }
 V array(int type = ARRAY) {
     while (++handle < MAX_ARRAYS && lists[handle].marked) {
     }
@@ -215,7 +264,7 @@ void append(V v, V x) {
     heap[bank][l.offset + l.count++] = x;
 }
 void mark(const V &v, int depth = 0) {
-    if (v.t == STR) {
+    if (v.t == STR || v.t == ACTION_EVENT) {
 #if WITH_SPACE || WITH_FLOW
         if (v.i < 0) {
             longUsed[-1 - v.i] = true;
@@ -255,6 +304,13 @@ void collect() {
         u = false;
 #endif
     cursor = handle = 0;
+#if WITH_TWEENS
+    for (const auto &t : tweens)
+        if (t.serial) mark(t.callback);
+#endif
+#if WITH_DEFERRED
+    for (int i=0; i<deferredCount; ++i) mark(deferred[i].value);
+#endif
 #if WITH_FRAMES
     for (auto &task : suspended)
         if (task.id)
@@ -383,6 +439,20 @@ V binary(int op, const V &left, const V &right) {
                 while (*s >= '0' && *s <= '9') {
                     width = lo(100, width * 10 + *s - '0');
                     s++;
+                }
+                if (*s == '.' || *s == 'f') {
+                    int precision = 6;
+                    if (*s == '.') {
+                        ++s;
+                        precision = 0;
+                        while (*s >= '0' && *s <= '9') {
+                            precision = lo(100, 10 * precision + *s - '0');
+                            ++s;
+                        }
+                    }
+                    if (*s != 'f') { fail(14); return {}; }
+                    buf.fixed((b.t == ARRAY ? at(b, j++) : b).real(), precision, width);
+                    continue;
                 }
                 if (*s != 's' && *s != 'd') {
                     fail(14);

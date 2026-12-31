@@ -1,4 +1,27 @@
 // Compiled into a game's module only when it contains a VehicleBody3D.
+// A single GJK witness on a long edge produces an off-center impulse when
+// the nose lands on a ramp. Sample around the normal until the manifold
+// supports the edge. The mesh callback always passes the convex shape first.
+struct ChassisContacts final : btCollisionAlgorithmCreateFunc {
+    btConvexConvexAlgorithm::CreateFunc *standard;
+    btConvexConvexAlgorithm::CreateFunc edge;
+    ChassisContacts():
+        standard(static_cast<btConvexConvexAlgorithm::CreateFunc*>(
+            config->getCollisionAlgorithmCreateFunc(BOX_SHAPE_PROXYTYPE,TRIANGLE_SHAPE_PROXYTYPE))),
+        edge(standard->m_pdSolver) {
+        edge.m_numPerturbationIterations=6;
+        edge.m_minimumPointsPerturbationThreshold=2;
+        dispatcher->registerCollisionCreateFunc(BOX_SHAPE_PROXYTYPE,TRIANGLE_SHAPE_PROXYTYPE,this);
+    }
+    btCollisionAlgorithm* CreateCollisionAlgorithm(btCollisionAlgorithmConstructionInfo& ci,
+            const btCollisionObjectWrapper* a,const btCollisionObjectWrapper* b) override {
+        auto* car=static_cast<ChassisVelocity*>(a->getCollisionObject()->getUserPointer());
+        auto* factory=car && car->edgeContacts?&edge:standard;
+        return factory->CreateCollisionAlgorithm(ci,a,b);
+    }
+};
+ChassisContacts* chassisContacts;
+
 // Bullet's default raycaster loses the contact object and ignores Godot masks.
 struct Chassis final : btVehicleRaycaster {
     Body& body;
@@ -12,10 +35,28 @@ struct Chassis final : btVehicleRaycaster {
     Chassis(Body& a,Chassis* head):body(a),next(head),vehicle(tuning,a.r,this) {
         incoming={a.r->getLinearVelocity(),a.r->getAngularVelocity()};
         a.r->setUserPointer(&incoming);
+        if(!chassisContacts) chassisContacts=new ChassisContacts;
         vehicle.setCoordinateSystem(0,1,2);
         w3->addVehicle(&vehicle);
     }
     ~Chassis() { body.r->setUserPointer(nullptr); w3->removeVehicle(&vehicle); }
+    void prepareEdges() {
+        // Recover initial overlaps using Bullet's normal margin. Changing
+        // the support shape while contacts are cached can trap a trailer.
+        for(int i=0;i<dispatcher->getNumManifolds();++i) {
+            auto* m=dispatcher->getManifoldByIndexInternal(i);
+            if((m->getBody0()==body.r || m->getBody1()==body.r) && m->getNumContacts())
+                return;
+        }
+        // Retain the outside dimensions, with less corner rounding so the
+        // rear edge is not missed as the slope changes under the chassis.
+        for(int i=0;i<body.shape->getNumChildShapes();++i) {
+            auto* shape=body.shape->getChildShape(i);
+            if(shape->getShapeType()==BOX_SHAPE_PROXYTYPE && shape->getMargin()>.001f)
+                shape->setMargin(.001f);
+        }
+        incoming.edgeContacts=true;
+    }
     void* castRay(const btVector3& from,const btVector3& to,btVehicleRaycasterResult& result) override {
         struct Filter final : btCollisionWorld::ClosestRayResultCallback {
             Body& car;
@@ -37,7 +78,9 @@ struct Chassis final : btVehicleRaycaster {
         } cb(from,to,body);
         w3->rayTest(from,to,cb);
         if(!cursor) {
-            incoming={body.r->getLinearVelocity(),body.r->getAngularVelocity()};
+            incoming.linear=body.r->getLinearVelocity();
+            incoming.angular=body.r->getAngularVelocity();
+            if(!incoming.edgeContacts) prepareEdges();
         }
         int& slot=ground[cursor++];
         if(cursor==ground.size()) cursor=0;

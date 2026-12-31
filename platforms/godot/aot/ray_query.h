@@ -85,7 +85,7 @@ V directRay(V state, V from, V to, V mask = integer(-1), V exclude = {}, int fla
     add("collider_id", integer(nodes[id].gen));
     add("rid", bodyRid(id));
     add("shape", integer(world(128)));
-    add("face_index", integer(world(129)));
+    add("face_index", integer(rayFaceIndex ? world(129) : -1));
     return result;
 }
 V intersectRay(V state, V q) {

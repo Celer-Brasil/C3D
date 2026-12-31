@@ -7,9 +7,14 @@ const Exporter = preload("exporter.gd")
 const RENDERERS := ["", "mobile", "gl_compatibility"]
 const SCALES := [2, 4, 6, 8]
 var budget := HBoxContainer.new()
+var geometry := HBoxContainer.new()
+var triangles := SpinBox.new()
+var custom_buffer := CheckBox.new()
+var raster := SpinBox.new()
 var nodes := SpinBox.new()
 var bullet := SpinBox.new()
 var resolution := OptionButton.new()
+var wheel_fit := CheckBox.new()
 var fast := CheckBox.new()
 var profile := CheckBox.new()
 var compact := CheckBox.new()
@@ -25,11 +30,12 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 8)
 	add_child(budget)
 	budget.add_theme_constant_override("separation", 12)
-	for item in [[nodes, "Nós", 1, 640], [bullet, "Bullet", 512, 1536]]:
+	for item in [[nodes, "Nós", 1, 768], [bullet, "Bullet", 512, 1536]]:
 		var spin: SpinBox = item[0]
 		spin.prefix = item[1]
 		spin.min_value = item[2]
 		spin.max_value = item[3]
+		spin.step = 1
 		spin.value = spin.max_value
 		spin.custom_minimum_size.x = (180 if spin == bullet else 120) * EditorInterface.get_editor_scale()
 		budget.add_child(spin)
@@ -49,9 +55,29 @@ func _ready() -> void:
 	compact.text = "Modo compacto"
 	compact.tooltip_text = "APP1 3D com otimização de link, 384 valores de coleções e dois textos longos. Teste o pico de uso do jogo."
 	budget.add_child(compact)
+	add_child(geometry)
+	geometry.add_theme_constant_override("separation", 12)
+	triangles.prefix = "Triângulos"
+	triangles.tooltip_text = "Orçamento simultâneo antes da projeção."
+	geometry.add_child(triangles)
+	custom_buffer.text = "Limitar após recorte"
+	custom_buffer.tooltip_text = "Reserva separada para o rasterizador. Confira os descartes com Medir tempos."
+	geometry.add_child(custom_buffer)
+	geometry.add_child(raster)
+	for spin: SpinBox in [triangles, raster]:
+		spin.min_value = 5000 if spin == triangles else 1024
+		spin.max_value = 16000
+		spin.step = 2
+		spin.value = 5000
+		spin.custom_minimum_size.x = (210 if spin == triangles else 120) * EditorInterface.get_editor_scale()
+	raster.editable = false
+	custom_buffer.toggled.connect(func(on: bool): raster.editable = on)
 	sd_assets.text = "Carregar recursos 3D do microSD"
 	sd_assets.tooltip_text = "Guarda malhas, colisões, animações e interface fora do módulo. Requer firmware APP1 com suporte a assets.bin."
 	add_child(sd_assets)
+	wheel_fit.text = "Ajustar pneus ao piso"
+	wheel_fit.tooltip_text = "Reposiciona só a malha das rodas pela suspensão para reduzir a interseção com o piso no APP1."
+	add_child(wheel_fit)
 	tools.columns = 3
 	add_child(tools)
 	_tool_path("C3D_ROOT", "Pasta da C3D", EditorFileDialog.FILE_MODE_OPEN_DIR)
@@ -91,6 +117,10 @@ func path(variable: String) -> String:
 
 func lock(busy: bool, enabled: bool) -> void:
 	budget.visible = enabled
+	geometry.visible = enabled
+	triangles.editable = not busy
+	custom_buffer.disabled = busy
+	raster.editable = not busy and custom_buffer.button_pressed
 	nodes.editable = not busy
 	bullet.editable = not busy
 	resolution.disabled = busy
@@ -99,6 +129,8 @@ func lock(busy: bool, enabled: bool) -> void:
 	compact.disabled = busy
 	sd_assets.visible = enabled
 	sd_assets.disabled = busy
+	wheel_fit.visible = enabled
+	wheel_fit.disabled = busy
 	for i in paths.size():
 		var key: String = paths.keys()[i]
 		var editable := not busy and OS.get_environment(key).is_empty()
@@ -115,22 +147,27 @@ func read_options() -> Dictionary:
 	var factor = data.get("scale", 2)
 	var valid: bool = (factor is int or factor is float) and int(factor) == factor and int(factor) in SCALES
 	valid = valid and data.get("android_renderer", "") in RENDERERS
-	for pair in [["nodes", nodes], ["bullet_kib", bullet]]:
+	for pair in [["nodes", nodes], ["bullet_kib", bullet], ["triangle_budget", triangles], ["raster_triangles", raster]]:
 		var spin: SpinBox = pair[1]
-		var n = data.get(pair[0], spin.max_value)
-		if not (n is float or n is int) or n < spin.min_value or n > spin.max_value or int(n) != n:
+		var n = data.get(pair[0], 5000 if spin == triangles or spin == raster else spin.max_value)
+		if not (n is float or n is int) or n < spin.min_value or n > spin.max_value or int(n) != n or int(n) % int(spin.step) != 0:
 			valid = false
 		else:
 			spin.value = n
 	var instances = data.get("instances", 1)
 	if not (instances is int or instances is float) or int(instances) != instances or instances < 1 or instances > 32:
 		valid = false
-	for key in ["fast_paint", "profile", "compact_runtime", "sd_assets", "recycle"]:
-		if not data.get(key, false) is bool:
+		for key in ["wheel_visual_contact", "fast_paint", "profile", "compact_runtime", "sd_assets", "recycle"]:
+			if not data.get(key, false) is bool:
+				valid = false
+		# Resolucao adaptativa da S31: false desliga; um objeto com max_scale,
+		# budget_ms e recover_ms ajusta os limites. O Python valida os valores.
+		var adaptive: Variant = data.get("adaptive", {})
+		if not (adaptive is Dictionary or adaptive is bool):
 			valid = false
-	for key in data:
-		if key not in ["version", "runtime", "nodes", "bullet_kib", "scale", "fast_paint", "profile", "touch", "android_renderer", "compact_runtime", "sd_assets", "instances", "recycle"]:
-			valid = false
+		for key in data:
+			if key not in ["version", "runtime", "nodes", "bullet_kib", "scale", "wheel_visual_contact", "fast_paint", "profile", "touch", "android_renderer", "compact_runtime", "sd_assets", "instances", "recycle", "triangle_budget", "raster_triangles", "adaptive"]:
+				valid = false
 	if not valid or not data.get("touch", "") is String:
 		return {"error": "Opções inválidas em c3d.export.json. Confira os campos do arquivo."}
 	# Preserve the scene pool settings when saving the visible budget.
@@ -140,20 +177,33 @@ func read_options() -> Dictionary:
 	if data.has("recycle"):
 		instance_options.recycle = data.recycle
 	compact.button_pressed = data.get("compact_runtime", false)
+	custom_buffer.button_pressed = data.has("raster_triangles")
 	sd_assets.button_pressed = data.get("sd_assets", false)
 	resolution.select(SCALES.find(int(factor)))
+	wheel_fit.button_pressed = data.get("wheel_visual_contact", false)
 	fast.button_pressed = data.get("fast_paint", false)
 	profile.button_pressed = data.get("profile", false)
 	return data
 
 
 func options(runtime: String, touch: String, renderer: int) -> Dictionary:
+	var data0: Dictionary = Exporter.project_options()
 	var result := {
 		"version": 1, "runtime": runtime, "touch": touch, "android_renderer": RENDERERS[renderer],
 		"nodes": int(nodes.value), "bullet_kib": int(bullet.value), "scale": SCALES[resolution.selected],
 		"fast_paint": fast.button_pressed, "profile": profile.button_pressed,
 	}
 	result.merge(instance_options)
+	# Preservar a resolucao adaptativa salva: o painel nao a edita.
+	for key in ["adaptive"]:
+		if data0.has(key):
+			result[key] = data0[key]
+	if triangles.value != 5000:
+		result.triangle_budget = int(triangles.value)
+	if custom_buffer.button_pressed:
+		result.raster_triangles = int(raster.value)
+	if wheel_fit.button_pressed:
+		result.wheel_visual_contact = true
 	if compact.button_pressed:
 		result.compact_runtime = true
 	if sd_assets.button_pressed:

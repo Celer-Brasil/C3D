@@ -214,8 +214,16 @@ struct Cast3 final : btCollisionWorld::ConvexResultCallback {
             if(overlap.initial.findLinearSearch(shape)<overlap.initial.size()) return 1;
             basis*=parts->getChildTransform(child).getBasis();
         }
+#ifdef C3D_INDEXED_MESH
+        if((reg[8]&32) && shape->getShapeType()==FAST_CONCAVE_MESH_PROXYTYPE &&
+                !(shape->getUserIndex2()&3) && info && info->m_shapePart>=0) {
+            btVector3 v[3];
+            if(!static_cast<const IndexedMesh*>(shape)->triangle(info->m_triangleIndex,v)) return 1;
+            if((basis*((v[1]-v[0]).cross(v[2]-v[0]))).dot(xyz(3)-xyz())<=0) return 1;
+        }
+#endif
         if((reg[8]&32) && shape->getShapeType()==TRIANGLE_MESH_SHAPE_PROXYTYPE &&
-                shape->getUserIndex2()==0 && info && info->m_shapePart>=0) {
+                !(shape->getUserIndex2()&3) && info && info->m_shapePart>=0) {
             // C3D uses btTriangleMesh with 32-bit indices and btVector3 vertices.
             // The reported hit normal already faces the sweep, so recover the
             // original winding to reject back faces of single-sided Jolt meshes.
@@ -252,10 +260,12 @@ struct Ray3 final : btCollisionWorld::RayResultCallback {
                 shape=parts->getChildShape(child);
             }
             // Godot concave faces use clockwise winding. Height maps are
-            // generated in Bullet winding and have no public triangle index.
-            int mode=shape->getUserIndex2();
-            if(mode==2) face=-1;
-            else normal=-normal;
+            // generated in Bullet winding. Jolt's fallback height-map
+            // mesh reports user data 0 when face indices are enabled.
+            unsigned metadata=shape->getUserIndex2();
+            int mode=metadata&3;
+            if(mode>=2) face=mode==3?0:-1;
+            else { normal=-normal; face+=metadata>>2; }
             if(normal.dot(xyz(3)-xyz())>0) {
                 if(!(reg[8]&8) || mode==0) return m_closestHitFraction;
                 normal=-normal;

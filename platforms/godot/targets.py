@@ -9,6 +9,11 @@ import subprocess
 import tempfile
 import sys
 
+if __package__:
+    from .import_compat import import_project
+else:
+    from import_compat import import_project
+
 PLATFORMS = {
     "linux": ("Linux", ".x86_64"),
     "windows": ("Windows Desktop", ".exe"),
@@ -123,7 +128,7 @@ export_path=""
         cmd = [godot, "--headless", "--path", work]
         dest = Path(tmp) / output.name
         for action in (["--import"], [flag, "C3D", dest]):
-            proc = subprocess.run(
+            proc = import_project(cmd, env, 600) if action[0] == "--import" else subprocess.run(
                 [*cmd, *action],
                 env=env,
                 timeout=600,

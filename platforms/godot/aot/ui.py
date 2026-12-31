@@ -2,6 +2,7 @@
 
 import base64
 import io
+import os
 import struct
 
 from PIL import Image, ImageChops, ImageFont
@@ -98,6 +99,9 @@ def assets(project):
     spacing = any("font_spacing" in n for n in project.defs)
     glyphs = []
     keys = {}
+    fonts = {}
+    outlines = {}
+    outline_masks = []
     # Include characters authored by scripts and labels alongside printable ASCII.
     text = "".join(n.get("text", "") for n in project.defs) + "".join(
         data["scripts"].values()
@@ -135,6 +139,7 @@ def assets(project):
             print("APP1: formato de fonte incompatível, usando DejaVu Sans", n["path"])
             font = ImageFont.truetype("DejaVuSans.ttf", size)
         keys[key] = len(faces)
+        fonts[len(faces)] = font
         metrics = [len(glyphs), len(charset), sum(font.getmetrics())]
         if spacing:
             metrics.extend((gap, space))
@@ -160,6 +165,20 @@ def assets(project):
             )
         return keys[key]
 
+    def bake_outline(face_id, radius):
+        # Rotating a wide stroke as dozens of offset glyphs makes a single
+        # label more expensive than the 3D frame. Keep color out of the mask
+        # so AnimationPlayer can tint it without rebuilding the atlas.
+        key = (face_id, radius)
+        if not face_id or not radius or not project.label_rotation or key in outlines:
+            return
+        outlines[key] = len(outline_masks)
+        for cp in charset:
+            bitmap, (x, y) = fonts[face_id].getmask2(chr(cp), mode="L", stroke_width=radius)
+            w, h = bitmap.size
+            offset = mask(Image.frombytes("L", (w, h), bytes(bitmap))) if w and h else 0
+            outline_masks.append(record([offset, w, h, x, y]))
+
     def style_id(info):
         size, sx, sy, color, center = (info or {}).get("shade", (0, 0, 0, "00000000", False))
         shade = "{}"
@@ -173,6 +192,8 @@ def assets(project):
 
     scrolls = ["{}"]
     scroll_ids = [0]
+    sliders = ["{}"]
+    slider_ids = [0]
     for n in project.defs:
         ink = n.get("ink", "ffffffff")
         inks = n.get("inks", [ink] * 3)
@@ -188,6 +209,23 @@ def assets(project):
             scroll_ids.append(scrolls.index(entry))
         else:
             scroll_ids.append(0)
+        slider = n.get("slider")
+        if slider:
+            # Slider do Godot: trilho e área com a altura mínima do estilo, mais o
+            # grabber normal, destacado e desabilitado.
+            entry = record(
+                [
+                    *(style_id(slider[k]) for k in ("track", "area", "area_hi")),
+                    max(1, scaled(slider["track_size"][1])),
+                    max(1, scaled(slider["area_size"][1])),
+                    record(slider["grabber"]),
+                ]
+            )
+            if entry not in sliders:
+                sliders.append(entry)
+            slider_ids.append(sliders.index(entry))
+        else:
+            slider_ids.append(0)
         boxes = (boxes * 3)[:3] if boxes else [0] * 3
         outline, stroke = n.get("outline", [0, "00000000"])
         dx, dy, shade = n.get("shadow", [0, 0, "00000000"])
@@ -197,10 +235,12 @@ def assets(project):
             p = n.get("progress_margins")
             margins.append(record(map(scaled, p)) if p is not None else "{-1}")
             bars.append(record(progress_layer(layer, z, raw) for layer in n["progress_layers"]))
+        face_id = face(n)
+        bake_outline(face_id, min(extent(outline), 4))
         widgets.append(
             record(
                 [
-                    face(n),
+                    face_id,
                     record(boxes),
                     record(map(paint, inks)),
                     min(extent(outline), 4),
@@ -236,7 +276,16 @@ def assets(project):
                 offsets[pixels] = len(raw)
                 raw.extend(pixels)
             layers[index] = record([offsets[pixels], *rect])
-    codes = [packed("uiMasks", bytes(raw or b"\0"), data.get("app_deflate", False), data.get("sd_store")), "uint8_t coverage[uiMasksBytes];"]
+    codes = [packed("uiMasks", bytes(raw or b"\0"), data.get("app_deflate", False),
+                    data.get("sd_store"), embed_overflow=True), "uint8_t coverage[uiMasksBytes];"]
+    if outlines:
+        codes += [
+            "#define WITH_OUTLINE_MASKS 1",
+            "struct StrokeMask { int offset; short w,h,x,y; };",
+            "const StrokeMask strokes[]=" + record(outline_masks) + ";",
+            "struct StrokeSet { int face, radius, first; };",
+            "const StrokeSet strokeSets[]=" + record(record([*key, pos]) for key, pos in outlines.items()) + ";",
+        ]
     if any(n.get("button_group_id") for n in project.defs):
         groups = [0] + [n.get("button_group_id", 0) for n in project.defs]
         codes += ["#define WITH_BUTTON_GROUPS 1", "const int16_t buttonGroup[]=" + record(groups) + ";"]
@@ -265,6 +314,32 @@ def assets(project):
             "const ButtonIcon buttonIcons[]=" + record(icons) + ";",
             "const uint16_t buttonIconIndex[]=" + record(icon_ids) + ";",
         ]
+    def overlay(n):
+        limits = n.get("overlay_range", (0, 0, 0, 0))
+        return record([int(n.get("overlay_depth", False)), *(f"{float(v)}f" for v in limits)])
+
+    if getattr(project, "labels3", False) or getattr(project, "billboards", False):
+        codes.append("struct Overlay { bool depth; float begin, end, nearMargin, farMargin; };")
+    if getattr(project, "billboards", False):
+        textures, sprites, index = {}, {}, [0]
+        for n in project.defs:
+            if "billboard3" not in n:
+                index.append(0)
+                continue
+            q = n["billboard3"]
+            texture = tuple(paint(f"{int(c):08x}") for c in q["pixels"])
+            tile = textures.setdefault(texture, len(textures))
+            style = record([overlay(n), tile, int(q["add"]),
+                            *(f"{float(q[k])}f" for k in ("width", "height", "fade"))])
+            index.append(sprites.setdefault(style, len(sprites) + 1))
+        scale = int(os.environ.get("C3D_APP_SCALE", "2"))
+        codes += [
+            f"#define BILLBOARD_SCALE {scale if scale in (4,8) else 1}",
+            "struct Billboard { Overlay overlay; int tile; bool add; float w, h, fade; };",
+            "constexpr uint16_t billboardIndex[]=" + record(index) + ";",
+            "constexpr Billboard billboards[]=" + record(sprites) + ";",
+            "constexpr unsigned billboardTex[][256]=" + record(record(t) for t in textures) + ";",
+        ]
     if getattr(project, "labels3", False):
         labels = []
         for index, n in enumerate(project.defs, 1):
@@ -272,9 +347,9 @@ def assets(project):
                 pixel, x, y, both, billboard, fixed, linear = n["label3"]
                 factor = n["font_size"] / min(48, max(13, n["font_size"]))
                 labels.append(record([index, int(both), int(billboard), int(fixed), int(linear),
-                                      f"{pixel * factor}f", f"{x / factor}f", f"{y / factor}f"]))
+                                      f"{pixel * factor}f", f"{x / factor}f", f"{y / factor}f", overlay(n)]))
         codes += [
-            "struct WorldText { int def; bool both, billboard, fixed, linear; float pitch, x, y; };",
+            "struct WorldText { int def; bool both, billboard, fixed, linear; float pitch, x, y; Overlay overlay; };",
             "const WorldText labels3[]=" + record(labels) + ";",
         ]
     if project.texture_rects and any(n.get("linear_filter") for n in project.defs):
@@ -302,6 +377,12 @@ def assets(project):
             "struct ScrollSkin { int thickness, track, grip, down; };",
             "const ScrollSkin scrollSkins[][2]=" + record(scrolls) + ";",
             "const uint16_t scrollSkinIndex[]=" + record(scroll_ids) + ";",
+        ]
+    if len(sliders) > 1:
+        codes += [
+            "struct SliderSkin { int track, area, lit; short trackH, areaH; int grabber[3]; };",
+            "const SliderSkin sliderSkins[]=" + record(sliders) + ";",
+            "const uint16_t sliderIndex[]=" + record(slider_ids) + ";",
         ]
     if project.flow or any(n.get("line_height") for n in project.defs):
         flow = ["{}"]

@@ -19,13 +19,147 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from platforms.godot import aot, build2d, script2d, touch_art, world  # noqa: E402
-from platforms.godot.aot import grid, spatial, ui  # noqa: E402
+from platforms.godot.aot import cubemap, grid, spatial, ui  # noqa: E402
 from platforms.godot.aot.ir import Script, immediate_rays  # noqa: E402
 from platforms.godot.dynamics import build_native, lod  # noqa: E402
 from tests.godot_archipel_profile import compare_frames, read_shots  # noqa: E402
 
 
 class SpatialTest(unittest.TestCase):
+    def test_ram2_blocks_keep_the_frame_and_legacy_layout(self):
+        header = bytearray(128)
+        struct.pack_into("<II", header, 56, 518064, 4328976)
+        header[112:116] = b"APP1"
+        self.assertEqual(build_native.app_blocks(header), ())
+        struct.pack_into("<4sI", header, 116, b"RAM1", 1572864)
+        self.assertEqual(build_native.app_blocks(header), (3274176, 1576960))
+        struct.pack_into("<4sHH", header, 116, b"RAM2", 6144, 7169)
+        blocks = build_native.app_blocks(header)
+        self.assertEqual(blocks, (1438912, 1576960, 1835264))
+        self.assertEqual(sum(blocks), 4847040 + 4096)
+        for sizes in ((0, 1), (1, 0), (65535, 65535)):
+            struct.pack_into("<HH", header, 120, *sizes)
+            with self.assertRaises(ValueError):
+                build_native.app_blocks(header)
+
+    def test_app_arena_is_a_single_typed_relocation_after_linked_bss(self):
+        count = 1536 * 1024
+        image = bytes(16) + struct.pack("<4sII", b"RAM1", count, 0)
+        packed, sites, size, tag = build_native.append_app_arena(image, [(0, 0)], 16, 32, 48)
+        self.assertEqual(tag, struct.pack("<4sI", b"RAM1", count))
+        self.assertEqual(sites, [(0, 0), (24, 1)])
+        self.assertEqual(struct.unpack_from("<I", packed, 24)[0], 128)
+        self.assertEqual(32 + size, 128 + count)
+        for invalid, previous in ((bytes(28), []), (packed, []), (image, [(24, 1)]),
+                                  (struct.pack("<I", 128) + image[4:], [(0, 1)])):
+            with self.assertRaises(ValueError):
+                build_native.append_app_arena(invalid, previous, 16, 32, 48)
+
+
+    def test_tire_comparison_requires_matching_motion_and_complete_samples(self):
+        from tests.godot_truck_contact import compare
+
+        def log(depth):
+            return "".join(f"[CLRN] TIRES frame={i} contacts={i*2} air=0 missing=0 "
+                           f"deep={int(depth>5000)} peak_um={depth} x_mm={-i}\n"
+                           for i in [*range(6,95,10),94])
+
+        with tempfile.TemporaryDirectory() as folder:
+            before, after = Path(folder)/"before", Path(folder)/"after"
+            before.write_text(log(10000))
+            after.write_text(log(1200)*2)
+            self.assertEqual(compare(before,after)["after"][94]["peak_um"],1200)
+            for bad in (log(1200).replace("x_mm=-16","x_mm=-17"),
+                        log(1200).replace("missing=0","missing=1"),
+                        log(1200).split("frame=94")[0], log(10000)):
+                after.write_text(bad)
+                with self.assertRaises(ValueError):
+                    compare(before,after)
+
+    def test_probe_capture_uses_nearest_visible_triangle_and_local_axes(self):
+        # Native +X faces Godot -Z. Rotate the probe to put it on local +X.
+        axes = [[0,0,-1], [0,1,0], [1,0,0]]
+        probe = dict(at=[0,0,0], half=[4,4,4], axes=axes, offset=[0,0,0], mask=1,
+                     receivers=1, box=True, intensity=1, blend=1, interior=True, distance=5)
+        scene = dict(objects=[dict(metal=[1,0,0xffffff,0])])
+        def wall(distance, color, layers=1):
+            surface = dict(points=[[0,-2,-2],[0,2,-2],[0,0,2]], indices=[0,1,2],
+                           color=color, glow=True)
+            return dict(at=[distance,0,0], layers=layers, surfaces=[surface])
+        geometry = [wall(3,0xff0000), wall(2,0x00ff00), wall(1,0x0000ff,2)]
+        _, raw = cubemap.bake(scene, [probe], geometry)
+        n = cubemap.SIDE
+        self.assertEqual(len(raw), 12*n*n)
+        self.assertEqual(struct.unpack_from("<H",raw, n*n+n)[0], 0x07e0)
+        self.assertFalse(any(raw[2*n*n:]))
+        probe["distance"] = 1.5
+        _, raw = cubemap.bake(scene, [probe], geometry)
+        self.assertFalse(any(raw))
+
+    def test_probe_texture_clamp_and_static_copies(self):
+        image = Image.new("RGB",(2,1))
+        image.putdata([(255,0,0),(0,0,255)])
+        buf = io.BytesIO()
+        image.save(buf, "PNG")
+        wall = dict(points=[[0,-2,-2],[0,2,-2],[0,0,2]], indices=[0,1,2],
+                    color=0xffffff, glow=True, texture=0, uv=[[1,0]]*3)
+        scene = dict(objects=[dict(surfaces=[wall]), dict(metal=[1,0,0xffffff,0])],
+                     textures=[base64.b64encode(buf.getvalue())])
+        nodes = [dict(mesh_slot=0, position=[0,0,-1]), dict(mesh_slot=0, position=[0,0,1]),
+                 dict(mesh_slot=0, position=[0,0,2], mesh_motion=True)]
+        objects = list(cubemap.capture_objects(scene, nodes, [0]))
+        self.assertEqual([obj.get("at") for obj in objects], [[1,0,0],[-1,0,0],None])
+        probe = dict(at=[0,0,0], half=[2,2,2], axes=[[1,0,0],[0,1,0],[0,0,1]],
+                     offset=[0,0,0], mask=1, receivers=1, box=True, intensity=1,
+                     blend=0, interior=True, distance=0)
+        n = cubemap.SIDE
+        for repeat, expected in [(False,0x001f),(True,0xf800)]:
+            wall["repeat"] = repeat
+            _, raw = cubemap.bake(scene, [probe], objects)
+            for face in [4,5]:
+                self.assertEqual(struct.unpack_from("<H", raw, 2*face*n*n+n*n+n)[0], expected)
+
+    def test_probe_sky_flip_and_interior(self):
+        def face(r):
+            return base64.b64encode(bytes([r,0,0])*(cubemap.SKY**2))
+        axes = [[1,0,0],[0,1,0],[0,0,1]]
+        sky = dict(faces=[face(i*32) for i in range(6)], gain=1, rotation=axes, flips=[-1,1,1])
+        scene = dict(objects=[dict(metal=[1,0,0xffffff,0])],environment=dict(cubemap=sky))
+        p = dict(at=[0,0,0], half=[1,1,1], axes=axes, offset=[0,0,0], mask=1,
+                 receivers=1, box=False, intensity=1, blend=0, interior=False, distance=0)
+        _, raw = cubemap.bake(scene, [p,dict(p,interior=True)], [])
+        captures = raw[12*cubemap.SKY**2:]
+        self.assertEqual(struct.unpack_from("<H",captures)[0], 0x2000)
+        self.assertFalse(any(captures[12*cubemap.SIDE**2:]))
+
+
+    def test_renderer_selection_skips_only_unreachable_calls(self):
+        from platforms.godot.aot.ir import renderer_branches
+        query = dict(method="RenderingServer.get_current_rendering_method",
+                     base="const[1]=<RenderingServer>:RenderingServer", args="[]", target="temp[2]:String")
+        compare = dict(target="temp[1]:bool", operator="==", left=query["target"],
+                       right='const[2]="gl_compatibility":String')
+        lines = [(0, "call_method_bind_validated", query), (0, "binary_operator", compare),
+                 (0, "if", dict(condition=compare["target"])), (1, "if", dict(condition="other")),
+                 (1, "shadow_filter", {}), (1, "endif", {}), (2, "else", {}),
+                 (2, "other_renderers", {}), (3, "endif", {}), (4, "after", {})]
+        self.assertEqual(list(renderer_branches(lines)), lines[:2]+[lines[7], lines[-1]])
+        compare["operator"] = "!="
+        self.assertEqual(list(renderer_branches(lines)), lines[:2]+lines[3:6]+lines[-1:])
+        compare["right"] = "local[1]:String"
+        self.assertEqual(list(renderer_branches(lines)), lines)
+
+    def test_named_accessors(self):
+        source = """var mood := Mood.DAY: set = set_mood # use setter
+@export var power: float: get = get_power, set = update_power
+var other: int
+    var mood: int: set = local
+var ignored: int: get = get_other
+"""
+        self.assertEqual(list(aot.named_accessors(source, ["mood", "power", "other"])), [
+            ("mood", "set", "set_mood"), ("power", "get", "get_power"), ("power", "set", "update_power")
+        ])
+
     def test_archipel_rgb565_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             pc, device = Path(tmp) / "pc.png", Path(tmp) / "device.png"
@@ -154,12 +288,45 @@ class SpatialTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_native.check_lto_stack(work)
 
-    def test_clrn_budget_includes_header_and_relocations(self):
+    @patch.dict(os.environ, {}, clear=True)
+    def test_s31_block_alignment_and_bss_limit(self):
+        self.assertEqual(build_native.block_size(546264, 546272, 3637712), 4184000)
+        self.assertEqual(build_native.block_size(65, 0, 0), 128)
+        self.assertEqual(build_native.block_size(64, 64, 4194240), 4194304)
+        self.assertEqual(build_native.block_size(64, 64, 12582912 - 64), 12582912)
+        with self.assertRaisesRegex(ValueError, "12 MiB em 64 B"):
+            build_native.block_size(64, 64, 12582912 - 63)
+        os.environ["C3D_S31_IMAGE_KIB"] = "1024"
+        with self.assertRaisesRegex(ValueError, "4 MiB em 64 B"):
+            build_native.block_size(64, 64, 4194241)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_s31_distinguishes_image_and_package_budgets(self):
         limit = 512 * 1024
-        self.assertEqual(build_native.check_app_size(limit - 128, limit), 0)
-        self.assertEqual(build_native.check_app_size(519724, 523852), 436)
-        with self.assertRaisesRegex(ValueError, "excede 512 KiB em 12 B"):
-            build_native.check_app_size(limit - 128, limit + 12)
+        full = 12 * 1024 * 1024
+        self.assertEqual(build_native.check_app_size(full - 128, full), 0)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 12288 KiB em 1 B"):
+            build_native.check_app_size(full + 1, full + 129)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 12 MiB em 1 B"):
+            build_native.check_app_size(full - 127, full + 1)
+        os.environ["C3D_S31_IMAGE_KIB"] = "512"
+        self.assertEqual(build_native.check_app_size(limit, limit + 128), 0)
+        self.assertEqual(build_native.check_app_size(519724, 523852), 4564)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 512 KiB em 12 B"):
+            build_native.check_app_size(limit + 12, limit + 140)
+        self.assertEqual(build_native.check_package_size(515544 + 45108), 487924)
+        self.assertEqual(build_native.check_package_size(2 * limit), 0)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 1 MiB em 1 B"):
+            build_native.check_package_size(2 * limit + 1)
+        os.environ["C3D_S31_IMAGE_KIB"] = "1024"
+        self.assertEqual(build_native.check_app_size(2 * limit - 128, 2 * limit), 0)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 1 MiB em 12 B"):
+            build_native.check_app_size(2 * limit - 128, 2 * limit + 12)
+        with self.assertRaisesRegex(build_native.AppSizeError, "excede 1024 KiB em 1 B"):
+            build_native.check_app_size(2 * limit + 1, 2 * limit + 129)
+        os.environ["C3D_S31_IMAGE_KIB"] = "2048"
+        with self.assertRaisesRegex(ValueError, "512, 1024 ou 12288"):
+            build_native.check_app_size(4, 132)
 
     @patch.object(Path, "read_text", return_value="#define WITH_HULL_INDEX 1\n")
     @patch.dict(os.environ, {}, clear=True)
@@ -249,8 +416,8 @@ class SpatialTest(unittest.TestCase):
         with patch.dict("os.environ", C3D_APP_NODES="2"):
             with self.assertRaisesRegex(ValueError, "lane.*3 nós"):
                 aot.spatial_capacity(data)
-        with patch.dict("os.environ", C3D_APP_NODES="641"):
-            with self.assertRaisesRegex(ValueError, "640"):
+        with patch.dict("os.environ", C3D_APP_NODES="769"):
+            with self.assertRaisesRegex(ValueError, "768"):
                 aot.spatial_capacity(data)
 
     def test_large_scene_grows_with_rigid_templates(self):
@@ -259,8 +426,12 @@ class SpatialTest(unittest.TestCase):
         data = dict(globals={}, scenes={"level": level, "shot": pool})
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(aot.spatial_capacity(data), 468)
-            too_many = dict(globals={}, scenes={"level": {"children": [{}]*630}, "shot": pool})
-            with self.assertRaisesRegex(ValueError, "643 nós"):
+            large = dict(globals={}, scenes={"level": {"children": [{}] * 630}, "shot": pool})
+            self.assertEqual(aot.spatial_capacity(large), 643)
+            with patch.dict("os.environ", C3D_APP_RECYCLE="1"):
+                self.assertEqual(aot.spatial_capacity(large), 647)
+            too_many = dict(globals={}, scenes={"level": {"children": [{}]*756}, "shot": pool})
+            with self.assertRaisesRegex(ValueError, "769 nós"):
                 aot.spatial_capacity(too_many)
         with patch.dict("os.environ", C3D_APP_NODES="480"):
             self.assertEqual(aot.spatial_capacity(data), 480)
@@ -535,14 +706,15 @@ class SpatialTest(unittest.TestCase):
         )
         seam = dict(flat, uv=[[0.2, 0], [0.9, 0], [0.2, 0]] * 2)
         tinted = dict(flat, color=0x7F7F7F)
+        masked = dict(flat, alpha=1, cutoff=.5)
         scene = dict(
             textures=[base64.b64encode(png.getvalue())],
-            objects=[dict(surfaces=[flat, seam, tinted])],
+            objects=[dict(surfaces=[flat, seam, tinted, masked])],
         )
         lod.bake_palettes(scene)
         self.assertEqual(flat["face_colors"], [0xFF0000, 0x00FF00])
         self.assertNotIn("texture", flat)
-        for s in (seam, tinted):
+        for s in (seam, tinted, masked):
             self.assertIn("texture", s)
             self.assertNotIn("face_colors", s)
 
@@ -594,6 +766,141 @@ class SpatialTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lod.simplify(dict(points=[[0, 0, 0]], indices=indices), 5, None)
 
+    def test_indexed_concave_preserves_winding_q16_and_padding(self):
+        pts = [[-1.25, 1, 3], [3, -4, 0], [1, 2, 3]]
+        shapes = [dict(kind=kind, vertices=pts[:]) for kind in (6, 5, 6)]
+        node = dict(path="road", body3=dict(shapes=shapes), children=[])
+        streams = lod.pack_shapes({"scene": node}, min_points=1, separate_meshes=True)
+        self.assertEqual([s["stream"] for s in shapes], [0, 1, 0])
+        self.assertEqual(streams[0], streams[1])
+        raw = spatial.indexed_mesh(streams[0])
+        self.assertEqual(struct.unpack("<II9i4H", raw), (3, 1, *streams[0], 0, 1, 2, 0))
+        self.assertEqual(struct.unpack_from("<6H", spatial.indexed_mesh(streams[0]*2), 44),
+                         (0, 1, 2, 0, 1, 2))
+        with self.assertRaises(ValueError):
+            spatial.indexed_mesh(streams[0][:-1])
+
+    def test_sectors_keep_positions_and_material_boundaries(self):
+        from platforms.godot.aot import terrain
+        pts = [[-100, 1, 0], [-80, 0, 0], [0, 0, 0], [100, 0, 0], [70, 2, 0]]
+        s = dict(points=pts, indices=[0, 1, 2, 2, 3, 4], face_colors=[8, 42])
+        parts = list(terrain.partition(dict(path="world", at=[7, 3, 0], surfaces=[s]), 16))
+        self.assertEqual(len(parts), 2)
+        for part, color, ids in zip(parts, (8, 42), ([0, 1, 2], [2, 3, 4])):
+            self.assertEqual(part["bit"], 16)
+            surface, = part["surfaces"]
+            self.assertEqual(surface["face_colors"], [color])
+            for i, j in zip(surface["indices"], ids):
+                vertex = surface["points"][i]
+                self.assertLess(max(map(abs, vertex)), 16)
+                world = [x*part["scale"] + y for x, y in zip(vertex, part["at"])]
+                self.assertEqual(world, [pts[j][0]+7, pts[j][1]+3, 0])
+
+    def test_composed_camera_lenses(self):
+        cam = dict(script=True, current=False, valid=True, path="eyes",
+                   eye=[0, 0, 0], forward=[1, 0, 0], vertical=True, fov=74)
+        scene = dict(objects=[dict(at=[1, 0, 0])], cameras=[cam, dict(cam)])
+        data = dict(composition=True, scenes={"car":dict(live_camera=True),
+                                             "truck":dict(live_camera=True)})
+        self.assertEqual(spatial.initial_view(data, scene)["cameras"], [cam])
+        self.assertEqual(len(scene["cameras"]), 2)
+        scene["cameras"][1]["fov"] = 58
+        self.assertEqual(spatial.initial_view(data, scene)["cameras"], [cam])
+        self.assertEqual(scene["cameras"][1]["fov"], 58)
+        data["scenes"]["car"]["children"] = [data["scenes"].pop("truck")]
+        with self.assertRaisesRegex(ValueError, "por cena"):
+            spatial.initial_view(data, scene)
+        data["composition"] = False
+        self.assertIs(spatial.initial_view(data, scene), scene)
+
+    def test_terrain_batches_keep_face_colors_and_locality(self):
+        from platforms.godot.aot import terrain
+        # Source order interleaves two hills 100 m apart. Cutting by row
+        # number would give both sectors a radius over 50 m.
+        points = [[x + dx, y, 0] for x in (0, 100)
+                  for dx, y in ((0, 0), (1, 0), (0, 1))]
+        surface = dict(points=points, indices=list(range(6)) * 500,
+                       face_colors=list(range(1000)))
+        obj = dict(path="hills", at=[0, 0, 0], surfaces=[surface])
+        regions = list(terrain.partition(obj, 1, 0))
+        self.assertEqual(len(regions), 2)
+        for side, region in enumerate(regions):
+            self.assertLess(region["radius"], 1)
+            part = region["surfaces"][0]
+            self.assertEqual(part["face_colors"], list(range(side, 1000, 2)))
+            self.assertEqual(len(part["indices"]), 1500)
+
+    def test_terrain_visibility_above_slot_63(self):
+        from platforms.godot.aot import terrain
+        surface = dict(points=[[20, 0, 0], [21, 0, 0], [20, 1, 0]], indices=[0, 1, 2])
+        objects = [dict(path=f"tree{i}", at=[i*80, 0, 0], surfaces=[surface]) for i in range(70)]
+        children = [dict(type="MeshInstance3D", mesh_slot=i) for i in range(70)]
+        data = dict(renderer=dict(objects=objects), scenes={"root":dict(children=children)})
+        regions = terrain.prepare(data, 12000)
+        self.assertEqual(children[69]["terrain_high"], 1 << 37)
+        self.assertEqual(regions[-1]["bit"], 1 << 69)
+        code = terrain.defines(regions)
+        self.assertIn("C3D_TERRAIN_WORDS 3", code)
+        self.assertIn(",63,64,65,66,67,68,69};", code)
+
+    def test_terrain_visibility_above_slot_31(self):
+        from platforms.godot.aot import terrain
+        surface = dict(points=[[20, 0, 0], [21, 0, 0], [20, 1, 0]], indices=[0, 1, 2],
+                       alpha=.8, texture=0, uv=[[0,0],[1,0],[0,1]])
+        objects = [dict(path=f"tree{i}", at=[0, 0, 0], surfaces=[surface], layers=2)
+                   for i in range(34)]
+        children = [dict(type="MeshInstance3D", mesh_slot=i) for i in range(34)]
+        data = dict(renderer=dict(objects=objects), scenes={"root":dict(children=children)})
+        regions = terrain.prepare(data, 12000)
+        self.assertEqual(children[31]["grid_mask"], 1 << 31)
+        self.assertEqual(children[32]["terrain_high"], 1)
+        self.assertEqual(children[33]["terrain_high"], 2)
+        self.assertEqual(regions[-1]["bit"], 1 << 33)
+        self.assertEqual(regions[-1]["layers"], 2)
+        self.assertEqual(regions[-1]["surfaces"][0]["alpha"], .8)
+        self.assertIn("C3D_WIDE_TERRAIN", terrain.defines(regions))
+
+    def test_terrain_retries_smaller_cells_and_counts_only_valid_faces(self):
+        from platforms.godot.aot import terrain
+        points = [[x + dx, y, 0] for x in (-100, 100)
+                  for dx, y in ((0, 0), (1, 0), (0, 1))]
+        # Every coarse chunk spans both islands. Finer cells keep only the
+        # nearer island active. The last face has no area.
+        surface = dict(points=points, indices=list(range(6)) * 2600 + [0, 0, 0])
+        obj = dict(path="town", at=[0, 0, 0], surfaces=[surface])
+        node = dict(type="MeshInstance3D", mesh_slot=0)
+        data = dict(renderer=dict(objects=[obj]), scenes={"root": node})
+        regions = terrain.prepare(data, 5002)
+        self.assertEqual(1, node["grid_mask"])
+        self.assertNotIn("mesh_slot", node)
+        self.assertEqual(5200, sum(len(r["surfaces"][0]["indices"]) // 3 for r in regions))
+        self.assertTrue(all(98 <= r["end"] - r["radius"] <= 100 for r in regions))
+
+    def test_large_uv_triangles_keep_area_and_wrapping(self):
+        from platforms.godot.aot import terrain
+        uv = [[-127, 0], [128, 0], [-127, 45]]
+        s = dict(points=[p+[1] for p in uv], uv=uv, indices=[0, 1, 2], repeat=True,
+                 colors=[[1, 1, 1]]*3, face_colors=[12])
+        out = terrain.repeat_uv(s)
+        for p, tex in zip(out["points"], out["uv"]):
+            self.assertTrue(all(-16 <= t < 16 and float(x-t).is_integer() for x, t in zip(p, tex)))
+        area = 0
+        for i, j, k in zip(*[iter(out["indices"])]*3):
+            a, b, c = (out["points"][v] for v in (i, j, k))
+            cross = (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+            self.assertGreater(cross, 0)
+            area += cross
+        self.assertEqual(area, 255*45)
+        self.assertEqual(out["face_colors"], [12]*(len(out["indices"])//3))
+
+    def test_remap_moves_pool_grid_and_wheels_together(self):
+        mapping = {0: 4, 1: 0, 2: 5, 3: 1, 4: 2, 5: 3}
+        nodes = [dict(body3=dict(meshes=[1]), shifts=[0, 3, 4]),
+                 dict(grid_mask=1<<3), dict(mesh_slot=2, wheel_meshes=[2])]
+        spatial.remap_slots(nodes, mapping)
+        self.assertEqual(nodes, [dict(body3=dict(meshes=[0]), shifts=[0, 2, 3]),
+                                 dict(grid_mask=2), dict(mesh_slot=5, wheel_meshes=[5])])
+
     def test_static_mesh_batches_preserve_faces_and_owner(self):
         points = [[i, 1, 2] for i in range(38292)]
         mesh = dict(kind=6, child=4, index=2, vertices=points, disabled=True)
@@ -601,11 +908,18 @@ class SpatialTest(unittest.TestCase):
         spatial.split_static_meshes({"scene": body})
         parts = body["body3"]["shapes"]
         self.assertEqual(len(parts), 10)
+        self.assertEqual([p["first_face"] for p in parts], [i * 1365 for i in range(10)])
         self.assertTrue(all(len(p["vertices"]) <= 4096 and len(p["vertices"]) % 3 == 0 for p in parts))
         self.assertTrue(all(p["child"] == 4 and p["index"] == 2 and p["disabled"] for p in parts))
         self.assertEqual([v for p in parts for v in p["vertices"]], points)
-        body["body3"]["shapes"] = [mesh] * 4
-        with self.assertRaisesRegex(ValueError, "32 formas"):
+        body["body3"]["shapes"] = [dict(mesh, child=i, index=i) for i in range(4)]
+        spatial.split_static_meshes({"scene": body})
+        parts = body["body3"]["shapes"]
+        self.assertEqual(len(parts), 40)
+        self.assertEqual([p["child"] for p in parts], [i // 10 for i in range(40)])
+        self.assertTrue(all(p["disabled"] for p in parts))
+        body["body3"]["shapes"] = [dict(kind=1)] * 16385
+        with self.assertRaisesRegex(ValueError, "16384 formas"):
             spatial.split_static_meshes({"scene": body})
 
     def test_shared_shape_coordinates_and_rounding(self):

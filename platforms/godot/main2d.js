@@ -64,6 +64,7 @@
         view=require("draw")(data.$canvas || S,data,sheet);
         // Dividir cenas grandes em lotes sem avançar a simulação durante a carga.
         data.$yield=function () { S.delay(1); };
+        data.$millis=function () { return S.millis(); };
         S.delay(1);
         tree=require("tree")(data,Storage);
         function setPose(key,value) { S.nativeCall(raster.handle,0,key,value); }
@@ -82,6 +83,8 @@
             view.clear(controls && controls.buttons);
             if (!tree.step(Math.min(deltaLimit,(now-last)>>>0)/1000,view.point(points[0]),view.draw,bus,controls && controls.buttons)) break;
             var pause=view.finish();
+            // Efeitos curtos do ES5: depois do quadro, porque playWav bloqueia.
+            while (tree.sounds.length) S.playWav(S.appDir()+"/"+tree.sounds.shift());
             var drawn=data.profile?S.millis():0;
             if(raster) {
                 tree.render3D(setPose);

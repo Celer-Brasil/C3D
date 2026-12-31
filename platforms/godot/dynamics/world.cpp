@@ -13,6 +13,7 @@
 #include "contacts.h"
 #include "grid_tree.h"
 #ifdef C3D_VEHICLES
+#include <BulletCollision/CollisionDispatch/btConvexConvexAlgorithm.h>
 #include <BulletDynamics/Vehicle/btRaycastVehicle.h>
 #endif
 #endif
@@ -36,7 +37,7 @@ struct Body {
 };
 Body bodies[capacity];
 #ifdef C3D_VEHICLES
-struct ChassisVelocity { btVector3 linear,angular; };
+struct ChassisVelocity { btVector3 linear,angular; bool edgeContacts=false; };
 #endif
 #ifdef C3D_BULLET
 // Godot exposes the node origin. Bullet stores a centre-of-mass transform.
@@ -45,6 +46,33 @@ btVector3 nodePosition(const Body& a) {
     auto* offset=static_cast<btVector3*>(a.shape->getUserPointer());
     auto& t=a.r->getWorldTransform();
     return offset?t.getOrigin()-t.getBasis()*(*offset):t.getOrigin();
+}
+// Bullet's compound AABB ignores the distance to the selected mass center.
+// Child poses are already relative to that center. Accumulate the diagonal
+// of R I R^T and the parallel-axis term at uniform density. Bullet accepts
+// only diagonal inertia in the body's local frame.
+bool boxInertia(const btCompoundShape& shape,float mass,btVector3& inertia) {
+    btVector3 sum(0,0,0);
+    float volume=0;
+    for(int i=0;i<shape.getNumChildShapes();++i) {
+        const auto* child=shape.getChildShape(i);
+        if(child->getShapeType()!=BOX_SHAPE_PROXYTYPE) return false;
+        const auto h=static_cast<const btBoxShape*>(child)->getHalfExtentsWithMargin();
+        const float weight=h.x()*h.y()*h.z();
+        const auto& t=shape.getChildTransform(i);
+        const auto& p=t.getOrigin();
+        const btVector3 square=h*h;
+        const btVector3 local(square.y()+square.z(),square.x()+square.z(),square.x()+square.y());
+        for(int axis=0;axis<3;++axis) {
+            const auto& row=t.getBasis()[axis];
+            const float u=p[(axis+1)%3],v=p[(axis+2)%3];
+            sum[axis]+=weight*((row*row).dot(local)/3.f+u*u+v*v);
+        }
+        volume+=weight;
+    }
+    if(volume<=0) return false;
+    inertia=sum*(mass/volume);
+    return true;
 }
 #endif
 struct Exception { int from,to; Exception* next; };
@@ -74,7 +102,7 @@ int pendingJoint;
 int jointPriority;
 float jointProjection;
 uint32_t packed(int lo,int hi) { return uint16_t(lo) | (uint32_t(hi)<<16); }
-// Register tags select Q16.16, Q8.24 or Q4.28 for 3D field/material coefficients.
+// Register tags select Q16.16, Q8.24 or Q4.28 for field/material coefficients.
 uint8_t extraBits[21];
 float coefficient(int i) { return float(reg[i])/float(65536u<<extraBits[i]); }
 float f(int i) { return float(reg[i])/65536; }
@@ -367,6 +395,7 @@ void erase(Body& a) {
         if(belts3) clearBelt(a.r);
         if (a.r->isInWorld()) w3->removeRigidBody(a.r);
         auto* contacts=static_cast<ContactSolver*>(solver);
+        if(contacts->profile==1)contacts->removeProxy(a.r->getUserIndex());
         if(contacts->profile==2)
             contacts->released.push_back(a.type==3?a.shape->getUserIndex2():a.r->getUserIndex2());
         delete a.r;
@@ -376,6 +405,9 @@ void erase(Body& a) {
     a = {};
 }
 float hit[7];
+#ifdef C3D_INDEXED_MESH
+#include "indexed_mesh.h"
+#endif
 #include "queries.h"
 #ifdef C3D_DEFORM
 #include "deform.h"
@@ -395,6 +427,9 @@ void reset() {
 #ifdef C3D_BULLET
     delete[] vertices; vertices=nullptr; count=filled=0;
     delete w3; delete solver; delete broad; delete dispatcher; delete config;
+#ifdef C3D_VEHICLES
+    delete chassisContacts; chassisContacts=nullptr;
+#endif
     w3=nullptr; solver=nullptr; broad=nullptr; dispatcher=nullptr; config=nullptr;
 #endif
     paused2=paused3=false;
@@ -429,7 +464,7 @@ int create(int id, int dim) {
         b2BodyDef def;
         def.type=(a.type==1 || a.type==3)?b2_dynamicBody:a.type==2?b2_kinematicBody:b2_staticBody;
         def.position=xy(); def.angle=f(5);
-        def.gravityScale=a.type==3?0:f(10); def.linearDamping=f(11); def.angularDamping=f(12);
+        def.gravityScale=a.type==3?0:f(10); def.linearDamping=coefficient(11); def.angularDamping=coefficient(12);
         def.bullet=reg[13]; def.fixedRotation=reg[14]; def.allowSleep=reg[15] && a.type!=3;
         def.userData.pointer=id;
         a.b=w2->CreateBody(&def);
@@ -468,6 +503,7 @@ int create(int id, int dim) {
         auto* contacts=static_cast<ContactSolver*>(solver);
         if(contacts->profile==2)a.r->setContactProcessingThreshold(.02f);
         // Areas use the rigid-body slot for the signal mask.
+        contacts->addProxy(id,a.type!=0);
         int identity=contacts->createID();
         if(a.type==3)a.shape->setUserIndex2(identity);
         else a.r->setUserIndex2(identity);
@@ -494,7 +530,7 @@ int create(int id, int dim) {
 #endif
     return 0;
 }
-int attach(Body& a, int kind) {
+int attach(Body& a, int kind, const int32_t *indexed=nullptr) {
     if (f(21)<=0 || (kind==1 && f(22)<=0)) return 0;
 #ifdef C3D_BOX
     if (a.b) {
@@ -516,7 +552,7 @@ int attach(Body& a, int kind) {
         if(reg[60]) def.userData.pointer=0x10000u | uint16_t(reg[58]>>4);
         def.userData.pointer|=uint32_t(reg[61])<<17;
         def.isSensor=a.type==3;
-        def.density=1; def.friction=f(16); def.restitution=f(17);
+        def.density=1; def.friction=coefficient(16); def.restitution=f(17);
         a.b->CreateFixture(&def);
         if (a.mass>0) {
             b2MassData md;
@@ -544,6 +580,11 @@ int attach(Body& a, int kind) {
             hull->setMargin(reg[59]>0?f(59):0.001f);
             hull->recalcLocalAabb();
             s=hull;
+#ifdef C3D_INDEXED_MESH
+        } else if(kind==6 && a.type==0 && indexed) {
+            s=new IndexedMesh(indexed,a.shape->getNumChildShapes());
+            s->setUserIndex2(reg[60]);
+#endif
         } else if(kind==6 && a.type==0 && count>=3 && filled==count && count%3==0) {
             auto* mesh=new btTriangleMesh;
             for(int i=0;i<count;i+=3) mesh->addTriangle(vertices[i],vertices[i+1],vertices[i+2]);
@@ -570,6 +611,11 @@ int attach(Body& a, int kind) {
 #endif
     return 0;
 }
+#ifdef C3D_INDEXED_MESH
+extern "C" int c3dAttachMesh(unsigned id, const int32_t *data) {
+    return id<capacity && attach(bodies[id],6,data);
+}
+#endif
 // Handles belong to the constraint itself. Removal of a body also removes
 // the constraint, so a later free can never dereference a stale pointer.
 void clearJoint(int dim,int key) {
@@ -872,6 +918,53 @@ extern "C" void c3dContactCandidates(unsigned *bits, unsigned count) {
         flag(m->getBody1());
     }
 }
+extern "C" void c3dSetPoseF(int slot, float px, float py, float pz, float rx, float ry, float rz) {
+    if (unsigned(slot) >= capacity) return;
+    Body &a = bodies[slot];
+    if (!a.r) return;
+    btQuaternion rot;
+    rot.setEuler(ry, rx, rz);
+    btTransform t(rot, btVector3(px, py, pz));
+    auto *offset = static_cast<btVector3 *>(a.shape->getUserPointer());
+    if (offset) t.getOrigin() += t.getBasis() * (*offset);
+    a.r->setCenterOfMassTransform(t);
+    if (a.r->isInWorld()) w3->updateSingleAabb(a.r);
+}
+extern "C" void c3dSetVelF(int slot, float vx, float vy, float vz, float wx, float wy, float wz) {
+    if (unsigned(slot) >= capacity) return;
+    Body &a = bodies[slot];
+    if (!a.r) return;
+    a.r->setLinearVelocity(btVector3(vx, vy, vz) * a.r->getLinearFactor());
+    a.r->setAngularVelocity(btVector3(wx, wy, wz) * a.r->getAngularFactor());
+}
+extern "C" int c3dSweepF(int slot, float mx, float my, float mz, int ignore, float outNormal[3], float *outFrac) {
+    if (unsigned(slot) >= capacity || !bodies[slot].r) return 0;
+    reg[0] = int32_t(q(mx));
+    reg[1] = int32_t(q(my));
+    reg[2] = int32_t(q(mz));
+    int h = sweep(bodies[slot], ignore);
+    if (h) {
+        outNormal[0] = hit[3];
+        outNormal[1] = hit[4];
+        outNormal[2] = hit[5];
+        *outFrac = hit[6];
+    }
+    return h;
+}
+extern "C" uint32_t c3dSampleF(int slot, float outPos[3], float outQuat[4], float outVel[3], float outAng[3]) {
+    if (unsigned(slot) >= capacity) return 0;
+    Body &a = bodies[slot];
+    uint32_t dirty = snapshot(a);
+    constexpr float inv = 1.f / 65536.f;
+    if (dirty & 1) for (int i = 0; i < 3; ++i) outPos[i] = float(int32_t(a.sample[i])) * inv;
+    if (dirty & 2) {
+        for (int i = 0; i < 3; ++i) outQuat[i] = float(int32_t(a.sample[3 + i])) * inv;
+        outQuat[3] = float(int32_t(a.sample[12])) * inv;
+    }
+    if (dirty & 4) for (int i = 0; i < 3; ++i) outVel[i] = float(int32_t(a.sample[6 + i])) * inv;
+    if (dirty & 8) for (int i = 0; i < 3; ++i) outAng[i] = float(int32_t(a.sample[9 + i])) * inv;
+    return dirty;
+}
 // APP1 only, after attaching a static GridMap box. Shape index 1 stays
 // available to the regular query callbacks. Index 2 describes the cells.
 extern "C" void c3dTagGridBox(unsigned id, int cuts) {
@@ -1086,7 +1179,7 @@ uint32_t dispatch(int32_t command, int32_t arg, void* scratch) {
         case 141:
             a.material=arg;
             for(auto* fixture=b->GetFixtureList();fixture;fixture=fixture->GetNext()) {
-                fixture->SetFriction(f(16)); fixture->SetRestitution(f(17));
+                fixture->SetFriction(coefficient(16)); fixture->SetRestitution(f(17));
             }
             for(auto* e=b->GetContactList();e;e=e->next) {
                 oneWay.BeginContact(e->contact);
@@ -1109,7 +1202,7 @@ uint32_t dispatch(int32_t command, int32_t arg, void* scratch) {
         case 135: return q(b->GetLocalCenter().x);
         case 136: return q(b->GetLocalCenter().y);
         case 138: return q(b->GetInertia()-b->GetMass()*b->GetLocalCenter().LengthSquared());
-        case 2: w2->SetGravity(xy(18)); break;
+        case 2: w2->SetGravity({coefficient(18),coefficient(19)}); break;
         case 105: {
             // A local field can change direction, not just gravity scale.
             const auto delta = xy() - b->GetGravityScale()*w2->GetGravity();
@@ -1216,6 +1309,10 @@ uint32_t dispatch(int32_t command, int32_t arg, void* scratch) {
             if(b->isInWorld()) w3->removeRigidBody(b);
             int identity=a.shape->getUserIndex2();
             freeShapes(a);
+#ifdef C3D_VEHICLES
+            if(auto* car=static_cast<ChassisVelocity*>(b->getUserPointer()))
+                car->edgeContacts=false;
+#endif
             a.shape=new btCompoundShape;
             a.shape->setUserIndex2(identity);
             b->setCollisionShape(a.shape);
@@ -1255,7 +1352,8 @@ uint32_t dispatch(int32_t command, int32_t arg, void* scratch) {
             }
             btVector3 inertia(0,0,0);
             if(a.mass>0 && a.shape->getNumChildShapes()) {
-                b->getCollisionShape()->calculateLocalInertia(a.mass,inertia);
+                if(!(arg&1) || !boxInertia(*a.shape,a.mass,inertia))
+                    b->getCollisionShape()->calculateLocalInertia(a.mass,inertia);
                 for(int i=0;i<3;i++) if(f(i+3)>0) inertia[i]=f(i+3);
             }
             b->setMassProps(a.mass,inertia);

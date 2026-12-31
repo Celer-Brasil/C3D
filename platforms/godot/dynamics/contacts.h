@@ -146,6 +146,46 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
     int profile;
     // Jolt reuses the last freed slot, incrementing its 8-bit generation.
     btAlignedObjectArray<unsigned> released;
+    // For small GodotPhysics3D scenes a BVH leaf visits its occupants
+    // in insertion order. Each update reinserts one proxy, replacing its
+    // old entry with the last one. Track the order without a second BVH.
+    struct Visit { short slot, rank, prior; };
+    btAlignedObjectArray<Visit> visits;
+    int cursor=0, tail=-1, moving=0;
+    bool trackRelease=false;
+    void addProxy(int slot,bool dynamic) {
+        if(profile!=1)return;
+        if(tick && dynamic)
+            for(int i=0;i<visits.size();i++)visits[i].prior=visits[i].rank;
+        if(dynamic)tail=visits.size();
+        visits.push_back({short(slot),short(dynamic?moving++:-1),-1});
+    }
+    void removeProxy(int slot) {
+        for(int i=0;i<visits.size();i++)if(visits[i].slot==slot) {
+            if(visits[i].rank>=0) {
+                trackRelease=true;
+                visits[tail].rank=visits[i].rank;
+                moving--;
+            }
+            visits[i]=visits[visits.size()-1];
+            visits.pop_back();
+            for(int j=0;j<visits.size();j++)if(visits[j].rank==moving-1)tail=j;
+            break;
+        }
+    }
+    void visitNext() {
+        if(!visits.size())return;
+        if(cursor>=visits.size())cursor=0;
+        if(visits[cursor].rank>=0) {
+            btSwap(visits[cursor].rank,visits[tail].rank);
+            tail=cursor;
+        }
+        cursor++;
+    }
+    int prior(const btRigidBody* b) const {
+        for(int i=0;i<visits.size();i++)if(visits[i].slot==b->getUserIndex())return visits[i].prior;
+        return -1;
+    }
     int nextBodyID=0;
     int createID() {
         if(profile!=2 || !released.size())return (++nextBodyID)|0x800000;
@@ -154,7 +194,7 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
         return (old+0x800000u)&0x7fffffffu;
     }
     unsigned tick=0;
-    void prepareSolve(int,int) override { ++tick; steps.resizeNoInitialize(0); corrections.resizeNoInitialize(0); }
+    void prepareSolve(int,int) override { ++tick; visitNext(); steps.resizeNoInitialize(0); corrections.resizeNoInitialize(0); }
     // Track exclusions and bodies solved by an entire support island.
     struct Slots {
         uint32_t bits[32]={};
@@ -295,20 +335,38 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
 #if defined(C3D_CLRN) && defined(__GNUC__)
     __attribute__((optimize("fp-contract=off")))
 #endif
-    void integrateColumn(btSolverBody& body,float dt) {
+    void integratePose(btRigidBody* box,const btTransform& pose,btVector3 v,btVector3 w,float dt,bool loaded=false) {
         using V=btVector3;
         using M=btMatrix3x3;
-        V w=body.m_angularVelocity+body.m_turnVelocity;
         float speed=w.length();
-        M m=body.m_worldTransform.getBasis();
+        M m=pose.getBasis();
         if(speed>1e-5f) {
             auto unit=[](V v){return SlidingFace::unit(v,true);};
             V n=unit(w);
-            // Keep the same small-angle expansion on host and target
-            // near zero, where the last bit determines contact replacement.
+            // Use the same sine polynomial on host and target. A one-ulp
+            // rotation difference can change which corner takes the load.
             float angle=speed*dt;
-            float s=angle<.01f?angle-angle*angle*angle/6:btSin(angle);
-            float c=angle<.01f?1-angle*angle*.5f:btCos(angle);
+            float u=angle*angle;
+            float s,c;
+            if(angle<.78539816f) {
+                // Recover the low bits of 1 - angle²/2 in one fused
+                // operation before adding the smaller cosine terms.
+                float main=1-.5f*u;
+                float tail=__builtin_fmaf(-.5f*angle,angle,1-main);
+                c=main+(tail+u*u*(1.f/24+u*(-1.f/720+u*(1.f/40320-u/3628800))));
+                // Keep the degree-seven minimax for small rotations.
+                // Hard impacts need the higher order terms up to pi/4.
+                if(angle<.2f)
+                    s=angle+angle*u*(-.1666665461f+u*(.00833216076f-.000195152832f*u));
+                else {
+                    float k=-1.f/6+u*(1.f/120+u*(-1.f/5040+u*(1.f/362880-u/39916800)));
+                    // Round the relative correction before scaling by the angle.
+                    s=angle+angle*(u*k);
+                }
+            } else {
+                s=btSin(angle);
+                c=btCos(angle);
+            }
             auto diag=[&](float x){return x*x+c*(1-x*x);};
             M turn(diag(n[0]),n[0]*n[1]*(1-c)-n[2]*s,n[0]*n[2]*(1-c)+n[1]*s,
                    n[1]*n[0]*(1-c)+n[2]*s,diag(n[1]),n[1]*n[2]*(1-c)-n[0]*s,
@@ -321,8 +379,19 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
         }
         // Combine split impulses before adding to the (possibly large)
         // world origin. Applying two displacements rounds the position twice.
-        V x=body.m_worldTransform.getOrigin()+(body.m_linearVelocity+body.m_pushVelocity)*dt;
-        steps.push_back({body.m_originalBody,btTransform(m,x)});
+        btTransform next(m,pose.getOrigin()+v*dt);
+        auto* shape=static_cast<btBoxShape*>(box->getCollisionShape());
+        auto* face=static_cast<SlidingFace*>(shape->getUserPointer());
+        if(moving<=128 && face && face->inStack && face->tick==tick) {
+            const V size=shape->getHalfExtentsWithMargin();
+            if(face->margin<0)face->follow(pose,size,1);
+            face->follow(next,size,(face->support>=0)+int(loaded));
+        }
+        steps.push_back({box,next});
+    }
+    void integrateColumn(btSolverBody& body,float dt,bool loaded) {
+        integratePose(body.m_originalBody,body.m_worldTransform,body.m_linearVelocity+body.m_pushVelocity,
+                      body.m_angularVelocity+body.m_turnVelocity,dt,loaded);
         body.m_pushVelocity.setZero();
         body.m_turnVelocity.setZero();
     }
@@ -356,7 +425,13 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
         // A surviving support keeps its load across removal of its
         // neighbours, even when it is the only pair left in the batch.
         auto needsPatch=[this](const btCollisionObject* box,const btCollisionObject* base,const btPersistentManifold& m) {
-            if(profile!=2)return false;
+            if(profile==1) {
+                auto* shape=box->getCollisionShape();
+                if(shape->getShapeType()!=BOX_SHAPE_PROXYTYPE)return false;
+                for(auto* f=static_cast<SlidingFace*>(shape->getUserPointer());f;f=f->next)
+                    if(f->inStack && f->support==base->getUserIndex2() && f->tick+1==tick)return true;
+                return false;
+            }
             for(int i=0;i<m.getNumContacts();i++)
                 if(m.getContactPoint(i).getDistance()<-.02f)return true;
             auto* shape=box->getCollisionShape();
@@ -378,6 +453,13 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
                needsPatch(a,b,*m))break;
         }
         if(firstContact==count)return;
+        // A rocking column may be supported by an edge or a corner.
+        // Jolt still requires its four-point face.
+        // Retain a rocking box until its side becomes more vertical than its top.
+        // Fixed slopes keep the narrower entry cone.
+        const float vertical=profile==1?.70710678f:.9998f;
+        // Reuse the scan mask to track boxes carrying another body.
+        seen=Slots{};
         Slots invalid=blocked,supported;
         int n=m_tmpSolverBodyPool.size();
         column.resizeNoInitialize(0);
@@ -397,8 +479,8 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
                !(freeBox(b) || (b->isStaticObject() && b->getLinearVelocity().fuzzyZero() && b->getAngularVelocity().fuzzyZero())) ||
                a->getCollisionShape()->getShapeType()!=BOX_SHAPE_PROXYTYPE ||
                b->getCollisionShape()->getShapeType()!=BOX_SHAPE_PROXYTYPE ||
-               a->getWorldTransform().getBasis()[1][1]<.9998f || b->getWorldTransform().getBasis()[1][1]<.9998f ||
-               btFabs(p.m_normalWorldOnB.y())<.9998f || p.m_combinedRestitution || !p.m_combinedFriction) {
+               a->getWorldTransform().getBasis()[1][1]<vertical || b->getWorldTransform().getBasis()[1][1]<(profile==1 && b->isStaticObject()?.98f:vertical) ||
+               (btFabs(p.m_normalWorldOnB.y())<vertical && (profile==2 || b->isStaticObject())) || p.m_combinedRestitution || !p.m_combinedFriction) {
                 invalid.mark(m->getBody0());
                 invalid.mark(m->getBody1());
                 continue;
@@ -406,6 +488,7 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
             if(profile==2 && m->getNumContacts()!=4) {
                 invalid.mark(a);invalid.mark(b);continue;
             }
+            if(profile==1 && b->getInvMass())seen.mark(b);
             supported.mark(a);
             Link link={};
             link.pair=m;link.box=a;link.base=b;
@@ -432,11 +515,11 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
         for(int first=0;first<column.size();first=end) {
             end=first+1;
             while(end<column.size() && column[first].island()==column[end].island())end++;
-            if(end-first<2 && !needsPatch(column[first].box,column[first].base,*column[first].pair))continue;
+            if(end-first<2 && !(profile==1 && column[first].base->getInvMass()) && !needsPatch(column[first].box,column[first].base,*column[first].pair))continue;
             int i=first;
             for(;i<end;i++){
                 auto& l=column[i];
-                if(invalid.has(l.box) || (l.base->getInvMass() && !supported.has(l.base)))break;
+                if(invalid.has(l.box) || (l.base->getInvMass() && (invalid.has(l.base) || (profile==2 && !supported.has(l.base)))))break;
             }
             if(i<end)continue;
             for(i=first;i<end;i++){
@@ -458,14 +541,17 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
                 for(int j=first;j<=i;j++)column[j].jolt->support=-1;
                 continue;
             }
-            for(i=first;i<end;i++){
-                auto* box=column[i].box;
-                if(done.mark(box))continue;
+            auto begin=[&](const btRigidBody* box){
+                if(!box->getInvMass() || done.mark(box))return;
                 auto& s=m_tmpSolverBodyPool[box->getCompanionId()];
                 s.m_linearVelocity+=s.m_externalForceImpulse;
                 s.m_angularVelocity+=s.m_externalTorqueImpulse;
                 s.m_externalForceImpulse.setZero();
                 s.m_externalTorqueImpulse.setZero();
+            };
+            for(i=first;i<end;i++){
+                begin(column[i].box);
+                begin(column[i].base);
             }
             if(profile==2){
                 for(int k=-1;k<info.m_numIterations;k++)for(i=first;i<end;i++){
@@ -481,6 +567,50 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
                 }
                 continue;
             }
+            // If the newest member bridges an upper and a lower component,
+            // walk the first neighbour's branch all the way to its end.
+            if(end-first>=2 && moving<=128){
+                auto& upper=column[first];
+                auto& lower=column[first+1];
+                if(upper.box==lower.box && end-first>=3 && lower.base->getInvMass() &&
+                   lower.base->getUserIndex2()>upper.box->getUserIndex2() &&
+                   lower.base->getUserIndex2()>upper.base->getUserIndex2()) {
+                    // The top still rests on the old base when the new support
+                    // enters. If it closes a triangle, visit its bottom contact
+                    // and the floor before returning through the old pair.
+                    auto& branch=column[first+2];
+                    if(end-first==4 && branch.box==lower.base && branch.base==upper.base &&
+                       column[first+3].box==upper.base) {
+                        btSwap(upper,branch);
+                        btSwap(lower,column[first+3]);
+                    }else if(end-first==3 && branch.box==upper.base) {
+                        // Two separate supports. Start at the first neighbour
+                        // visited in the previous island traversal.
+                        int a=prior(upper.base),b=prior(upper.box);
+                        if(upper.face->upperFirst || (a>=0 && a<b)) {
+                            btSwap(lower,branch);
+                            btSwap(upper,lower);
+                        }else btSwap(upper,lower);
+                    }
+                }else if(upper.base==lower.box && lower.base->getInvMass() &&
+                   lower.box->getUserIndex2()>upper.box->getUserIndex2() &&
+                   lower.box->getUserIndex2()>lower.base->getUserIndex2()) {
+                    auto& lowerFirst=lower.face->lowerFirst;
+                    if(lowerFirst<0) {
+                        int a=prior(lower.base),b=prior(upper.box);
+                        lowerFirst=!upper.face->upperFirst && a>=0 && a<b;
+                    }
+                    int j=first+2;
+                    while(j<end && column[j-1].base==column[j].box)j++;
+                    // An overlapping broad-phase pair can lead the walk
+                    // straight to the base even before it has a witness.
+                    if(j==end && !lowerFirst && end-first==3 &&
+                       upper.face->overlaps(*column[first+2].face))
+                        btSwap(lower,column[first+2]);
+                    if(lowerFirst && j==end)
+                        for(int j=first+1;j<end;j++)btSwap(column[j-1],column[j]);
+                }
+            }
             rows.resizeNoInitialize((end-first)*4);
             for(i=first;i<end;i++){
                 auto& l=column[i];
@@ -495,15 +625,62 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
             }
             for(i=first;i<end;i++){
                 auto& l=column[i];
-                if(!invalid.mark(l.box))integrateColumn(m_tmpSolverBodyPool[l.box->getCompanionId()],info.m_timeStep);
+                if(!invalid.mark(l.box))integrateColumn(m_tmpSolverBodyPool[l.box->getCompanionId()],info.m_timeStep,seen.has(l.box));
+                if(l.base->getInvMass() && !invalid.mark(l.base))
+                    integrateColumn(m_tmpSolverBodyPool[l.base->getCompanionId()],info.m_timeStep,seen.has(l.base));
                 l.face->publish(*l.pair,l.pair->getBody0()==l.box,l.box->getWorldTransform(),l.base->getWorldTransform());
             }
         }
     }
+    Slots meshPush;
+    bool meshCorrection=false;
+    bool convertMesh(btPersistentManifold* m,const btContactSolverInfo& info) {
+        if(!m->getNumContacts() || !info.m_splitImpulse) return false;
+        // Bullet gives the mesh a nonnegative part id, including when it
+        // is a child of a compound. A child index alone is not a mesh id.
+        const auto& p=m->getContactPoint(0);
+        if(p.m_partId0<0 && p.m_partId1<0) return false;
+        auto local=info;
+        local.m_splitImpulsePenetrationThreshold=0;
+        float saved[MANIFOLD_CACHE_SIZE];
+        const float slop=profile==1?.01f:.02f;
+        for(int j=0;j<m->getNumContacts();++j) {
+            auto& point=m->getContactPoint(j);
+            saved[j]=point.getDistance();
+            // Leave positive gaps intact for speculative contacts.
+            if(saved[j]<0) point.setDistance(btMin(0.f,saved[j]+slop));
+            if(saved[j]<-slop && info.m_splitImpulseTurnErp!=1) {
+                meshPush.mark(p.m_partId0>=0?m->getBody1():m->getBody0());
+                meshCorrection=true;
+            }
+        }
+        convertContact(m,local);
+        for(int j=0;j<m->getNumContacts();++j) m->getContactPoint(j).setDistance(saved[j]);
+        return true;
+    }
+    btScalar solveGroupCacheFriendlyFinish(btCollisionObject** bodies,int count,
+                                          const btContactSolverInfo& info) override {
+        // Use the full angular correction at a mesh, especially when an
+        // offset chassis is already penetrating at spawn. Do not change
+        // angular velocity or the correction for unrelated solver bodies.
+        if(meshCorrection && info.m_splitImpulseTurnErp>0) {
+            for(int i=0;i<m_tmpSolverBodyPool.size();++i) {
+                auto& b=m_tmpSolverBodyPool[i];
+                if(b.m_originalBody && meshPush.has(b.m_originalBody))
+                    b.m_turnVelocity/=info.m_splitImpulseTurnErp;
+            }
+        }
+        if(meshCorrection) { meshPush={}; meshCorrection=false; }
+        return btSequentialImpulseConstraintSolver::solveGroupCacheFriendlyFinish(bodies,count,info);
+    }
     void convertContacts(btPersistentManifold** list,int count,const btContactSolverInfo& info) override {
-        if(!profile) return btSequentialImpulseConstraintSolver::convertContacts(list,count,info);
+        if(!profile) {
+            for(int i=0;i<count;++i)
+                if(!convertMesh(list[i],info)) convertContact(list[i],info);
+            return;
+        }
         Slots done;
-        if(count>1 || (count && profile==2)) {
+        if(count) {
             if(info.m_splitImpulse && (profile==2 || (profile==1 && info.m_splitImpulseTurnErp==1)))
                 solveColumns(list,count,info,done);
             if(count>1)excludeShared(list,count);
@@ -514,6 +691,7 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
             auto* a=btRigidBody::upcast(manifold->getBody0());
             auto* b=btRigidBody::upcast(manifold->getBody1());
             if(done.has(manifold->getBody0()) || done.has(manifold->getBody1()))continue;
+            if(convertMesh(manifold,info))continue;
             if(!a || !b || !manifold->getNumContacts() ||
                a->getCollisionShape()->getShapeType()!=BOX_SHAPE_PROXYTYPE ||
                b->getCollisionShape()->getShapeType()!=BOX_SHAPE_PROXYTYPE ||
@@ -749,8 +927,37 @@ struct ContactSolver : btSequentialImpulseConstraintSolver {
 struct DynamicsWorld : MeasuredWorld {
     using MeasuredWorld::MeasuredWorld;
     void integrateTransforms(btScalar dt) override {
-        MeasuredWorld::integrateTransforms(dt);
         auto* contacts=static_cast<ContactSolver*>(getConstraintSolver());
+        // Preserve the orientation throughout free fall. A
+        // quaternion round trip here changes the next face's warm start.
+        if(contacts->trackRelease) {
+            contacts->trackRelease=false;
+            ContactSolver::Slots busy;
+            for(int i=0;i<getNumConstraints();i++) {
+                busy.mark(&getConstraint(i)->getRigidBodyA());
+                busy.mark(&getConstraint(i)->getRigidBodyB());
+            }
+            for(int i=0;i<getDispatcher()->getNumManifolds();i++) {
+                auto* m=getDispatcher()->getManifoldByIndexInternal(i);
+                if(m->getNumContacts()){busy.mark(m->getBody0());busy.mark(m->getBody1());}
+            }
+            for(int i=0;i<m_nonStaticRigidBodies.size();++i) {
+                auto* b=m_nonStaticRigidBodies[i];
+                if(!b->isActive() || busy.has(b) || b->getCcdMotionThreshold() ||
+                   b->getCollisionShape()->getShapeType()!=BOX_SHAPE_PROXYTYPE)continue;
+                for(auto* f=static_cast<SlidingFace*>(b->getCollisionShape()->getUserPointer());f;f=f->next)
+                    if(f->tick+1==contacts->tick && f->inStack && f->movingSupport) {
+                        contacts->trackRelease=true;
+                        // Keep tracking this body without reusing the removed
+                        // support's impulses, even if its slot is recycled.
+                        f->tick=contacts->tick;
+                        f->support=-1;
+                        contacts->integratePose(b,b->getWorldTransform(),b->getLinearVelocity(),b->getAngularVelocity(),dt);
+                        break;
+                    }
+            }
+        }
+        MeasuredWorld::integrateTransforms(dt);
         contacts->project();
         auto& steps=contacts->steps;
         for(int i=0;i<steps.size();i++){

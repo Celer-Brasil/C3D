@@ -3,7 +3,7 @@ module.exports = function (data, storage) {
     "use strict";
     var globals = {}, tree = {}, next = data.main, down, focus, hover, held, buttons, quit = false;
     // GENERATED
-    var fixed=data.physics2d || data.clock, carry=0, processDelta=0, physicsDelta=0, camera=null;
+    var fixed=data.physics2d || data.clock, carry=0, processDelta=0, physicsDelta=fixed?1/fixed.ticks:1/60, camera=null;
     function signNumber(x) { return x<0?-1:x>0?1:0; }
     function moveToward(x,y,step) { return Math.abs(y-x)<=step?y:x+signNumber(y-x)*step; }
     function unit(a) {
@@ -104,7 +104,8 @@ module.exports = function (data, storage) {
         }, get_data:function () { return value; }};
     }};
 
-    var timers=[], deferred=[], pendingFree=[], physicsUsed=false;
+    // O relogio conta desde a abertura do app, como Time.get_ticks_msec do Godot.
+    var timers=[], deferred=[], pendingFree=[], physicsUsed=false, elapsed=data.$millis?data.$millis():0, tweens=[];
     var slice=Array.prototype.slice;
     function valid(n) { return !!n && !n.$dead; }
     function bindArgs(fn,args) {
@@ -122,7 +123,7 @@ module.exports = function (data, storage) {
         return unbound;
     }
     function same(a,b) {
-        return a===b || (a.$base && b.$base && a.$drop===b.$drop &&
+        return a===b || (a.$base && b.$base && a.$owner===b.$owner && a.$drop===b.$drop &&
             gdEq(a.$args,b.$args) && same(a.$base,b.$base));
     }
     function invoke(item,args) {
@@ -209,6 +210,8 @@ module.exports = function (data, storage) {
     tree.physics_frame=new Signal(tree);
     tree.scene_changed=new Signal(tree);
     tree.paused=false;
+    // Efeitos curtos pedidos por play() neste passo; o main2d.js esvazia depois do quadro.
+    tree.sounds=[];
     tree.create_timer=function (seconds,always,physics,ignoreScale) {
         var timer={time_left:seconds,always:always!==false,physics:!!physics};
         timer.timeout=new Signal(timer);
@@ -227,6 +230,188 @@ module.exports = function (data, storage) {
                 timer.time_left=0;
                 timer.timeout.emit();
             }
+        }
+    }
+    // Tween do Godot 4: passos sequenciais, cada um com um ou mais itens em
+    // paralelo. As equacoes sao as de Robert Penner, com EASE_OUT, EASE_IN_OUT e
+    // EASE_OUT_IN derivadas da funcao de entrada.
+    function gdBounceOut(x) {
+        var s=7.5625,t=2.75;
+        if(x<1/t) return s*x*x;
+        if(x<2/t) return s*(x-=1.5/t)*x+0.75;
+        if(x<2.5/t) return s*(x-=2.25/t)*x+0.9375;
+        return s*(x-=2.625/t)*x+0.984375;
+    }
+    function gdEaseIn(kind,x) {
+        switch(kind) {
+            case 1: return 1-Math.cos(x*Math.PI/2);
+            case 2: return x*x*x*x*x;
+            case 3: return x*x*x*x;
+            case 4: return x*x;
+            case 5: return x*x*x;
+            case 6: return -(Math.sqrt(1-x*x)-1);
+            case 7: return x===0?0:Math.pow(2,10*(x-1));
+            case 8: return x===0?0:x===1?1:-Math.pow(2,10*x-10)*Math.sin((x*10-10.75)*(2*Math.PI/3));
+            case 9: return x*x*(2.70158*x-1.70158);
+            case 10: return 1-gdBounceOut(1-x);
+        }
+        return x;
+    }
+    function gdEase(trans,ease,x) {
+        if(ease===1) return 1-gdEaseIn(trans,1-x);
+        if(ease===2) return x<0.5?gdEaseIn(trans,2*x)/2:1-gdEaseIn(trans,2-2*x)/2;
+        if(ease===3) return x<0.5?(1-gdEaseIn(trans,1-2*x))/2:0.5+gdEaseIn(trans,2*x-1)/2;
+        return gdEaseIn(trans,x);
+    }
+    function gdMix(a,b,u) {
+        return Array.isArray(a)?a.map(function(v,i) { return v+(b[i]-v)*u; }):a+(b-a)*u;
+    }
+    function gdGet(target,key,sub) {
+        var v=target[key];
+        return sub?(Array.isArray(v)?v["xyzrgba".indexOf(sub)]:v[sub]):v;
+    }
+    function gdSet(target,key,sub,value) {
+        if(!sub) { target[key]=value; return; }
+        var v=target[key],list=Array.isArray(v)?v.slice():[v,v];
+        if(Array.isArray(v)) list["xyzrgba".indexOf(sub)]=value;
+        else { v[sub]=value; target[key]=v; return; }
+        target[key]=list;
+    }
+    function Tween() {
+        this.steps=[]; this.loops=1; this.speed=1; this.parallel=false; this.physics=false;
+        this.trans=0; this.ease=2; this.delay=0; this.pauseMode=0; this.bound=null;
+        this.valid=true; this.running=false; this.paused=false;
+        this.elapsed=0; this.total=0; this.loop=0; this.index=0;
+        this.finished=new Signal(this); this.loop_finished=new Signal(this); this.step_finished=new Signal(this);
+    }
+    Tween.prototype={
+        $add:function (item) {
+            item.tween=this; item.trans=-1; item.ease=-1; item.started=false; item.finished=false;
+            item.delay=this.delay; this.delay=0;
+            if (this.parallel && this.steps.length) this.steps[this.steps.length-1].items.push(item);
+            else this.steps.push({items:[item],elapsed:0,length:0,done:false});
+            return this;
+        },
+        tween_property:function (target,property,final,duration) {
+            var parts=String(property).split(":");
+            return this.$add({type:"property",target:target,key:parts[0],sub:parts[1],final:final,duration:Math.max(0,+duration||0)});
+        },
+        tween_interval:function (duration) { return this.$add({type:"interval",duration:Math.max(0,+duration||0)}); },
+        tween_callback:function (callback) { return this.$add({type:"callback",callback:callback,duration:0}); },
+        tween_method:function (callback,from,to,duration) {
+            return this.$add({type:"method",callback:callback,from:from,to:to,duration:Math.max(0,+duration||0)});
+        },
+        set_trans:function (t) { this.trans=t; return this; },
+        set_ease:function (e) { this.ease=e; return this; },
+        set_parallel:function (p) { this.parallel=p!==false; return this; },
+        parallel:function () { return this.set_parallel(true); },
+        chain:function () { return this.set_parallel(false); },
+        set_loops:function (loops) { this.loops=loops===undefined?0:Math.floor(loops); return this; },
+        set_speed_scale:function (s) { this.speed=s; return this; },
+        set_delay:function (d) { this.delay=d; return this; },
+        set_process_mode:function (m) { this.physics=m===0; return this; },
+        set_pause_mode:function (m) { this.pauseMode=m; return this; },
+        bind_node:function (n) { this.bound=n; return this; },
+        kill:function () { this.valid=false; this.running=false; gdErase(tweens,this); },
+        stop:function () {
+            this.running=false; this.loop=0; this.index=0; this.elapsed=0;
+            this.steps.forEach(function (step) {
+                step.elapsed=0; step.done=false;
+                step.items.forEach(function (item) { item.started=item.finished=false; });
+            });
+        },
+        pause:function () { this.paused=true; },
+        play:function () { if (this.valid) { this.paused=false; this.running=true; } },
+        is_running:function () { return this.running && this.valid; },
+        is_valid:function () { return this.valid; },
+        get_total_elapsed_time:function () { return this.total; },
+        get_loops_left:function () { return this.loops?this.loops-this.loop:-1; },
+        custom_step:function (delta) { gdStepTween(this,+delta||0); }
+    };
+    tree.create_tween=function () {
+        var tween=new Tween();
+        tweens.push(tween);
+        return tween;
+    };
+    function gdItemStart(item) {
+        if (item.trans<0) { item.trans=item.tween.trans; item.ease=item.tween.ease; }
+        if (item.type==="property") {
+            var v=gdGet(item.target,item.key,item.sub);
+            // Nodes sem a propriedade na cena comecam do padrao zero.
+            if (v===undefined || v===null) v=Array.isArray(item.final)?item.final.map(function () { return 0; }):0;
+            item.initial=Array.isArray(v)?v.slice():v;
+            if (Array.isArray(item.final)!==Array.isArray(v)) item.final=Array.isArray(item.final)?item.final[0]:[item.final,item.final];
+        }
+        if (item.type==="callback") item.callback();
+    }
+    function gdItemStep(item,t) {
+        var u=t>=1?1:gdEase(item.trans,item.ease,t);
+        if (item.type==="property") gdSet(item.target,item.key,item.sub,gdMix(item.initial,item.final,u));
+        else if (item.type==="method") item.callback(gdMix(item.from,item.to,u));
+    }
+    function gdItemFinish(item) {
+        if (item.type==="property") gdSet(item.target,item.key,item.sub,Array.isArray(item.final)?item.final.slice():item.final);
+        else if (item.type==="method") item.callback(Array.isArray(item.to)?item.to.slice():item.to);
+    }
+    // Um passo por chamada enquanto houver tempo; o excedente passa ao seguinte.
+    function gdStepTween(tween,delta) {
+        var speed=tween.speed;
+        if (!speed || !tween.steps.length) return;
+        tween.total+=delta;
+        delta/=speed;
+        tween.running=true;
+        while (tween.index<tween.steps.length && delta>0 || tween.index<tween.steps.length && !tween.steps[tween.index].done) {
+            var step=tween.steps[tween.index],wait=0,done=true;
+            step.elapsed+=delta;
+            step.items.forEach(function (item) {
+                if (!item.started && step.elapsed>=item.delay) { item.started=true; gdItemStart(item); }
+                if (!item.started) { done=false; wait=Math.max(wait,item.delay); return; }
+                // Seis passos de 1/60 somam 0,0999...: tolerancia para nao perder um quadro.
+                var t=item.duration?Math.min(1,(step.elapsed-item.delay)/item.duration):1;
+                if (t>=1-1e-9) {
+                    if (!item.finished) { item.finished=true; gdItemFinish(item); }
+                    step.length=Math.max(step.length,item.delay+item.duration);
+                } else { done=false; gdItemStep(item,t); }
+            });
+            if (!done) { delta=0; break; }
+            step.done=true;
+            tween.step_finished.emit(tween.index);
+            tween.index++;
+            delta=Math.max(0,step.elapsed-step.length);
+            step.elapsed=step.length;
+        }
+        if (tween.index>=tween.steps.length) {
+            tween.loop++;
+            tween.loop_finished.emit(tween.loop-1);
+            if (!tween.loops || tween.loop<tween.loops) {
+                // Como no Godot, cada repeticao devolve a propriedade ao valor
+                // inicial da primeira volta antes de reler o estado.
+                tween.index=0;
+                tween.steps.forEach(function (step) {
+                    step.elapsed=0; step.length=0; step.done=false;
+                    step.items.forEach(function (item) {
+                        if (item.started && item.type==="property")
+                            gdSet(item.target,item.key,item.sub,Array.isArray(item.initial)?item.initial.slice():item.initial);
+                        item.started=item.finished=false;
+                    });
+                });
+                return;
+            }
+            tween.running=false; tween.valid=false; tween.finished.emit();
+            gdErase(tweens,tween);
+        }
+    }
+    function updateTweens(dt,physics) {
+        // So os Tweens ja existentes no inicio desta fase, como nos temporizadores.
+        // Um callback pode matar ou criar Tweens: percorrer uma copia.
+        var list=tweens.slice();
+        for (var i=0;i<list.length;i++) {
+            var tween=list[i];
+            if (!tween.valid || tween.physics!==physics) continue;
+            // O Tween amarrado a um no livreto morre com ele.
+            if (tween.bound && !valid(tween.bound)) { tween.kill(); continue; }
+            if (tween.paused || tween.pauseMode!==2 && tree.paused) continue;
+            gdStepTween(tween,dt);
         }
     }
     function flush() {
@@ -272,11 +457,48 @@ module.exports = function (data, storage) {
     var buttonCount=0, reindex=true;
     function invalidateLayout() { layout=forcePaint=true; }
     function invalidate(n) {
-        if (layout && n.$slot!==undefined && n.type!=="TextureButton") forcePaint=true;
-        if (!layout && n.$inside && !n.$dirty) {
+        // Com um layout pendente o nó fica na lista: se o novo layout não mudar o
+        // desenho, ele segue por região em vez de forçar a tela inteira.
+        if (n.$inside && !n.$dirty) {
             n.$dirty=true;
             changes.push(n);
         }
+    }
+    // Sprite2D e TileMapLayer sem filhos desenháveis mudam só o próprio
+    // retângulo: repintar a região antiga e a nova em vez de refazer o layout.
+    // A pose nova segue a aritmética do visit, da raiz até o nó, com o mesmo
+    // deslocamento de câmera do último layout.
+    var screenOffset=[0,0],shiftPose=[0,0,0];
+    function shiftable(n) {
+        if (!n.$inside || n.$slot===undefined || n.visible===false || n.$alpha===0 || n.$button ||
+                n.text || n.bg>=0 || !(n.image>=0) || n.type!=="Sprite2D" && n.type!=="TileMapLayer") return false;
+        for (var i=0;i<n.children.length;i++) if (n.children[i].$paint) return false;
+        return true;
+    }
+    function shifted(n) {
+        var chain=[],c,i,x=screenOffset[0],y=screenOffset[1],a=0,pos;
+        if (!shiftable(n)) return null;
+        for (c=n;c;c=c.$parent) chain.push(c);
+        for (i=chain.length-1;i>=0;i--) {
+            c=chain[i];
+            if (c.spatial) break;
+            pos=c.position;
+            if (pos) {
+                if (a && (pos[0] || pos[1])) {
+                    var co=Math.cos(a),si=Math.sin(a);
+                    x+=co*pos[0]-si*pos[1]; y+=si*pos[0]+co*pos[1];
+                } else { x+=pos[0]; y+=pos[1]; }
+            }
+            a=(a||0)+(c.rotation||0);
+        }
+        shiftPose[0]=x; shiftPose[1]=y; shiftPose[2]=a;
+        return shiftPose;
+    }
+    // Escrita direta em position.x, que não passa pelo setter: o tradutor avisa
+    // depois da atribuição, com o nó. O retângulo antigo é o do último desenho.
+    function invalidateMove(n) {
+        if (data.retained && n && shiftable(n)) invalidate(n);
+        else invalidateLayout();
     }
     var watched=Object.create(null);
     function watch(name) {
@@ -298,7 +520,8 @@ module.exports = function (data, storage) {
                 if (name==="columns" || name==="size") queueGrid(this);
                 if (name==="custom_minimum_size" || name==="size_flags_horizontal" ||
                         name==="size_flags_vertical" || name==="visible") queueGrid(this.$parent);
-                if (data.retained && (name==="texture_normal" || name==="text")) invalidate(this);
+                if (data.retained && (name==="texture_normal" || name==="text" || name==="frame" ||
+                        (name==="position" || name==="rotation") && shiftable(this))) invalidate(this);
                 else if (name==="position" && this.type==="TextureButton") layout=true;
                 else invalidateLayout();
             }
@@ -450,7 +673,80 @@ module.exports = function (data, storage) {
             if (!this.$clip) throw Error("Animação ausente "+name);
             this.$clipName=name;
             this.$time=0;
-        }
+        },
+        set_process:function (on) { this.$noProcess=!on; },
+        set_physics_process:function (on) { this.$noPhysics=!on; },
+        is_processing:function () { return !!this._process && !this.$noProcess; },
+        is_physics_processing:function () { return !!this._physics_process && !this.$noPhysics; },
+        // Limites da Camera2D. Sem campo exportado, valem os padrões do Godot.
+        set_limit_left:function (v) { this.limit_left=v; },
+        get_limit_left:function () { return this.limit_left!==undefined?this.limit_left:-10000000; },
+        set_limit_top:function (v) { this.limit_top=v; },
+        get_limit_top:function () { return this.limit_top!==undefined?this.limit_top:-10000000; },
+        set_limit_right:function (v) { this.limit_right=v; },
+        get_limit_right:function () { return this.limit_right!==undefined?this.limit_right:10000000; },
+        set_limit_bottom:function (v) { this.limit_bottom=v; },
+        get_limit_bottom:function () { return this.limit_bottom!==undefined?this.limit_bottom:10000000; },
+        set_offset:function (v) { this.camera_offset=v; },
+        get_offset:function () { return this.camera_offset || [0,0]; },
+        set_anchor_mode:function (v) { this.center=v===1; },
+        get_anchor_mode:function () { return this.center?1:0; },
+        // O padrao aceita * e ?, como String.match do Godot. Dono e ignorado.
+        find_child:function (pattern,recursive) {
+            function match(text,p) {
+                var ti=0,pi=0,star=-1,mark=0;
+                while (ti<text.length) {
+                    if (pi<p.length && (p[pi]==="?" || p[pi]===text[ti])) { pi++; ti++; }
+                    else if (pi<p.length && p[pi]==="*") { star=pi++; mark=ti; }
+                    else if (star>=0) { pi=star+1; ti=++mark; }
+                    else return false;
+                }
+                while (pi<p.length && p[pi]==="*") pi++;
+                return pi===p.length;
+            }
+            function walk(n) {
+                for (var i=0;i<n.children.length;i++) {
+                    var c=n.children[i];
+                    if (valid(c) && match(String(c.name),String(pattern))) return c;
+                    if (recursive!==false) { var hit=walk(c); if (hit) return hit; }
+                }
+                return null;
+            }
+            return walk(this);
+        },
+        set_meta:function (name,value) { (this.$meta || (this.$meta=Object.create(null)))[name]=value; },
+        get_meta:function (name,otherwise) { return this.$meta && Object.prototype.hasOwnProperty.call(this.$meta,name)?this.$meta[name]:otherwise; },
+        has_meta:function (name) { return !!this.$meta && Object.prototype.hasOwnProperty.call(this.$meta,name); },
+        remove_meta:function (name) { if (this.$meta) delete this.$meta[name]; },
+        create_tween:function () { var tween=tree.create_tween(); tween.bound=this; return tween; },
+        // Valores guardados para os scripts. Esticar, inverter e ladrilhar sao
+        // resolvidos no atlas na exportacao; so fill_mode muda o desenho.
+        set_stretch_mode:function (v) { this.stretch_mode=v; },
+        set_expand_mode:function (v) { this.expand_mode=v; },
+        set_flip_h:function (v) { this.flip_h=!!v; },
+        set_flip_v:function (v) { this.flip_v=!!v; },
+        set_fill_mode:function (v) { this.fill_mode=v; },
+        set_tint_under:function (c) { this.tint_under=c; },
+        set_tint_progress:function (c) { this.tint_progress=c; },
+        set_tint_over:function (c) { this.tint_over=c; },
+        set_h_axis_stretch_mode:function (v) { this.axis_stretch_horizontal=v; },
+        set_v_axis_stretch_mode:function (v) { this.axis_stretch_vertical=v; },
+        set_patch_margin:function (side,value) { this["patch_margin_"+["left","top","right","bottom"][side]]=value; },
+        get_patch_margin:function (side) { return this["patch_margin_"+["left","top","right","bottom"][side]]||0; },
+        set_texture:function (t) { this.texture=t; },
+        get_texture:function () { return this.texture; },
+        set_region_rect:function (r) { this.region_rect=r; },
+        get_region_rect:function () { return this.region_rect || [0,0,0,0]; },
+        set_draw_center:function (v) { this.draw_center=!!v; },
+        is_draw_center_enabled:function () { return this.draw_center!==false; },
+        get_h_axis_stretch_mode:function () { return this.axis_stretch_horizontal; },
+        get_v_axis_stretch_mode:function () { return this.axis_stretch_vertical; },
+        set_as_ratio:function (v) { this.value=this.min_value+(this.max_value-this.min_value)*v; },
+        get_stretch_mode:function () { return this.stretch_mode; },
+        get_expand_mode:function () { return this.expand_mode; },
+        get_flip_h:function () { return !!this.flip_h; },
+        get_flip_v:function () { return !!this.flip_v; },
+        get_fill_mode:function () { return this.fill_mode; }
     };
     controlMethods(Node.prototype);
     watch("disabled");
@@ -459,9 +755,16 @@ module.exports = function (data, storage) {
     if (data.retained || data.grids) "size visible".split(" ").forEach(watch);
     if (data.grids) "columns custom_minimum_size size_flags_horizontal size_flags_vertical".split(" ").forEach(watch);
     if (data.retained)
-        ("position rotation $alpha text texture_normal color image bg theme_type_variation " +
-            "offset centered font_size uppercase align valign border thickness min_value max_value enabled camera_offset")
+        ("position rotation $alpha text texture_normal color image bg theme_type_variation frame fill_mode " +
+            "offset centered font_size uppercase align valign border thickness min_value max_value enabled camera_offset " +
+            "center limit_left limit_top limit_right limit_bottom limit_enabled")
             .split(" ").forEach(watch);
+    // anchor_mode da Camera2D: ANCHOR_MODE_FIXED_TOP_LEFT e 0, ANCHOR_MODE_DRAG_CENTER
+    // e 1. O campo do runtime e `center`, vigiado em modo retido.
+    Object.defineProperty(Node.prototype,"anchor_mode",{
+        get:function () { return this.center?1:0; },
+        set:function (v) { this.center=v===1; }
+    });
     Object.defineProperty(Node.prototype,"global_position",{
         get:function () { return this.spatial?this.position.slice():transform(this)[0]; },
         set:function (v) {
@@ -522,14 +825,19 @@ module.exports = function (data, storage) {
         if (!template || template.base.$drawable===undefined) {
             var base=template?template.base:n;
             base.$drawable=n.image>=0 || n.bg>=0 || n.type==="Sprite2D" || n.type==="TextureRect" ||
+                n.type==="NinePatchRect" || n.type==="TextureProgressBar" ||
                 n.type==="Button" || n.type==="TextureButton" || n.type==="Label" || n.type==="ColorRect" ||
-                n.type==="PanelContainer" || n.type==="HSlider" || n.type==="TextureProgressBar";
+                n.type==="PanelContainer" || n.type==="Panel" || n.type==="ProgressBar" || n.type==="HSlider" || n.type==="TextureProgressBar" ||
+                n.type==="CheckBox" || n.type==="CheckButton" || n.type==="HSeparator" || n.type==="VSeparator";
             base.$paint=base.$drawable;
             base.$button=n.type==="TextureButton" || n.type==="Button" || n.type==="HSlider";
         }
         if(n.type==="AudioStreamPlayer" || n.type==="AudioStreamPlayer3D") {
             n.playing=false;
-            n.play=function(){ this.playing=true; };
+            // O efeito curto existe como sfxN.wav. playWav bloqueia: o main2d.js
+            // toca a fila depois de entregar o quadro, e nao no meio da simulacao.
+            n.soundFile=n.sound && n.sound.file ? n.sound.file : null;
+            n.play=function(){ this.playing=true; if (this.soundFile) tree.sounds.push(this.soundFile); };
             n.stop=function(){ this.playing=false; };
         }
         n.children=[];
@@ -691,8 +999,8 @@ module.exports = function (data, storage) {
     function tick(n,dt,physics) {
         var i,t,clip,track,target;
         if (physics) {
-            if (n._physics_process) n._physics_process(dt);
-        } else if (n._process) n._process(dt);
+            if (n._physics_process && !n.$noPhysics) n._physics_process(dt);
+        } else if (n._process && !n.$noProcess) n._process(dt);
         if (n.type==="Timer" && !!n.physics===physics && !n.paused && n.time_left>0) {
             n.time_left-=dt;
             if (n.time_left<=1e-9) {
@@ -731,10 +1039,16 @@ module.exports = function (data, storage) {
         if (hover===n) return;
         var old=hover;
         hover=n;
+        // Dedo sobre o controle: realce interno de toque, nao e hover do Godot.
+        if (old) old.$finger=false;
+        if (n) n.$finger=true;
         if (data.buttonTextures) {
             if (old && old.type==="TextureButton") invalidate(old);
             if (n && n.type==="TextureButton") invalidate(n);
         }
+        // O slider do tema destaca a área e o grabber enquanto o dedo está nele.
+        if (old && old.slider) invalidate(old);
+        if (n && n.slider) invalidate(n);
     }
     function press(n) {
         if (n.disabled) return;
@@ -791,6 +1105,30 @@ module.exports = function (data, storage) {
         if (draw && n.$drawable) draw(n,x,y,angle);
         for (var i=0;i<n.children.length;i++) if (n.children[i].$paint) visit(n.children[i],x,y,draw,angle);
     }
+    // Limites da Camera2D como no Godot 4: o clamp recai sobre o canto da tela
+    // dado pela posição global; o offset da câmera entra depois, sem sofrer
+    // limite. Se a região é menor que a tela no modo DRAG_CENTER (ou os limites
+    // estão invertidos), a tela é centrada na região. Em ANCHOR_MODE_FIXED o
+    // Godot compara a própria posição com os limites, sem descontar o tamanho
+    // da tela. Devolve o ponto de âncora: o centro da tela em DRAG_CENTER, o
+    // canto superior esquerdo em FIXED.
+    function cameraAnchor(cam) {
+        var p=cam.global_position,centered=cam.center;
+        var half=centered?data.size[0]*0.5:0,top=centered?data.size[1]*0.5:0;
+        var width=centered?data.size[0]:0,height=centered?data.size[1]:0;
+        var x=p[0]-half,y=p[1]-top;
+        if (cam.limit_enabled!==false) {
+            x=cameraLimit(x,cam.limit_left,cam.limit_right,width);
+            y=cameraLimit(y,cam.limit_top,cam.limit_bottom,height);
+        }
+        return gdAdd([x+half,y+top],cam.camera_offset);
+    }
+    function cameraLimit(left,lo,hi,width) {
+        if (lo===undefined) lo=-10000000;
+        if (hi===undefined) hi=10000000;
+        if (lo>hi-width) return (lo+hi-width)/2;
+        return left<lo?lo:left+width>hi?hi-width:left;
+    }
     Object.keys(data.globals).forEach(function (name) {
         var n=make({name:name,script:data.globals[name]});
         globals[name]=n;
@@ -810,7 +1148,7 @@ module.exports = function (data, storage) {
             if (node && node.disabled) focus=null;
             if (focus && node.type!=="HSlider") {
                 node.$pressing=true;
-                if (data.buttonTextures) invalidate(node);
+                if (data.buttonTextures || node.styles || node.icon_states) invalidate(node);
                 emit(node,"button_down",[]);
                 if (focus && node.action_mode===0) press(node);
             }
@@ -823,7 +1161,7 @@ module.exports = function (data, storage) {
                 pointAt(inside?node:null);
                 if (node.$pressing!==inside && !node.disabled) {
                     node.$pressing=inside;
-                    if (data.buttonTextures) invalidate(node);
+                    if (data.buttonTextures || node.styles || node.icon_states) invalidate(node);
                 }
             } else {
                 value=Math.min(1,Math.max(0,(p[0]-focus[1])/node.size[0]));
@@ -841,13 +1179,17 @@ module.exports = function (data, storage) {
             }
             if (node.type!=="HSlider" && !node.disabled && node.$inside) {
                 node.$pressing=false;
-                if (data.buttonTextures) invalidate(node);
+                if (data.buttonTextures || node.styles || node.icon_states) invalidate(node);
                 emit(node,"button_up",[]);
             }
             focus=null;
         }
+        // Sem dedo não há hover: o slider volta à variante normal, e um botão
+        // desabilitado, que nunca chega a soltar, também perde o destaque.
+        if (!p) pointAt(null);
         down=p;
         processDelta=dt;
+        elapsed+=dt*1000;
         physicsDelta=fixed?1/fixed.ticks:dt;
         var count=1;
         if (fixed) {
@@ -858,7 +1200,7 @@ module.exports = function (data, storage) {
         }
         for (var step=0;step<count;step++) {
             if (gdInput) gdInput.physicsStep=step;
-            var idle=!physicsUsed && !timers.length && !tree.physics_frame.listeners.length &&
+            var idle=!physicsUsed && !timers.length && !tweens.length && !tree.physics_frame.listeners.length &&
                 !deferred.length && !pendingFree.length;
             var changed=world && !tree.paused && world.step(step+1===count || idle);
             // Sem callbacks, timers ou contatos novos, nada altera os corpos
@@ -868,26 +1210,35 @@ module.exports = function (data, storage) {
             processNodes(physicsDelta,true);
             if (deferred.length || pendingFree.length) flush();
             if (timers.length) updateTimers(physicsDelta,true);
+            if (tweens.length) updateTweens(physicsDelta,true);
         }
         if (gdInput) gdInput.physicsStep=null;
         tree.process_frame.emit();
         processNodes(dt,false);
         flush();
+        // Depois dos callbacks e das chamadas diferidas, como no SceneTree.
+        if (tweens.length) updateTweens(dt,false);
         if (next) change();
         updateTimers(dt,false);
         if (pendingGrids.length) flushGrids();
         var offset=[0,0];
         var cached=data.retained && draw && draw.repaint;
+        // O repaint recusa (false) quando um desenho sem retângulo exato pode
+        // ficar por cima de um nó movido: aí só o desenho integral resolve.
+        var refused=cached && !draw.repaint(changes,shifted);
         if (!(data.$packet && data.canvas_packet) &&
-                (!cached || layout || draw!==lastDraw || !draw.repaint(changes))) {
+                (!cached || layout || draw!==lastDraw || refused)) {
             if (data.retained) buttonCount=0;
             else buttons=[];
-            if (cached) draw.reset(forcePaint || draw!==lastDraw || changes.length>0);
+            if (cached) draw.reset(forcePaint || draw!==lastDraw || refused);
             if (camera && camera.enabled) {
-                offset=sub(camera.center?gdMul(data.size,0.5):[0,0],gdAdd(camera.global_position,camera.camera_offset));
+                offset=sub(camera.center?gdMul(data.size,0.5):[0,0],cameraAnchor(camera));
             }
+            screenOffset=offset;
             visit(tree.current_scene,offset[0],offset[1],draw);
             if (data.retained) indexButtons();
+            // Os nós sujos que o novo layout não repintou: só a região de cada um.
+            if (cached && !refused && changes.length && !draw.pending()) draw.repaint(changes,shifted);
         }
         if (data.retained) {
             lastDraw=cached?draw:null;

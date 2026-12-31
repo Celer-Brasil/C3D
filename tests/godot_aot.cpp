@@ -22,17 +22,31 @@ int main(int argc, char **argv) {
 #else
     stepHost(0);
 #endif
-#if defined(FINGER)
+#if defined(PAUSED_AREAS)
+    printf("TRACE [");
+    auto sample = [&](int option) {
+        if (option >= 0)
+            invoke(node(app::root), METHOD_change, {integer(option)});
+        waitFor(6);
+        printf("%s[%d,%d,%d]", option < 0 ? "" : ",", nodes[app::root].v[FIELD_enters].num(),
+               nodes[app::root].v[FIELD_exits].num(), invoke(node(app::root), METHOD_status, {}).num());
+        assert(!error);
+    };
+    for (int i = -1; i <= 4; ++i) sample(i);
+    puts("]");
+#elif defined(FINGER)
     int jump = find(root,"Group/Jump"), shoot = find(root,"Group/Shoot");
     assert(jump && shoot && truth(nodes[root].v[P_visible]));
     printf("TRACE [");
     bool startedTrace = false;
     auto sample = [&]() {
         auto axis = builtin({}, M_get_vector, {text("west"), text("east"), text("north"), text("south")});
-        printf("%s[%d,%d,%s,%s,%s,%d,%.2f,%.2f]", startedTrace ? "," : "",
+        printf("%s[%d,%d,%s,%s,%s,%d,%.2f,%.2f,%d,%d,%d,%d]", startedTrace ? "," : "",
                nodes[root].v[FIELD_presses].num(), nodes[root].v[FIELD_releases].num(),
                nodes[jump].touchHeld ? "true":"false", nodes[shoot].touchHeld ? "true":"false",
-               strength("jump") ? "true":"false", int(strength("shoot")), strength("east"), axis.x);
+               strength("jump") ? "true":"false", int(strength("shoot")), strength("east"), axis.x,
+               nodes[root].v[FIELD_jumps].num(), nodes[root].v[FIELD_stops].num(),
+               nodes[root].v[FIELD_actions].num(), nodes[root].v[FIELD_propagated].num());
         startedTrace = true;
     };
     auto touch = [&](int x=-1, int y=-1) { stepHost(17,x,y); sample(); };
@@ -274,6 +288,47 @@ int main(int argc, char **argv) {
         const int heights[] = {96, 0, 0, 0, 232, 155};
         assert(m.x == widths[mode] && m.y == heights[mode]);
     }
+#elif defined(ROTATED)
+    int title = find(root, "Title");
+    assert(title && last[title].active);
+    auto pose = last[title].pose;
+    assert(pose.x == 793 && pose.y == 180);
+    static uint16_t initial[1024 * 600];
+    memcpy(initial, pixels, sizeof pixels);
+    for (float angle : {-1.5707963f, 3.1415926f, 0.f, .25f}) {
+        write(node(title), P_rotation, number(angle));
+        stepHost(17);
+        assert(frame.right > frame.left);
+        assert((memcmp(initial, pixels, sizeof pixels) == 0) == (angle == .25f));
+    }
+    write(node(title), P_visible, boolean(false));
+    stepHost(17);
+    assert(memcmp(initial, pixels, sizeof pixels));
+    write(node(title), P_visible, boolean(true));
+    stepHost(17);
+    assert(!memcmp(initial, pixels, sizeof pixels));
+#elif defined(DEFAULT_UI)
+    // Tema padrão do Godot sem Theme no projeto. O CheckBox alterna pelo toque e
+    // o CheckButton e o slider mudam pelo script, como na referência do Godot.
+    int frame = find(root, "Frame"), sound = find(root, "Frame/Menu/Sound");
+    int vibration = find(root, "Frame/Menu/Vibration"), volume = find(root, "Frame/Menu/Volume");
+    int start = find(root, "Frame/Menu/Start"), exit_ = find(root, "Frame/Menu/Exit");
+    assert(frame && sound && vibration && volume && start && exit_);
+    capture("normal.raw");
+    auto rgb = [](int x, int y) { return pixel(pixels[y * SX + x]); };
+    // Painel 60% sobre o fundo e botão 60% sobre o painel. Com a mistura
+    // arredondada o botão fica cinza 32 como no Godot (34), não (24, 32, 24).
+    assert(rgb(8, 8) == BACKGROUND && BACKGROUND == 0x4a69);
+    // Abaixo do separador há só o painel sobre o fundo.
+    assert(rgb(last[frame].box.x + 500, last[frame].box.b - 100) == 0x2965);
+    assert(rgb(last[start].box.x + 8, (last[start].box.y + last[start].box.b) / 2) == 0x2104);
+    assert(rgb(last[exit_].box.x + 8, (last[exit_].box.y + last[exit_].box.b) / 2) == 0x2124);  // 30% sobre o painel
+    tap((last[sound].box.x + last[sound].box.r) / 2, (last[sound].box.y + last[sound].box.b) / 2);
+    assert(truth(nodes[sound].v[P_button_pressed]));
+    write(node(vibration), P_button_pressed, boolean(true));
+    write(node(volume), P_value, number(25));
+    stepHost(17);
+    capture("toggled.raw");
 #elif defined(THEME)
     auto rgb = [](int x, int y) { return pixel(pixels[y * SX + x]); };
     int route = find(root, "Route"), sail = find(root, "Sail"), info = find(root, "Info");
@@ -378,6 +433,7 @@ int main(int argc, char **argv) {
     assert(read(bar, P_value).num() == 90 && rgb(774, 375) == fill);
     // Compare the packed RGB565 path against independent channel arithmetic
     // on a clipped, odd-length row, including the opaque and transparent ends.
+    // The blend rounds to nearest: truncating darkens translucent themes.
     dirty = {1, 0, 1022, 1};
     for (unsigned alpha = 0; alpha <= 32; ++alpha) {
         for (int i = 0; i < SX; ++i)
@@ -389,7 +445,7 @@ int main(int argc, char **argv) {
             unsigned weight = i >= dirty.x && i < dirty.r ? alpha : 0;
             auto channel = [&](unsigned shift, unsigned mask) {
                 unsigned a = (base >> shift) & mask, b = (ink >> shift) & mask;
-                return ((a * (32 - weight) + b * weight) / 32) << shift;
+                return ((a * (32 - weight) + b * weight + 16) / 32) << shift;
             };
             unsigned expected = channel(0, 31) | channel(5, 63) | channel(11, 31);
             assert(pixel(pixels[i]) == expected);

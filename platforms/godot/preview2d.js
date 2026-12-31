@@ -6,9 +6,12 @@ var storage={
 };
 if (data.engines) data.$native=require("./world.node");
 var tree=require("./tree")(data,storage);
+var alpha=255;
 var view=require("./draw")({
     copySprite:function (_,sx,sy,w,h,x,y) { commands.push(["image",sx,sy,w,h,x,y]); },
-    fillRect:function (x,y,w,h,c) { commands.push(["rect",x,y,w,h,c]); },
+    fillRect:function (x,y,w,h,c) { commands.push(alpha<255?["rect",x,y,w,h,c,alpha]:["rect",x,y,w,h,c]); },
+    fillRoundRect:function (x,y,w,h,r,c) { commands.push(alpha<255?["round",x,y,w,h,r,c,alpha]:["round",x,y,w,h,r,c]); },
+    setAlpha:function (a) { alpha=a; },
     setTextDatum:function (d) { this.datum=d; },
     textWidth:function (s) { return s.length*14*this.size; },
     setTextColor:function (c) { this.color=c; },

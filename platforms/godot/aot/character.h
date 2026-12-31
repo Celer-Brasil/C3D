@@ -9,14 +9,13 @@ int sweepCharacter(int i, V motion, V &normal, V &remaining, bool snap = false, 
     if (distance2 <= 1.e-12f)
         return false;
     auto &v = nodes[states[i].id].v;
-    vector(0, motion);
-    int hit = world((i << 8) + 15, ignore);
+    float norm[3]{}, frac = 0;
+    int hit = c3dSweepF(i, motion.x, motion.y, motion.z, ignore, norm, &frac);
     if (!hit && snap)
         return false;
-    auto component = [](int k) { return float(world(14, k)) * (1.f / 65536); };
     if (hit) {
-        normal = vec3(component(3), component(4), component(5));
-        float f = component(6) - v[P_safe_margin].real() / sqrtf(distance2);
+        normal = vec3(norm[0], norm[1], norm[2]);
+        float f = frac - v[P_safe_margin].real() / sqrtf(distance2);
         remaining = binary(Mul, motion, number(1 - (f > 0 ? f : 0)));
         motion = binary(Sub, motion, remaining);
         if (snap && dot3(normal, v[P_up_direction]) < cosf(v[P_floor_max_angle].real()))

@@ -73,7 +73,7 @@ func _ready() -> void:
 	for option in [native_app, native_physics]:
 		option.toggled.connect(func(_enabled: bool): _options(false))
 	touch.placeholder_text = "Ações de toque opcionais · move_left,move_right:jump"
-	touch.tooltip_text = "Ações do InputMap para S31 e Android. Separe os lados por dois-pontos e os botões por vírgulas. Use + para ações simultâneas em APP1 e Android."
+	touch.tooltip_text = "Ações do InputMap para S31 e Android. Separe os lados por dois-pontos e os botões por vírgulas. Use + para ações simultâneas em APP1, ES5 e Android."
 	touch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s31.add_child(touch)
 	panel.add_child(settings)

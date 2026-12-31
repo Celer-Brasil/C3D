@@ -29,7 +29,8 @@ def normalize(line):
     # The GDScript query property "from" is a Python keyword.
     line = re.sub(r"\.from\b", ".__gd_from", line)
     line = re.sub(r"\bfor (\w+)\s*:\s*\w+ in ", r"for \1 in ", line)
-    line = re.sub(r"\bfunc\((\w+)\):\s*return ", r"lambda \1: ", line)
+    line = re.sub(r"\bfunc\(([\w\s,]*)\):\s*(return )?", lambda m: "lambda " +
+                  ", ".join(a.strip() for a in m[1].split(",") if a.strip()) + ": ", line)
     line = re.sub(r"([{,]\s*)(\w+)\s*=(?!=)", r'\1"\2":', line)
     return re.sub(r"\x00(\d+)\x00", lambda m: literals[int(m[1])], line).rstrip()
 
@@ -187,7 +188,18 @@ NODE_METHODS = set(
     "get_global_position set_size get_size get_rect get_global_rect set_visible is_visible "
     "is_visible_in_tree set_text get_text set_disabled is_disabled set_pressed is_pressed "
     "set_pressed_no_signal set_value set_value_no_signal get_value get_combined_minimum_size "
-    "get_minimum_size set_custom_minimum_size get_custom_minimum_size queue_sort set_columns get_columns".split()
+    "get_minimum_size set_custom_minimum_size get_custom_minimum_size queue_sort set_columns get_columns "
+    "set_process set_physics_process is_processing is_physics_processing find_child "
+    "set_meta get_meta has_meta remove_meta create_tween "
+    "set_stretch_mode set_expand_mode set_flip_h set_flip_v set_fill_mode "
+    "set_tint_under set_tint_progress set_tint_over "
+    "set_h_axis_stretch_mode set_v_axis_stretch_mode set_patch_margin get_patch_margin "
+    "set_texture get_texture set_region_rect get_region_rect set_draw_center is_draw_center_enabled "
+    "get_h_axis_stretch_mode get_v_axis_stretch_mode set_as_ratio get_stretch_mode get_expand_mode "
+    "get_flip_h get_flip_v get_fill_mode "
+    "set_limit_left set_limit_top set_limit_right set_limit_bottom "
+    "get_limit_left get_limit_top get_limit_right get_limit_bottom "
+    "set_offset get_offset set_anchor_mode get_anchor_mode".split()
 )
 PROPERTIES = EXTRA_FIELDS | JOINT_FIELDS | {"d","heights","backface_collision","width","depth","max_height","min_height"} | set(
     "physics_material_override rough absorbent "
@@ -202,6 +214,9 @@ PROPERTIES = EXTRA_FIELDS | JOINT_FIELDS | {"d","heights","backface_collision","
     "transform global_transform shape hit_from_inside hit_back_faces exclude_parent collide_with_bodies collide_with_areas collision_result max_results margin "
     "contact_monitor max_contacts_reported freeze target_position enabled "
     "size value step min_value max_value texture_normal columns custom_minimum_size "
+    "stretch_mode expand_mode flip_h flip_v fill_mode texture_under texture_progress texture_over "
+    "tint_under tint_progress tint_over nine_patch_stretch "
+    "limit_left limit_top limit_right limit_bottom limit_enabled anchor_mode "
     "size_flags_horizontal size_flags_vertical toggle_mode "
     "position visible text theme_type_variation disabled button_pressed wait_time time_left paused name "
     "one_shot autostart pressed toggled gui_input value_changed animation_finished timeout "
@@ -209,6 +224,98 @@ PROPERTIES = EXTRA_FIELDS | JOINT_FIELDS | {"d","heights","backface_collision","
     "collision_layer collision_mask monitoring monitorable body_entered body_exited sleeping_state_changed area_entered area_exited "
     "canvas navigation_map scenario environment fallback_environment camera_attributes "
     "sync_to_physics audio_bus_override reverb_bus_enabled reverb_bus_amount reverb_bus_uniformity mesh one_way_collision debug_fill floor_constant_speed floor_block_on_wall slide_on_ceiling up_direction platform_on_leave platform_floor_layers floor_max_angle floor_stop_on_slope max_slides safe_margin motion_mode".split()
+)
+# Enum do Godot 4 acessado como Classe.CONSTANTE em scripts 2D.
+CLASS_CONSTANTS = {
+    "TextureRect": dict(STRETCH_SCALE=0, STRETCH_TILE=1, STRETCH_KEEP=2, STRETCH_KEEP_CENTERED=3,
+                        STRETCH_KEEP_ASPECT=4, STRETCH_KEEP_ASPECT_CENTERED=5, STRETCH_KEEP_ASPECT_COVERED=6,
+                        EXPAND_KEEP_SIZE=0, EXPAND_IGNORE_SIZE=1, EXPAND_FIT_WIDTH=2,
+                        EXPAND_FIT_WIDTH_PROPORTIONAL=3, EXPAND_FIT_HEIGHT=4, EXPAND_FIT_HEIGHT_PROPORTIONAL=5),
+    "TextureButton": dict(STRETCH_SCALE=0, STRETCH_TILE=1, STRETCH_KEEP=2, STRETCH_KEEP_CENTERED=3,
+                          STRETCH_KEEP_ASPECT=4, STRETCH_KEEP_ASPECT_CENTERED=5, STRETCH_KEEP_ASPECT_COVERED=6),
+    "NinePatchRect": dict(AXIS_STRETCH_MODE_STRETCH=0, AXIS_STRETCH_MODE_TILE=1, AXIS_STRETCH_MODE_TILE_FIT=2),
+    "TextureProgressBar": dict(FILL_LEFT_TO_RIGHT=0, FILL_RIGHT_TO_LEFT=1, FILL_TOP_TO_BOTTOM=2,
+                               FILL_BOTTOM_TO_TOP=3, FILL_CLOCKWISE=4, FILL_COUNTER_CLOCKWISE=5,
+                               FILL_BILINEAR_LEFT_AND_RIGHT=6, FILL_BILINEAR_TOP_AND_BOTTOM=7,
+                               FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE=8),
+    "Control": dict(PRESET_TOP_LEFT=0, PRESET_TOP_RIGHT=1, PRESET_BOTTOM_LEFT=2, PRESET_BOTTOM_RIGHT=3,
+                    PRESET_CENTER_LEFT=4, PRESET_CENTER_TOP=5, PRESET_CENTER_RIGHT=6, PRESET_CENTER_BOTTOM=7,
+                    PRESET_CENTER=8, PRESET_LEFT_WIDE=9, PRESET_TOP_WIDE=10, PRESET_RIGHT_WIDE=11,
+                    PRESET_BOTTOM_WIDE=12, PRESET_VCENTER_WIDE=13, PRESET_HCENTER_WIDE=14, PRESET_FULL_RECT=15,
+                    LAYOUT_MODE_POSITION=0, LAYOUT_MODE_ANCHORS=1, LAYOUT_MODE_CONTAINER=2, LAYOUT_MODE_UNCONTROLLED=3,
+                    SIZE_SHRINK_BEGIN=0, SIZE_FILL=1, SIZE_EXPAND=2, SIZE_EXPAND_FILL=3, SIZE_SHRINK_CENTER=4,
+                    SIZE_SHRINK_END=8, FILL=1, EXPAND=2, EXPAND_FILL=3, SHRINK_CENTER=4, SHRINK_END=8,
+                    GROW_DIRECTION_BEGIN=0, GROW_DIRECTION_END=1, GROW_DIRECTION_BOTH=2,
+                    ANCHOR_LEFT=0, ANCHOR_TOP=1, ANCHOR_RIGHT=2, ANCHOR_BOTTOM=3,
+                    SIDE_LEFT=0, SIDE_TOP=1, SIDE_RIGHT=2, SIDE_BOTTOM=3,
+                    MOUSE_FILTER_STOP=0, MOUSE_FILTER_PASS=1, MOUSE_FILTER_IGNORE=2,
+                    FOCUS_NONE=0, FOCUS_CLICK=1, FOCUS_ALL=2),
+    "HorizontalAlignment": dict(HORIZONTAL_ALIGNMENT_LEFT=0, HORIZONTAL_ALIGNMENT_CENTER=1,
+                                HORIZONTAL_ALIGNMENT_RIGHT=2, HORIZONTAL_ALIGNMENT_FILL=3),
+    "VerticalAlignment": dict(VERTICAL_ALIGNMENT_TOP=0, VERTICAL_ALIGNMENT_CENTER=1,
+                              VERTICAL_ALIGNMENT_BOTTOM=2, VERTICAL_ALIGNMENT_FILL=3),
+    "Label": dict(AUTOWRAP_OFF=0, AUTOWRAP_ARBITRARY=1, AUTOWRAP_WORD=2, AUTOWRAP_WORD_SMART=3,
+                  OVERRUN_NO_TRIMMING=0, OVERRUN_TRIM_CHAR=1, OVERRUN_TRIM_WORD=2, OVERRUN_ELLIPSIS=3,
+                  OVERRUN_TRIM_ELLIPSIS=4, OVERRUN_WORD_ELLIPSIS=5),
+    "Node": dict(PROCESS_MODE_INHERIT=0, PROCESS_MODE_PAUSABLE=1, PROCESS_MODE_WHEN_PAUSED=2,
+                 PROCESS_MODE_ALWAYS=3, PROCESS_MODE_DISABLED=4),
+    "Timer": dict(TIMER_PROCESS_PHYSICS=0, TIMER_PROCESS_IDLE=1),
+    "Tween": dict(TRANS_LINEAR=0, TRANS_SINE=1, TRANS_QUINT=2, TRANS_QUART=3, TRANS_QUAD=4, TRANS_CUBIC=5,
+                  TRANS_CIRC=6, TRANS_EXPO=7, TRANS_ELASTIC=8, TRANS_BACK=9, TRANS_BOUNCE=10,
+                  EASE_IN=0, EASE_OUT=1, EASE_IN_OUT=2, EASE_OUT_IN=3,
+                  TWEEN_PROCESS_PHYSICS=0, TWEEN_PROCESS_IDLE=1,
+                  TWEEN_PAUSE_BOUND=0, TWEEN_PAUSE_STOP=1, TWEEN_PAUSE_PROCESS=2),
+    "AnimationMixer": dict(ANIMATION_METHOD_CALL_MODE_IMMEDIATE=0, ANIMATION_METHOD_CALL_MODE_DEFERRED=1),
+    "AnimationPlayer": dict(ANIMATION_METHOD_CALL_MODE_IMMEDIATE=0, ANIMATION_METHOD_CALL_MODE_DEFERRED=1),
+    "Animation": dict(ANIMATION_MODE_CONTINUOUS=0, ANIMATION_MODE_DISCRETE=1, ANIMATION_MODE_CAPTURE=2,
+                      INTERPOLATION_NEAREST=0, INTERPOLATION_LINEAR=1, INTERPOLATION_CUBIC=2,
+                      INTERPOLATION_LINEAR_ANGLE=3, INTERPOLATION_CUBIC_ANGLE=4,
+                      UPDATE_CONTINUOUS=0, UPDATE_DISCRETE=1, UPDATE_CAPTURE=2,
+                      LOOP_NONE=0, LOOP_LINEAR=1, LOOP_PINGPONG=2),
+    "Camera2D": dict(ANCHOR_MODE_FIXED_TOP_LEFT=0, ANCHOR_MODE_DRAG_CENTER=1,
+                     CAMERA2D_PROCESS_PHYSICS=0, CAMERA2D_PROCESS_IDLE=1),
+    "CharacterBody2D": dict(MOTION_MODE_GROUNDED=0, MOTION_MODE_FLOATING=1,
+                            PLATFORM_ON_STOP=0, PLATFORM_ON_UP=1, PLATFORM_ON_DOWN=2),
+    "CollisionObject2D": dict(DISABLE_MODE_REMOVE=0, DISABLE_MODE_MAKE_STATIC=1, DISABLE_MODE_KEEP_ACTIVE=2),
+    "TouchScreenButton": dict(VISIBILITY_ALWAYS=0, VISIBILITY_TOUCHSCREEN_ONLY=1),
+    "BoxContainer": dict(ALIGNMENT_BEGIN=0, ALIGNMENT_CENTER=1, ALIGNMENT_END=2),
+}
+# Constantes globais do Godot 4 (enums sem prefixo de classe). As de teclado,
+# mouse e controles vêm do projeto, avaliadas pelo Godot na extração.
+GLOBAL_CONSTANTS = {
+    **{"SIDE_" + k: i for i, k in enumerate("LEFT TOP RIGHT BOTTOM".split())},
+    **{"CORNER_" + k: i for i, k in enumerate("TOP_LEFT TOP_RIGHT BOTTOM_RIGHT BOTTOM_LEFT".split())},
+    **{"HORIZONTAL_ALIGNMENT_" + k: i for i, k in enumerate("LEFT CENTER RIGHT FILL".split())},
+    **{"VERTICAL_ALIGNMENT_" + k: i for i, k in enumerate("TOP CENTER BOTTOM FILL".split())},
+    **{"TYPE_" + k: i for i, k in enumerate(
+        "NIL BOOL INT FLOAT STRING VECTOR2 VECTOR2I RECT2I VECTOR3 VECTOR3I TRANSFORM2D VECTOR4 VECTOR4I PLANE QUATERNION "
+        "AABB BASIS TRANSFORM3D PROJECTION COLOR STRING_NAME NODE_PATH RID OBJECT CALLABLE SIGNAL DICTIONARY ARRAY PACKED_BYTE_ARRAY "
+        "PACKED_INT32_ARRAY PACKED_INT64_ARRAY PACKED_FLOAT32_ARRAY PACKED_FLOAT64_ARRAY PACKED_STRING_ARRAY PACKED_VECTOR2_ARRAY "
+        "PACKED_VECTOR3_ARRAY PACKED_COLOR_ARRAY".split())},
+}
+# Classes que o script pode criar com Classe.new() no perfil 2D ES5.
+FRESH_CONTROLS = {"Control", "Label", "Button", "TextureButton", "TextureRect", "ColorRect", "Panel", "PanelContainer",
+                  "ProgressBar", "TextureProgressBar", "HSlider", "NinePatchRect", "GridContainer", "HBoxContainer",
+                  "VBoxContainer", "CenterContainer", "MarginContainer"}
+FRESH_RANGES = {"ProgressBar", "TextureProgressBar", "HSlider"}
+FRESH_TYPES = FRESH_CONTROLS | {"Sprite2D", "AudioStreamPlayer", "Camera2D", "AnimationPlayer"}
+COLORS = {
+    "WHITE": [1, 1, 1, 1], "BLACK": [0, 0, 0, 1], "TRANSPARENT": [1, 1, 1, 0], "RED": [1, 0, 0, 1],
+    "GREEN": [0, 1, 0, 1], "BLUE": [0, 0, 1, 1], "YELLOW": [1, 1, 0, 1], "CYAN": [0, 1, 1, 1],
+    "MAGENTA": [1, 0, 1, 1], "GRAY": [0.5, 0.5, 0.5, 1], "DARK_GRAY": [0.25, 0.25, 0.25, 1],
+    "LIGHT_GRAY": [0.75, 0.75, 0.75, 1], "ORANGE": [1, 0.5, 0, 1], "ORANGE_RED": [1, 0.25, 0, 1],
+    "PURPLE": [0.63, 0.13, 0.94, 1], "PINK": [1, 0.44, 0.85, 1], "GOLD": [1, 0.84, 0, 1],
+    "BROWN": [0.4, 0.22, 0.09, 1], "INDIGO": [0.29, 0, 0.51, 1], "FIREBRICK": [0.7, 0.13, 0.13, 1],
+    "DARKGREEN": [0, 0.39, 0, 1], "OLIVE": [0.5, 0.5, 0, 1], "NAVY_BLUE": [0, 0, 0.5, 1],
+    "SKY_BLUE": [0.33, 0.71, 0.92, 1], "CORNFLOWER_BLUE": [0.39, 0.58, 0.93, 1], "TURQUOISE": [0.25, 0.88, 0.82, 1],
+    "VIOLET": [0.54, 0.17, 0.89, 1], "WHEAT": [0.96, 0.9, 0.66, 1], "LIME_GREEN": [0.2, 0.8, 0.2, 1],
+    "YELLOW_GREEN": [0.6, 0.8, 0.2, 1], "TOMATO": [1, 0.39, 0.28, 1], "SALMON": [0.98, 0.5, 0.45, 1],
+    "DARKSLATEGRAY": [0.18, 0.31, 0.31, 1], "REBECCA_PURPLE": [0.4, 0.2, 0.6, 1], "HOT_PINK": [1, 0.41, 0.71, 1],
+}
+TWEEN_METHODS = set(
+    "tween_property tween_interval tween_callback tween_method set_trans set_ease set_parallel parallel chain "
+    "set_loops set_delay set_speed_scale set_process_mode set_pause_mode bind_node kill pause is_running "
+    "is_valid get_total_elapsed_time get_loops_left custom_step".split()
 )
 FLAGS = {
     "CONNECT_ONE_SHOT": "4",
@@ -247,7 +354,7 @@ RUNTIME_METHODS = NODE_METHODS | set(
     "is_joy_button_pressed get_joy_axis has_action get_actions action_get_deadzone set_input_as_handled "
     "is_input_handled is_pressed is_echo is_action is_action_released "
     "file_exists open get_open_error get_as_text store_string new parse get_data stringify".split()
-)
+) | TWEEN_METHODS
 
 
 class Compiler(rules.Method):
@@ -265,7 +372,34 @@ class Compiler(rules.Method):
         self.enums = set()
         self.number_fields = set()
         self.numbers = set()
+        self.int_fields, self.float_fields = set(), set()
+        self.ints, self.floats = set(), set()
         self.classes = {}
+        self.lambdas = []
+
+    def lambda_function(self, index):
+        """Lambda de corpo: as mesmas instrucoes de um metodo. Como no GDScript,
+        as variaveis locais da funcao que a criou entram por valor, a cada chamada."""
+        args, raw = self.lambdas[index]
+        saved = self.locals, self.numbers, self.backing, self.ints, self.floats
+        body = "\n".join(normalize(line) for line in logical_lines(hoist_lambdas(raw, self.lambdas)))
+        names = {a.partition(":")[0].strip() for a in args.split(",") if a.strip()}
+        used = {n.id for n in ast.walk(rules._parse(body)) if isinstance(n, ast.Name)}
+        declared = set(re.findall(r"^\s*var (\w+)\b", body, re.M))
+        captured = sorted(used & self.locals - names - declared)
+        params = [a.partition(":")[0].strip() for a in args.split(",") if a.strip()]
+        types = {c: k for c in captured if (k := self.kind(ast.Name(id=c, ctx=ast.Load())))}
+        code = self.function(",".join([a for a in args.split(",") if a.strip()] + captured), body, types=types)
+        self.locals, self.numbers, self.backing, self.ints, self.floats = saved
+        if not captured:
+            return code
+        # Sem captura reiniciada, a alteracao de uma chamada passaria a seguinte.
+        header = "function(" + ",".join("_" + n for n in params + captured) + "){"
+        assert code.startswith(header), code[:len(header)]
+        inner = "function(" + ",".join("_" + n for n in params) + "){" + "".join(
+            f"var _{c}=__c3d_{k};" for k, c in enumerate(captured)) + code[len(header):]
+        return ("(function(" + ",".join(f"__c3d_{k}" for k in range(len(captured))) + "){return " + inner
+                + ";})(" + ",".join("_" + c for c in captured) + ")")
 
     def binary(self, op, a, b):
         if isinstance(op, ast.Mod) and a.startswith('"'):
@@ -275,6 +409,64 @@ class Compiler(rules.Method):
         if isinstance(op, ast.Div):
             return f"({a}/{b})"
         return super().binary(op, a, b)
+
+    @staticmethod
+    def is_range(node):
+        return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range"
+
+    def kind(self, node):
+        """int, float ou None para o que o GDScript decide estaticamente."""
+        if isinstance(node, ast.Constant):
+            return "int" if type(node.value) is int else "float" if type(node.value) is float else None
+        if isinstance(node, ast.Name):
+            if node.id in self.locals:
+                if node.id in self.ints:
+                    return "int"
+                return "float" if node.id in self.floats else None
+            if node.id in self.int_fields:
+                return "int"
+            return "float" if node.id in self.float_fields else None
+        if isinstance(node, ast.Attribute):
+            return "float" if node.attr in ("x", "y", "z") else None
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return self.kind(node.operand)
+        if isinstance(node, ast.BinOp):
+            left, right = self.kind(node.left), self.kind(node.right)
+            if left == right:
+                return left
+            # Em +, -, * e /, um float leva o resultado ao float, mesmo com um lado sem tipo.
+            arithmetic = isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div))
+            return "float" if "float" in (left, right) and arithmetic else None
+        if isinstance(node, ast.Call) and not node.keywords:
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+            if name in INT_CALLS:
+                return "int"
+            if name in FLOAT_CALLS:
+                return "float"
+            if name in SAME_CALLS:
+                kinds = {self.kind(arg) for arg in node.args}
+                return "int" if kinds == {"int"} else None
+        return None
+
+    def divide(self, node, left, right):
+        """`/` e `%` como no Godot 4: int por int da divisao inteira (truncada em
+        direcao ao zero); com um float, divisao real; `%` so existe entre inteiros.
+        Sem tipo estatico, decide pelo valor em tempo de execucao."""
+        # Vale também para /= e %=, onde os operandos são target e value.
+        first, second = (node.left, node.right) if isinstance(node, ast.BinOp) else (node.target, node.value)
+        a, b = self.kind(first), self.kind(second)
+        if isinstance(node.op, ast.Mod):
+            if a == b == "int":
+                return f"({left}%{right})"
+            if "float" in (a, b):
+                raise ValueError("Operador % so entre inteiros, como no Godot: " + ast.unparse(node))
+            return f"gdMod({left},{right})"
+        if a == b == "int":
+            return f"gdInt({left}/{right})"
+        if "float" in (a, b):
+            return f"({left}/{right})"
+        return f"gdDiv({left},{right})"
 
     def numeric(self, node):
         if isinstance(node, ast.Constant):
@@ -292,6 +484,22 @@ class Compiler(rules.Method):
 
     def expr(self, node):
         e = self.expr
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Mod)):
+            left = e(node.left)
+            if isinstance(node.op, ast.Mod) and left.startswith('"'):
+                return f"formatText({left},{e(node.right)})"
+            return self.divide(node, left, e(node.right))
+        if isinstance(node, ast.Name) and re.fullmatch(re.escape(LAMBDA) + r"\d+__", node.id):
+            return self.lambda_function(int(node.id[len(LAMBDA):-2]))
+        # Callable guardado em variavel, membro ou lambda: cb.call(a) chama a
+        # funcao. Com um texto literal e sem Callable conhecida, e o Object.call
+        # dinamico, que segue sem suporte.
+        if (isinstance(node, ast.Call) and not node.keywords and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "call" and not (
+                    node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
+                    and not (isinstance(node.func.value, ast.Name)
+                             and (node.func.value.id in self.locals or node.func.value.id in self.fields)))):
+            return "(" + e(node.func.value) + ")(" + ",".join(map(e, node.args)) + ")"
         if self.dynamics and isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return f"gdMul({e(node.operand)},-1)"
         # Preservar os caminhos de Variant para vetores e tipos desconhecidos.
@@ -331,10 +539,13 @@ class Compiler(rules.Method):
             if re.fullmatch(r"(?:KEY|JOY_BUTTON|JOY_AXIS|MOUSE_BUTTON)_[A-Z0-9_]+", node.id):
                 if node.id in self.constants:
                     return str(self.constants[node.id])
+            if node.id in GLOBAL_CONSTANTS:
+                return str(GLOBAL_CONSTANTS[node.id])
             if node.id in ("MOUSE_BUTTON_LEFT", "MOUSE_BUTTON_RIGHT"):
                 return "1" if node.id.endswith("LEFT") else "2"
             if node.id in self.calls:
-                return "m." + node.id
+                # Nome de metodo como valor vira Callable amarrado a self, como no Godot.
+                return f"gdMethod(m,{json.dumps(node.id)})"
             if node.id == "self":
                 return "m"
             if node.id in self.globals:
@@ -386,6 +597,15 @@ class Compiler(rules.Method):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             if self.dynamics and node.attr in PHYSICS_ENUMS.get(node.value.id,{}):
                 return str(PHYSICS_ENUMS[node.value.id][node.attr])
+            if node.attr in CLASS_CONSTANTS.get(node.value.id, {}) and node.value.id not in self.locals:
+                return str(CLASS_CONSTANTS[node.value.id][node.attr])
+            if node.value.id == "Color" and node.attr in COLORS:
+                return json.dumps(COLORS[node.attr])
+            if node.value.id == "Vector2" and node.attr == "INF":
+                return "[Infinity,Infinity]"
+            # self.metodo e um Callable amarrado ao objeto, como no Godot.
+            if node.value.id == "self" and not node.attr.startswith("$"):
+                return f"gdMethod(m,{json.dumps(node.attr)})" if node.attr in self.calls else "m." + node.attr
             if self.dynamics and node.value.id in ("PhysicsServer2D", "PhysicsServer3D"):
                 for prefix, names in (
                     ("AREA_BODY_", "ADDED REMOVED"),
@@ -445,12 +665,15 @@ class Compiler(rules.Method):
                     return "[1, 1]"
                 if node.attr in rules.VECTORS:
                     return json.dumps(rules.VECTORS[node.attr])
-        if isinstance(node, ast.Lambda) and len(node.args.args) == 1:
-            arg = node.args.args[0].arg
+        # obj.metodo como valor (Callable) amarra o objeto, como no Godot.
+        if isinstance(node, ast.Attribute) and node.attr in self.calls and node.attr not in self.fields:
+            return f"gdMethod({e(node.value)},{json.dumps(node.attr)})"
+        if isinstance(node, ast.Lambda) and not node.args.defaults and not node.args.kwonlyargs:
+            names = [arg.arg for arg in node.args.args]
             saved, numbers = self.locals, self.numbers
-            self.locals = saved | {arg}
-            self.numbers = numbers - {arg}
-            result = f"function(_{arg}){{return {e(node.body)};}}"
+            self.locals = saved | set(names)
+            self.numbers = numbers - set(names)
+            result = "function(" + ",".join("_" + arg for arg in names) + "){return " + e(node.body) + ";}"
             self.locals, self.numbers = saved, numbers
             return result
         if isinstance(node, ast.Call) and not node.keywords:
@@ -478,9 +701,10 @@ class Compiler(rules.Method):
                     return "0"
                 if self.dynamics and f.id in ("Transform2D", "Transform3D") and len(node.args) == 2:
                     return f"({{rotation:{e(node.args[0])},origin:{e(node.args[1])}}})"
-                if f.id in ("print_debug", "push_warning", "push_error"):
-                    return f"diagnostic({args})"
-                if self.dynamics and f.id == "lerp" and len(node.args) == 3:
+                if f.id in ("print", "print_rich", "print_debug", "push_warning", "push_error"):
+                    # Como no Godot, todos os argumentos entram, separados por espaco.
+                    return f"diagnostic(gdText([{args}]))"
+                if f.id == "lerp" and len(node.args) == 3:
                     return f"interpolateValue({args})"
                 if self.dynamics and f.id == "linear_to_db" and len(node.args) == 1:
                     return f"(20*Math.log({args})/Math.LN10)"
@@ -497,9 +721,18 @@ class Compiler(rules.Method):
                     return f"{BUILTINS[f.id]}({args})"
             if isinstance(f, ast.Attribute):
                 name = f.attr
+                # O painel e a unica plataforma alvo: nenhum recurso do Godot 4 se aplica.
+                if isinstance(f.value, ast.Name) and f.value.id == "OS" and name == "has_feature" and len(node.args) == 1:
+                    return "(" + args + '==="celeros" || ' + args + '==="s31")'
                 if isinstance(f.value, ast.Name) and not args:
                     if f.value.id == "Engine" and name == "get_license_text":
                         return "data.engine_license"
+                    if f.value.id == "Engine" and name == "get_physics_steps_per_second":
+                        return "(1/physicsDelta)"
+                    if f.value.id == "Engine" and name in ("get_time_scale", "is_editor_hint"):
+                        return "1" if name == "get_time_scale" else "false"
+                    if f.value.id == "Time" and name in ("get_ticks_msec", "get_ticks_usec"):
+                        return "elapsed" + ("*1000" if name.endswith("usec") else "")
                     if name == "new" and f.value.id in self.classes:
                         return f"make(data.script_classes[{json.dumps(f.value.id)}])"
                 if self.dynamics and name in ("dot", "distance_to") and len(node.args) == 1:
@@ -556,6 +789,14 @@ class Compiler(rules.Method):
                         return 'make({name:"Node2D",type:"Node2D",position:[0,0],rotation:0,visible:true})'
                 if name == "new" and isinstance(f.value, ast.Name) and f.value.id == "Timer" and not args:
                     return 'make({name:"Timer",type:"Timer",one_shot:false,wait_time:1,time_left:0})'
+                # Nós de interface e de cena criados por script, com os padrões do Godot.
+                if name == "new" and isinstance(f.value, ast.Name) and not args and f.value.id in FRESH_TYPES:
+                    fresh = '{"name":"' + f.value.id + '","type":"' + f.value.id + '","position":[0,0],"rotation":0,"visible":true'
+                    if f.value.id in FRESH_RANGES:
+                        fresh += ',"value":0,"min_value":0,"max_value":100,"step":0.01'
+                    if f.value.id in FRESH_CONTROLS:
+                        fresh += ',"size":[0,0]'
+                    return "make(" + fresh + "})"
                 if name in ("bind", "unbind"):
                     return f"{name}Args({e(f.value)},[{args}])"
                 if name == "normalized" and not args:
@@ -569,8 +810,8 @@ class Compiler(rules.Method):
                 if name == "is_empty":
                     if self.dynamics:
                         return f"queryEmpty({e(f.value)})"
-                    return f"({e(f.value)}.length===0)"
-                if name in {"push_back", "filter", "slice", "any", "all"}:
+                    return f"gdEmpty({e(f.value)})"
+                if name in {"push_back", "filter", "slice", "any", "all", "map", "reduce"}:
                     method = {"push_back": "push", "any": "some", "all": "every"}.get(name, name)
                     return f"{e(f.value)}.{method}({args})"
                 if (
@@ -597,6 +838,12 @@ class Compiler(rules.Method):
                     "clear",
                     "push_front",
                     "split",
+                    "values",
+                    *rules.STRINGS,
+                    "substr",
+                    "rfind",
+                    "to_int",
+                    "to_float",
                 }:
                     if name.startswith("__") or name in ("constructor", "prototype"):
                         raise ValueError("Método inválido " + name)
@@ -608,22 +855,34 @@ class Compiler(rules.Method):
     def statement(self, node):
         if isinstance(node, ast.Pass):
             return ";"
+        # for k in 5 e for i in range(n): a variavel do laco e inteira.
+        if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and (
+                self.kind(node.iter) == "int" or self.is_range(node.iter)):
+            self.ints.add(node.target.id)
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name):
             it = node.iter
-            if not (isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range"):
+            if not self.is_range(it):
                 self.loops += 1
                 i = str(self.loops)
                 return (
-                    f"for(var a{i}={self.expr(it)},i{i}=0;i{i}<lengthOf(a{i});i{i}++){{"
+                    f"for(var a{i}=gdIter({self.expr(it)}),i{i}=0;i{i}<lengthOf(a{i});i{i}++){{"
                     f"{self.expr(node.target)}=typeof a{i}==='number'?i{i}:a{i}[i{i}];"
                     + self.block(node.body)
                     + "}"
                 )
-        result = super().statement(node)
+        if isinstance(node, ast.AugAssign) and isinstance(node.op, (ast.Div, ast.Mod)):
+            target = self.expr(node.target)
+            result = target + "=" + self.divide(node, target, self.expr(node.value)) + ";"
+        else:
+            result = super().statement(node)
         # Escrita indireta pode alterar position.x, size.y ou outro vetor
-        # compartilhado com um controle, sem passar pelo setter do nó.
+        # compartilhado com um controle, sem passar pelo setter do nó. Quando o alvo
+        # é um eixo da posição de um nó, o runtime repinta só a região dele.
         if isinstance(node, (ast.Assign, ast.AugAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            moved = [base for base in map(position_axis, targets) if base]
+            if moved and len(moved) == len(targets):
+                return result + "".join(f"invalidateMove({self.expr(base)});" for base in moved)
             if any(
                 isinstance(t, ast.Subscript) or isinstance(t, ast.Attribute) and t.attr in ("x", "y", "z")
                 for t in targets
@@ -631,15 +890,17 @@ class Compiler(rules.Method):
                 result = "invalidateLayout();" + result
         return result
 
-    def function(self, params, body, backing=None):
+    def function(self, params, body, backing=None, types=None):
         # Python interpreta identificadores em case como captura. O Godot
         # interpreta constantes nomeadas como valores.
-        body = re.sub(
-            r"^(\s+)([A-Z][A-Z_0-9]*|[0-9]+|\w+\.\w+):$",
-            lambda m: m[1] + "case " + ("Gd." + m[2] if m[2].isidentifier() else m[2]) + ":",
-            body,
-            flags=re.M,
-        )
+        def branch(match):
+            # A exclusao esta ancorada no inicio da linha: depois do grupo de
+            # indentacao, o retrocesso deixaria passar um `if` dentro do ramo.
+            patterns = [p.strip() for p in match[2].split(",")]
+            return match[1] + "case " + " | ".join(("Gd." + p if p.isidentifier() and p != "_" else p) for p in patterns) + ":"
+
+        body = re.sub(r"^(?![ \t]*(?:if|elif|else|for|while|match|class|func|var|const|return|pass|break|continue|print)\b)"
+                      r"([ \t]+)([^:\n]+):$", branch, body, flags=re.M)
         tree = rules._parse(body)
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and node.attr == "__gd_from":
@@ -653,6 +914,16 @@ class Compiler(rules.Method):
         declared = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
         explicit = set(re.findall(r"^\s*var (\w+)\b", body, re.M))
         self.locals = set(args) | explicit | (declared - self.fields.keys())
+        self.ints, self.floats = set(), set()
+        for name, kind in re.findall(r"^\s*var (\w+)\s*:\s*(int|float)\s*=", body, re.M):
+            (self.ints if kind == "int" else self.floats).add(name)
+        for name, kind in re.findall(r"(?:^|,)\s*(\w+)\s*:\s*(int|float)\s*(?=,|=|$)", params):
+            (self.ints if kind == "int" else self.floats).add(name)
+        # var n := 5 infere int; var x := 0.5 infere float.
+        for name, value in re.findall(r"^\s*var (\w+)\s*:=\s*(-?\d+(?:\.\d+)?)\s*$", body, re.M):
+            (self.ints if "." not in value else self.floats).add(name)
+        for name, kind in (types or {}).items():
+            (self.ints if kind == "int" else self.floats).add(name)
         self.numbers = set(re.findall(r"^\s*var (\w+)\s*:\s*(?:int|float)\s*=", body, re.M))
         self.numbers.update(re.findall(r"(?:^|,)\s*(\w+)\s*:\s*(?:int|float)\s*(?=,|=|$)", params))
         # O mesmo identificador pode ser reutilizado em blocos diferentes.
@@ -682,6 +953,155 @@ def blocks(lines):
         yield line, textwrap.dedent("\n".join(lines[start:i]))
 
 
+# Lambda com corpo de instrucoes: o parser so aceita expressao, entao a passada
+# abaixo tira cada uma do texto e deixa esse marcador no lugar.
+LAMBDA = "__c3d_lambda_"
+LAMBDA_HEAD = re.compile(r"func\s*\(")
+
+
+# O que cada chamada devolve, para `/` e `%` seguirem o Godot: entre inteiros a
+# divisao e inteira e o modulo so existe entre inteiros.
+INT_CALLS = set(("int floori ceili roundi randi randi_range absi mini maxi wrapi posmod len size count find rfind to_int "
+                 "get_index get_child_count get_child_count hash alphanumeric_char_at").split())
+FLOAT_CALLS = set(("float sin cos tan atan atan2 sqrt pow floorf ceilf roundf absf fmod fposmod log exp lerp lerpf remap "
+                   "randf randf_range minf maxf clampf to_float deg_to_rad rad_to_deg smoothstep ease snappedf "
+                   "get_process_delta_time get_physics_process_delta_time distance_to angle").split())
+# Devolvem o tipo do argumento: inteiras quando todos os argumentos sao inteiros.
+SAME_CALLS = {"min", "max", "clamp", "abs", "snapped"}
+
+
+def _scan(line, j, depth, stop=None):
+    """Percorrer line[j:] contando parenteses fora de textos e comentarios.
+    Devolve o indice do primeiro caractere que nao e do trecho e a profundidade
+    contando o que vem antes dele. stop(indice, profundidade) marca esse ponto."""
+    quote = None
+    while j < len(line):
+        c = line[j]
+        if quote:
+            if c == "\\":
+                j += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c == "#":
+            break
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if stop and stop(j, depth - 1):
+                break
+            depth -= 1
+        elif stop and stop(j, depth):
+            break
+        j += 1
+    return j, depth
+
+
+def hoist_lambdas(source, found):
+    """Tirar do texto as lambdas com corpo de instrucoes e guarda-las em found
+    como (argumentos, corpo). O corpo fica numa linha, depois dos dois-pontos, ou
+    nas linhas seguintes, mais indentado; dentro de uma expressao, ele termina
+    onde a profundidade de parenteses cai abaixo da que havia antes do func."""
+    lines, out, depth, i = source.splitlines(), [], 0, 0
+    while i < len(lines):
+        line, j, text = lines[i], 0, ""
+        while j < len(line):
+            start = j
+            end, depth = _scan(line, j, depth, lambda k, d: k > start and LAMBDA_HEAD.match(line, k))
+            text += line[start:end]
+            j = end
+            if j >= len(line):
+                break
+            if line[j] == "#":
+                text += line[j:]
+                break
+            head = LAMBDA_HEAD.match(line, j)
+            if j and (line[j - 1].isalnum() or line[j - 1] == "_"):
+                text += line[j]
+                j += 1
+                continue
+            # A lista de argumentos fecha na mesma linha, seguida de dois-pontos.
+            args = head.end() - 1
+            close, _ = _scan(line, args, depth, lambda k, d: line[k] == ")" and d == depth)
+            colon = close + 1
+            while colon < len(line) and line[colon] == " ":
+                colon += 1
+            if not (close < len(line) and colon < len(line) and line[colon] == ":"):
+                # Argumentos em varias linhas: fica como estava e o parser reclama.
+                text += line[j:head.end()]
+                j, depth = head.end(), depth + 1
+                continue
+            after = line[colon + 1:]
+            if re.match(r"return(\s|$)", after.lstrip()):
+                # Corpo de expressao: o normalize transforma em lambda do parser.
+                text += line[j:colon + 1]
+                j = colon + 1
+                continue
+            base, rest = depth, after if "#" in after else ""
+            if after.split("#", 1)[0].strip():
+                first = colon + 1
+                end, depth = _scan(line, first, depth, lambda k, d: d < base or (line[k] == "," and d == base and base > 0))
+                raw, rest = line[first:end].strip(), line[end:]
+            else:
+                indent = len(line) - len(line.lstrip())
+                body = []
+                while i + 1 < len(lines):
+                    nxt = lines[i + 1]
+                    if nxt.strip() and len(nxt) - len(nxt.lstrip()) <= indent:
+                        break
+                    i += 1
+                    cut, depth = _scan(nxt, 0, depth,
+                                       (lambda k, d: d < base or (nxt[k] == "," and d == base)) if base else None)
+                    body.append(nxt[:cut])
+                    if cut < len(nxt):
+                        rest = nxt[cut:] + rest
+                        break
+                raw = "\n".join(body)
+            found.append((line[args + 1:close], raw))
+            text += f"{LAMBDA}{len(found) - 1}__"
+            line, j = text + rest, len(text)
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+
+
+def position_axis(target):
+    """`no.position.x` ou `no.position[1]`: a expressão do nó cuja posição muda, ou None.
+    Sem o `self.`, `position.x` é a posição do próprio nó do script."""
+    if not isinstance(target, (ast.Attribute, ast.Subscript)):
+        return None
+    inner = target.value
+    if isinstance(inner, ast.Attribute) and inner.attr == "position":
+        base = inner.value
+    elif isinstance(inner, ast.Name) and inner.id == "position":
+        base = ast.Name(id="self", ctx=ast.Load())
+    else:
+        return None
+    if isinstance(target, ast.Attribute) and target.attr in ("x", "y"):
+        return base
+    if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value in (0, 1):
+        return base
+    return None
+
+
+def continue_lines(lines):
+    """Uma declaracao que abre (, [ ou { continua nas linhas seguintes: so assim
+    um array ou dicionario literal em varias linhas e uma declaracao so."""
+    out, depth, i = [], 0, 0
+    while i < len(lines):
+        line = lines[i]
+        _, depth = _scan(line, 0, depth)
+        while depth > 0 and i + 1 < len(lines):
+            i += 1
+            line += " " + lines[i].strip()
+            _, depth = _scan(lines[i], 0, depth)
+        out.append(line)
+        i += 1
+    return out
+
+
 def logical_lines(source):
     # Godot accepts newlines in quoted literals and enum declarations.
     # Collapse them before applying the per-line indentation grammar.
@@ -697,9 +1117,12 @@ def logical_lines(source):
 
 
 def compile_script(source, globals_, project_methods=frozenset(), constants=None, dynamics=False, classes=None):
-    lines = [normalize(line) for line in logical_lines(source)]
+    lambdas = []
+    # Primeiro as linhas de uma declaracao se juntam, depois cada declaracao e
+    # normalizada inteira: a chave de um dicionario pode estar na linha seguinte.
+    lines = [normalize(line) for line in continue_lines(logical_lines(hoist_lambdas(source, lambdas)))]
     variables, methods, signals = {}, {}, set()
-    number_fields, enums = set(), set()
+    number_fields, enums, int_fields, float_fields = set(), set(), set(), set()
     ready = False
     for line, body in blocks([s for s in lines if s and not s.lstrip().startswith("@warning_ignore")]):
         if line.startswith(("extends ", "class_name ", "@tool", "@export_group")):
@@ -724,6 +1147,10 @@ def compile_script(source, globals_, project_methods=frozenset(), constants=None
             name, kind, value = match.groups()
             if kind in ("int", "float"):
                 number_fields.add(name)
+                (int_fields if kind == "int" else float_fields).add(name)
+            elif not kind and value and re.fullmatch(r"-?\d+(\.\d+)?", value):
+                # var n = 5 guarda um inteiro: no Godot a divisao por ele e inteira.
+                (int_fields if "." not in value else float_fields).add(name)
             default = {
                 "int": "0",
                 "float": "0",
@@ -742,7 +1169,9 @@ def compile_script(source, globals_, project_methods=frozenset(), constants=None
     gen.constants = constants or {}
     gen.classes = classes or {}
     gen.number_fields = number_fields
+    gen.int_fields, gen.float_fields = int_fields, float_fields
     gen.enums = enums
+    gen.lambdas = lambdas
     result = ["function(m){"]
     deferred = []
     for name in sorted(signals):

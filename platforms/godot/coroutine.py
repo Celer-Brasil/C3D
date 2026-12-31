@@ -54,14 +54,13 @@ class Coroutine:
                 arr, idx = f"a{test}", f"i{test}"
                 self.temps.extend([arr, idx])
                 it = node.iter
-                if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range":
-                    if len(it.args) not in (1, 2):
-                        raise ValueError("Use range(limite) ou range(início, limite)")
+                if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range" and len(it.args) in (1, 2):
                     start = e(it.args[0]) if len(it.args) == 2 else "0"
                     init = f"{idx}={start};{arr}={e(it.args[-1])};"
                     limit, item = arr, idx
                 else:
-                    init = f"{idx}=0;{arr}={e(it)};"
+                    # Array, texto, Dictionary (pela chave) ou range com passo.
+                    init = f"{idx}=0;{arr}=gdIter({e(it)});"
                     limit = f"lengthOf({arr})"
                     item = f"typeof {arr}==='number'?{idx}:{arr}[{idx}]"
                 self.states[test] = (

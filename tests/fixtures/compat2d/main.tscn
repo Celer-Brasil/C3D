@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://sheet.png" id="sheet"]
+[ext_resource type="Script" path="res://main.gd" id="script"]
+[ext_resource type="AudioStreamWAV" path="res://blip.wav" id="blip"]
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+bg_color = Color(0.8, 0.1, 0.1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.1, 0.1, 0.1, 1)
+
+[sub_resource type="StyleBoxFlat" id="background"]
+bg_color = Color(0.2, 0.2, 0.2, 1)
+
+[sub_resource type="StyleBoxFlat" id="fill"]
+bg_color = Color(0.1, 0.9, 0.2, 1)
+
+[node name="Compat2D" type="Node2D"]
+script = ExtResource("script")
+
+[node name="Hero" type="Sprite2D" parent="."]
+position = Vector2(40, 40)
+texture = ExtResource("sheet")
+hframes = 4
+
+[node name="Region" type="Sprite2D" parent="."]
+position = Vector2(120, 40)
+texture = ExtResource("sheet")
+region_enabled = true
+region_rect = Rect2(48, 0, 16, 16)
+
+[node name="Shifted" type="Sprite2D" parent="."]
+position = Vector2(200, 40)
+texture = ExtResource("sheet")
+offset = Vector2(10, 4)
+
+[node name="Panel" type="Panel" parent="."]
+offset_left = 40.0
+offset_top = 100.0
+offset_right = 140.0
+offset_bottom = 160.0
+theme_override_styles/panel = SubResource("panel")
+
+[node name="Bar" type="ProgressBar" parent="."]
+offset_left = 40.0
+offset_top = 200.0
+offset_right = 240.0
+offset_bottom = 224.0
+value = 40.0
+theme_override_styles/background = SubResource("background")
+theme_override_styles/fill = SubResource("fill")
+
+[node name="Blip" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("blip")
+
+[node name="High" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("blip")
+pitch_scale = 2.0

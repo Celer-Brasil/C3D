@@ -40,6 +40,9 @@ static void setTouchHeld(int id, uint8_t held) {
     updateAction(actionSlot(str(n.v[P_action])));
 #endif
     changed = true;
+#if INPUT_HOOK || UNHANDLED_HOOK
+    sendActionEvent(n.v[P_action], held != 0);
+#endif
     emit(id, held ? S_pressed : S_released, {});
 }
 
@@ -49,37 +52,41 @@ static void releaseTouchBranch(int id) {
         releaseTouchBranch(ch);
 }
 
-static void touchButtons(int index, float x, float y, bool down, bool begin) {
-    int end = touchCount;
-    for (int i = 0; i < end; ++i) {
-        int id = touchIds[i];
-        auto &n = nodes[id];
-        if (!n.inside || n.queued || (n.touchHeld && n.touchHeld != index + 1)) continue;
-        bool pass = truth(n.v[P_passby_press]);
-        if (down && !begin && !pass) continue;
-        if (!down) {
-            setTouchHeld(id, false);
-            continue;
-        }
-        const auto &area = touchAreas[touchIndex[n.def]];
-        float u = x-area.x, v = y-area.y;
-        bool visible = true;
-        for (int i = id; i; i = nodes[i].parent) {
-            const Node &p = nodes[i];
-            if (!truth(p.v[P_visible]) || p.queued) {
-                visible = false;
-                break;
-            }
-            if (def(i).kind == K_CanvasLayer) break;
-            u -= p.v[P_position].x;
-            v -= p.v[P_position].y;
-        }
-        bool hit = visible && u >= -area.w && u < area.w && v >= -area.h && v < area.h;
-        if (hit && area.circle) {
-            u /= area.w;
-            v /= area.h;
-            hit = u*u + v*v <= 1;
-        }
-        setTouchHeld(id, hit ? index + 1 : 0);
+static void touchButton(int id, int index, float x, float y, bool down, bool begin) {
+    auto &n = nodes[id];
+    if (!canProcess(id) || n.queued || (n.touchHeld && n.touchHeld != index + 1)) return;
+    bool pass = truth(n.v[P_passby_press]);
+    if (down && !begin && !pass) return;
+    if (!down) {
+        setTouchHeld(id, false);
+        return;
     }
+    // Exported pads sit above scene buttons. A boost or camera tap
+    // must not also steer through a transparent touch region below it.
+    for (const auto &pad : pads) {
+        if (onPad(fingers[index], pad)) {
+            setTouchHeld(id, false);
+            return;
+        }
+    }
+    const auto &area = touchAreas[touchIndex[n.def]];
+    float u = x-area.x, v = y-area.y;
+    bool visible = true;
+    for (int i = id; i; i = nodes[i].parent) {
+        const Node &p = nodes[i];
+        if (!truth(p.v[P_visible]) || p.queued) {
+            visible = false;
+            break;
+        }
+        if (def(i).kind == K_CanvasLayer) break;
+        u -= p.v[P_position].x;
+        v -= p.v[P_position].y;
+    }
+    bool hit = visible && u >= -area.w && u < area.w && v >= -area.h && v < area.h;
+    if (hit && area.circle) {
+        u /= area.w;
+        v /= area.h;
+        hit = u*u + v*v <= 1;
+    }
+    setTouchHeld(id, hit ? index + 1 : 0);
 }

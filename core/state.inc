@@ -24,7 +24,7 @@ struct TexCoords;
 #ifdef C3D_TEXTURE_TRIS
 static_assert(C3D_TEXTURE_TRIS > 0 && C3D_TEXTURE_TRIS <= kTris && !(C3D_TEXTURE_TRIS & 1));
 struct UV { int16_t u, v; }; // Q5.11
-// Bits 0 e 1 de clamp: bordas U/V. Os demais contam niveis menores apos RGB565.
+// Clamp bits 0/1 select U/V edges, 2..5 count smaller mips, 6 selects RGBA4444.
 struct Texture { uint16_t width, height; uint32_t clamp; };
 #ifdef C3D_CLEARCOAT
 constexpr int kAttributes = 3; // UV plus screen-space coat intensity
@@ -129,6 +129,9 @@ struct Work {
     SwellPoint sea[2][130];
 #endif
     alignas(16) uint32_t px[kStrip][kMaxW + 16];
+#ifdef C3D_DECALS
+    uint8_t receiver[kStrip][kMaxW];
+#endif
 #ifdef C3D_WATER_PERSPECTIVE
     struct Scan { int owner; uint32_t u, v, du, dv; } scan[kStrip];
 #endif
@@ -175,11 +178,12 @@ struct Batch {
     int shaded;
 #endif
     Projected point[kVerts];
-#ifdef C3D_SWAY
     uint8_t outside[kVerts];
-#endif
     Shading shade[kVerts];
     Tri tri[kTris / 2];
+#ifdef C3D_DECALS
+    uint8_t receiver[kTris / 2];
+#endif
 #ifdef C3D_TEXTURE_TRIS
     Mapping mapping[C3D_TEXTURE_TRIS / 2];
     int mapped, fallback;
@@ -191,14 +195,20 @@ struct Batch {
     uint64_t dirty[kStrips];
     uint32_t first[kStrips], refs;
     int count, visible, dropped;
+#ifdef C3D_PROFILE_GEOMETRY
+    uint32_t submitted;
+#endif
 };
 
 #ifdef C3D_SWAY
+#ifndef C3D_SWAY_TRIS
 #ifdef C3D_DENSE_SWAY
-constexpr int kBlades = 10000;
+#define C3D_SWAY_TRIS 10000
 #else
-constexpr int kBlades = kTris;
+#define C3D_SWAY_TRIS C3D_MAX_TRIANGLES
 #endif
+#endif
+constexpr int kBlades = C3D_SWAY_TRIS;
 struct Sway {
     struct Blade {
         int16_t start, middle, end, slot;
@@ -215,7 +225,8 @@ struct Sway {
     // slotX = primeira amostra da face | slot (5) | x+4 (10). rowId = linha (2) | face (14).
     struct Sample { uint16_t slotX, rowId; uint32_t depthColor; };
     struct Samples {
-        static constexpr int limit = kBlades * sizeof(Blade) / (sizeof(Sample)+sizeof(uint16_t));
+        static constexpr int rawLimit = kBlades * sizeof(Blade) / (sizeof(Sample)+sizeof(uint16_t));
+        static constexpr int limit = rawLimit > 65534 ? 65534 : rawLimit;
         Sample data[limit];
         uint16_t order[limit];
     };
@@ -243,7 +254,8 @@ struct Sway {
     uint64_t dirty[kStrips], group[kObjects][kStrips];
     int begin[kObjects], shown[2][kObjects], previous[2];
     int first[kStrips+1], shift[kObjects], painted[kStrips];
-    int count, limit;
+    uint8_t slotMap[32];
+    int count, limit, slots;
     bool ready;
 };
 #endif
@@ -270,6 +282,17 @@ struct Atmosphere {
 #endif
 
 struct State {
+#ifdef C3D_DECALS
+    uint32_t layers[kObjects];
+    struct Projector {
+        const uint32_t* pixels;
+        const uint8_t* fade;
+        unsigned mask;
+        Vec origin, axis[3], center, view[3];
+        int left, right, top, end;
+    } decals[C3D_DECALS];
+    int decalCount;
+#endif
 #ifdef C3D_SCENE_LIGHTS
     float lampPower[32];
     uint32_t lampShadows;
@@ -321,8 +344,9 @@ struct State {
             Vec pose, velocity;  // altura, arfagem e balanco
         } hull[kObjects];
         int segments[kStrips+1], painted[kStrips];
-        int16_t wave[256];
+        int16_t wave[256], wave6[256], wave3[256];
         float lastEye, lastStorm, factor[321];
+        uint32_t factorQ30[321];
         uint64_t highlights[2][kStrips];
     } ocean;
 #endif
@@ -354,6 +378,7 @@ struct State {
     // Cor RGB565 e profundidade em uma so leitura por pixel.
     alignas(16) uint32_t layer[512*300];
     ObjectMask layerMask;
+    int layerVisible;
     bool layerReady;
 #endif
 #if defined(C3D_STATIC_LAYER) || defined(C3D_SWAY)
@@ -363,7 +388,7 @@ struct State {
     Batch batch[2];
     uint32_t first[kStrips+1];
     uint16_t ref[kRefs];
-    uint64_t dirty[kStrips], shown[2][kStrips];
+    uint64_t dirty[kStrips], shown[2][kStrips], paintedMask[kStrips];
     Mat joint[kObjects][kBones];
     Object object[kObjects];
 #ifdef C3D_HALOS
@@ -396,6 +421,11 @@ struct State {
     Vec eye, right, up, fwd, target, ambient, fog;
     float focal, zoom, fogFar;
     uint32_t skyTop, skyBottom, skyDone[4];
+#ifdef C3D_PROCEDURAL_SKY
+    const uint32_t* skyRamp;
+    float skyGain;
+    uint32_t fogRGB;
+#endif
     int fade, fadeDone, slot, valid, visible, dropped, tiles, bias;
 #ifdef C3D_SCALE_OFFSET
     bool scaled;
@@ -416,7 +446,7 @@ struct State {
     int navWalls, navCorners;
     int16_t navWall[kSolids][4], navCorner[32][2];
 #endif
-    int w, h, cropY, shownCount;
+    int w, h, cropY, shownCount, nextStrip;
     ObjectMask visibleMask;
     bool slotVisible(int slot) const { return (visibleMask & (ObjectMask(1) << slot)) != 0; }
     uint8_t order[kObjects];
