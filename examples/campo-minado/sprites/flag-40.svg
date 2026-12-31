@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <defs><linearGradient id="hflag40" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f6f9d"/><stop offset="1" stop-color="#274a70"/></linearGradient></defs>
+  <rect x="0" y="0" width="40" height="40" fill="#101a28"/>
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hflag40)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  <rect x="17.0" y="9.0" width="2.4" height="24.0" rx="1" fill="#0f1a2b"/>
+  <path d="M19.4 9.0 L33.0 14.5 L19.4 20.0 Z" fill="#ff5347"/>
+  <rect x="12.0" y="30.0" width="12.4" height="3.0" rx="1" fill="#0f1a2b"/>
+</svg>

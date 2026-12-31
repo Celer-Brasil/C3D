@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs><clipPath id="c"><rect width="128" height="128" rx="28"/></clipPath></defs>
+  <g clip-path="url(#c)">
+    <rect width="128" height="128" fill="#5b9fe6"/>
+    <rect y="72" width="128" height="56" fill="#8cc6f2"/>
+    <ellipse cx="36" cy="30" rx="20" ry="8" fill="#ffffff" opacity="0.9"/>
+    <ellipse cx="100" cy="22" rx="15" ry="6" fill="#ffffff" opacity="0.8"/>
+    <ellipse cx="64" cy="70" rx="36" ry="38" fill="#a86f0c"/>
+    <ellipse cx="64" cy="66" rx="36" ry="38" fill="#f4c242"/>
+    <ellipse cx="64" cy="66" rx="27" ry="29" fill="none" stroke="#d9951a" stroke-width="4"/>
+    <polygon points="64,50 67.2,58.6 76.4,59 69.2,64.7 71.6,73.5 64,68.5 56.4,73.5 58.8,64.7 51.6,59 60.8,58.6" fill="#d9951a"/>
+    <path d="M40 52a34 36 0 0 1 16-17" stroke="#ffe9a3" stroke-width="5" fill="none" stroke-linecap="round"/>
+  </g>
+</svg>

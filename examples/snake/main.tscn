@@ -1,0 +1,904 @@
+[gd_scene load_steps=24 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Texture2D" path="res://segment.svg" id="2"]
+[ext_resource type="Texture2D" path="res://apple.svg" id="3"]
+[ext_resource type="Texture2D" path="res://head-right.svg" id="4"]
+[ext_resource type="Texture2D" path="res://head-down.svg" id="5"]
+[ext_resource type="Texture2D" path="res://head-left.svg" id="6"]
+[ext_resource type="Texture2D" path="res://head-up.svg" id="7"]
+[ext_resource type="Texture2D" path="res://steer-left.svg" id="8"]
+[ext_resource type="Texture2D" path="res://steer-left-pressed.svg" id="9"]
+[ext_resource type="Texture2D" path="res://steer-right.svg" id="10"]
+[ext_resource type="Texture2D" path="res://steer-right-pressed.svg" id="11"]
+[ext_resource type="Texture2D" path="res://pause.svg" id="12"]
+[ext_resource type="Texture2D" path="res://pause-pressed.svg" id="13"]
+
+[sub_resource type="StyleBoxFlat" id="frame"]
+bg_color = Color(0.173, 0.42, 0.271, 1)
+corner_radius_top_left = 20
+corner_radius_top_right = 20
+corner_radius_bottom_right = 20
+corner_radius_bottom_left = 20
+
+[sub_resource type="StyleBoxFlat" id="board"]
+bg_color = Color(0.078, 0.188, 0.122, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+bg_color = Color(0.059, 0.165, 0.106, 1)
+corner_radius_top_left = 26
+corner_radius_top_right = 26
+corner_radius_bottom_right = 26
+corner_radius_bottom_left = 26
+
+[sub_resource type="StyleBoxFlat" id="normal"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+bg_color = Color(0.561, 0.851, 0.541, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="pressed"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+expand_margin_left = 7.0
+expand_margin_top = 3.0
+expand_margin_right = 5.0
+expand_margin_bottom = 2.0
+anti_aliasing = false
+bg_color = Color(0.788, 0.969, 0.769, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="disabled"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+bg_color = Color(0.165, 0.353, 0.235, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="Theme" id="theme"]
+Button/colors/font_color = Color(0.047, 0.114, 0.078, 1)
+Button/colors/font_focus_color = Color(0.047, 0.114, 0.078, 1)
+Button/colors/font_hover_color = Color(0.047, 0.114, 0.078, 1)
+Button/colors/font_hover_pressed_color = Color(0.039, 0.165, 0.094, 1)
+Button/colors/font_pressed_color = Color(0.039, 0.165, 0.094, 1)
+Button/colors/font_disabled_color = Color(0.655, 0.788, 0.627, 1)
+Button/constants/h_separation = 12
+Button/font_sizes/font_size = 21
+Button/styles/disabled = SubResource("disabled")
+Button/styles/hover = SubResource("normal")
+Button/styles/hover_pressed = SubResource("pressed")
+Button/styles/normal = SubResource("normal")
+Button/styles/pressed = SubResource("pressed")
+Label/colors/font_color = Color(0.655, 0.788, 0.627, 1)
+Label/colors/font_shadow_color = Color(0, 0.05, 0.03, 0.78)
+Label/constants/shadow_offset_x = -2
+Label/constants/shadow_offset_y = 3
+Label/font_sizes/font_size = 21
+Panel/styles/panel = SubResource("panel")
+
+[sub_resource type="LabelSettings" id="title"]
+font_size = 64
+font_color = Color(0.957, 0.945, 0.816, 1)
+outline_size = 1
+outline_color = Color(0.957, 0.945, 0.816, 1)
+shadow_color = Color(0, 0.05, 0.03, 0.55)
+shadow_offset = Vector2(1, 3)
+
+[sub_resource type="LabelSettings" id="heading"]
+font_size = 36
+font_color = Color(0.957, 0.945, 0.816, 1)
+shadow_color = Color(0, 0.05, 0.03, 0.55)
+shadow_offset = Vector2(1, 3)
+
+[sub_resource type="LabelSettings" id="number"]
+font_size = 44
+font_color = Color(0.957, 0.945, 0.816, 1)
+
+[node name="Snake" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("theme")
+script = ExtResource("1")
+
+[node name="Frame" type="Panel" parent="."]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 72.0
+offset_right = 820.0
+offset_bottom = 528.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("frame")
+
+[node name="Board" type="Panel" parent="Frame"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 4.0
+offset_right = 804.0
+offset_bottom = 452.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("board")
+
+[node name="Grid" type="Node2D" parent="Frame/Board"]
+
+[node name="Body" type="Node2D" parent="Frame/Board/Grid"]
+
+[node name="Body0" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body1" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body2" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body3" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body4" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body5" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body6" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body7" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body8" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body9" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body10" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body11" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body12" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body13" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body14" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body15" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body16" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body17" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body18" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body19" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body20" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body21" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body22" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body23" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body24" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body25" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body26" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body27" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body28" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body29" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body30" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body31" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body32" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body33" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body34" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body35" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body36" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body37" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body38" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body39" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body40" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body41" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body42" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body43" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body44" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body45" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body46" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body47" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body48" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body49" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body50" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body51" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body52" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body53" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body54" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body55" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body56" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body57" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body58" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body59" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body60" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body61" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body62" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body63" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body64" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body65" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body66" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body67" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body68" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body69" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body70" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body71" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body72" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body73" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body74" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body75" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body76" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body77" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body78" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Body79" type="Sprite2D" parent="Frame/Board/Grid/Body"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("2")
+centered = false
+
+[node name="Food" type="Sprite2D" parent="Frame/Board/Grid"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("3")
+centered = false
+
+[node name="HeadRight" type="Sprite2D" parent="Frame/Board/Grid"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("4")
+centered = false
+
+[node name="HeadDown" type="Sprite2D" parent="Frame/Board/Grid"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("5")
+centered = false
+
+[node name="HeadLeft" type="Sprite2D" parent="Frame/Board/Grid"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("6")
+centered = false
+
+[node name="HeadUp" type="Sprite2D" parent="Frame/Board/Grid"]
+visible = false
+position = Vector2(0, 0)
+texture = ExtResource("7")
+centered = false
+
+[node name="Title" type="Label" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 108.0
+offset_right = 800.0
+offset_bottom = 188.0
+text = "Snake Godot"
+label_settings = SubResource("title")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Tagline" type="Label" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 198.0
+offset_right = 800.0
+offset_bottom = 228.0
+theme_override_font_sizes/font_size = 20
+text = "Coma as maçãs, cresça e não morda o próprio rabo."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Help" type="Label" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 244.0
+offset_right = 800.0
+offset_bottom = 314.0
+theme_override_font_sizes/font_size = 16
+text = "Vire com as setas grandes ao lado. No teclado, use as setas, A e D.
+P pausa a partida."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Ready" type="Label" parent="."]
+visible = false
+layout_mode = 0
+offset_left = 32.0
+offset_top = 458.0
+offset_right = 800.0
+offset_bottom = 518.0
+theme_override_font_sizes/font_size = 32
+theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
+text = "Prepare-se"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Game" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Heading" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 20.0
+offset_right = 600.0
+offset_bottom = 50.0
+theme_override_font_sizes/font_size = 20
+text = "Snake Godot"
+
+[node name="PauseBtn" type="TextureButton" parent="Game"]
+layout_mode = 0
+offset_left = 940.0
+offset_top = 16.0
+offset_right = 1012.0
+offset_bottom = 88.0
+texture_normal = ExtResource("12")
+texture_pressed = ExtResource("13")
+
+[node name="ScoreCaption" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 96.0
+offset_right = 1012.0
+offset_bottom = 122.0
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
+text = "Pontos"
+
+[node name="Score" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 120.0
+offset_right = 1012.0
+offset_bottom = 176.0
+text = "0"
+label_settings = SubResource("number")
+
+[node name="BestCaption" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 192.0
+offset_right = 1012.0
+offset_bottom = 218.0
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
+text = "Recorde"
+
+[node name="Best" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 216.0
+offset_right = 1012.0
+offset_bottom = 262.0
+theme_override_font_sizes/font_size = 30
+theme_override_colors/font_color = Color(0.957, 0.945, 0.816, 1)
+text = "0"
+
+[node name="Left" type="TextureButton" parent="Game"]
+layout_mode = 0
+offset_left = 852.0
+offset_top = 288.0
+offset_right = 992.0
+offset_bottom = 428.0
+action_mode = 0
+texture_normal = ExtResource("8")
+texture_pressed = ExtResource("9")
+
+[node name="Right" type="TextureButton" parent="Game"]
+layout_mode = 0
+offset_left = 852.0
+offset_top = 440.0
+offset_right = 992.0
+offset_bottom = 580.0
+action_mode = 0
+texture_normal = ExtResource("10")
+texture_pressed = ExtResource("11")
+
+[node name="Menu" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BestCaption" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 286.0
+offset_right = 1012.0
+offset_bottom = 312.0
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
+text = "Recorde"
+
+[node name="Best" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 310.0
+offset_right = 1012.0
+offset_bottom = 366.0
+text = "--"
+label_settings = SubResource("number")
+
+[node name="Play" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 832.0
+offset_top = 396.0
+offset_right = 1012.0
+offset_bottom = 452.0
+text = "Jogar"
+
+[node name="Result" type="Panel" parent="."]
+visible = false
+layout_mode = 0
+offset_left = 292.0
+offset_top = 140.0
+offset_right = 732.0
+offset_bottom = 494.0
+
+[node name="Heading" type="Label" parent="Result"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 24.0
+offset_right = 420.0
+offset_bottom = 84.0
+text = "Fim de jogo"
+label_settings = SubResource("heading")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Detail" type="Label" parent="Result"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 96.0
+offset_right = 420.0
+offset_bottom = 132.0
+text = "Pontuação final  0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Record" type="Label" parent="Result"]
+visible = false
+layout_mode = 0
+offset_left = 20.0
+offset_top = 146.0
+offset_right = 420.0
+offset_bottom = 174.0
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
+text = "Novo recorde!"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Again" type="Button" parent="Result"]
+visible = false
+layout_mode = 0
+offset_left = 40.0
+offset_top = 196.0
+offset_right = 400.0
+offset_bottom = 248.0
+text = "Jogar"
+
+[node name="Resume" type="Button" parent="Result"]
+visible = false
+layout_mode = 0
+offset_left = 40.0
+offset_top = 196.0
+offset_right = 400.0
+offset_bottom = 248.0
+text = "Continuar"
+
+[node name="Menu" type="Button" parent="Result"]
+layout_mode = 0
+offset_left = 40.0
+offset_top = 262.0
+offset_right = 400.0
+offset_bottom = 314.0
+text = "Menu"
+
+[node name="Step" type="Timer" parent="."]
+wait_time = 0.2
+
+[node name="Start" type="Timer" parent="."]
+wait_time = 2.0
+one_shot = true
+
+[connection signal="pressed" from="Menu/Play" to="." method="_on_play_pressed"]
+[connection signal="pressed" from="Result/Again" to="." method="_on_again_pressed"]
+[connection signal="pressed" from="Result/Resume" to="." method="_on_resume_pressed"]
+[connection signal="pressed" from="Result/Menu" to="." method="_on_menu_pressed"]
+[connection signal="pressed" from="Game/Left" to="." method="_on_left_pressed"]
+[connection signal="pressed" from="Game/Right" to="." method="_on_right_pressed"]
+[connection signal="pressed" from="Game/PauseBtn" to="." method="_on_pause_pressed"]
+[connection signal="timeout" from="Step" to="." method="_on_step_timeout"]
+[connection signal="timeout" from="Start" to="." method="_on_start_timeout"]

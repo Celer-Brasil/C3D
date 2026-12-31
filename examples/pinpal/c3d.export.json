@@ -1,0 +1,11 @@
+{
+	"android_renderer": "mobile",
+	"bullet_kib": 1152,
+	"fast_paint": true,
+	"nodes": 160,
+	"profile": true,
+	"runtime": "app1",
+	"scale": 2,
+	"touch": "move_left,move_right:turn_left,turn_right,launch",
+	"version": 1
+}

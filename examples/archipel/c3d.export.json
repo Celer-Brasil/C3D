@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "runtime": "app1",
+  "touch": ":move_forward+jump,reset_position",
+  "android_renderer": "mobile",
+  "instances": 3,
+  "recycle": true,
+  "scale": 4,
+  "triangle_budget": 12000,
+  "raster_triangles": 12000,
+  "profile": true,
+  "fast_paint": true,
+  "bullet_kib": 1360,
+  "compact_runtime": true,
+  "sd_assets": true
+}

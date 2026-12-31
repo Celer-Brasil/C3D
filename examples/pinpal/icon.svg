@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <clipPath id="c"><rect width="128" height="128" rx="28"/></clipPath>
+    <clipPath id="p">
+      <path d="M88 10c9 0 14 6 14 14 0 8-4 12-4 20 0 10 10 18 10 38 0 16-8 26-20 26s-20-10-20-26c0-20 10-28 10-38 0-8-4-12-4-20 0-8 5-14 14-14z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="128" height="128" fill="#1a1226"/>
+    <circle cx="62" cy="70" r="52" fill="#ff763d" opacity=".22"/>
+    <circle cx="34" cy="34" r="26" fill="#ff1d54" opacity=".18"/>
+    <!-- pino -->
+    <path d="M88 10c9 0 14 6 14 14 0 8-4 12-4 20 0 10 10 18 10 38 0 16-8 26-20 26s-20-10-20-26c0-20 10-28 10-38 0-8-4-12-4-20 0-8 5-14 14-14z" fill="#fff6e6" stroke="#2a1c33" stroke-width="3"/>
+    <g clip-path="url(#p)">
+      <rect x="60" y="44" width="56" height="7" fill="#e0244a"/>
+      <rect x="60" y="57" width="56" height="7" fill="#e0244a"/>
+      <path d="M102 24c0 8-4 12-4 20 0 10 10 18 10 38 0 14-6 23-15 25 8-4 11-14 11-25 0-20-9-28-9-38 0-8 3-12 3-20z" fill="#e8d9c8" opacity=".6"/>
+    </g>
+    <!-- brilho -->
+    <path d="M104 22l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#ffd166"/>
+    <path d="M24 96l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd166" opacity=".9"/>
+    <!-- bola -->
+    <circle cx="50" cy="88" r="30" fill="#b81d4a" stroke="#2a1c33" stroke-width="3"/>
+    <path d="M30 74a30 30 0 0 1 16-14" stroke="#ff8fae" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8"/>
+    <circle cx="43" cy="80" r="4" fill="#2a1c33"/>
+    <circle cx="55" cy="76" r="4" fill="#2a1c33"/>
+    <circle cx="50" cy="90" r="4" fill="#2a1c33"/>
+  </g>
+</svg>

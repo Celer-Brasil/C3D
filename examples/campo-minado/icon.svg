@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs><clipPath id="c"><rect width="128" height="128" rx="28"/></clipPath><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b3150"/><stop offset="1" stop-color="#101c30"/></linearGradient><linearGradient id="hicon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f6f9d"/><stop offset="1" stop-color="#274a70"/></linearGradient></defs>
+  <g clip-path="url(#c)">
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <g transform="translate(14 14) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  <g transform="translate(50 14) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  <g transform="translate(86 14) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  <rect x="17.0" y="9.0" width="2.4" height="24.0" rx="1" fill="#0f1a2b"/>
+  <path d="M19.4 9.0 L33.0 14.5 L19.4 20.0 Z" fill="#ff5347"/>
+  <rect x="12.0" y="30.0" width="12.4" height="3.0" rx="1" fill="#0f1a2b"/>
+  </g>
+  <g transform="translate(14 50) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  <g transform="translate(50 50) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="#1b2942"/>
+  <rect x="7" y="2" width="26" height="1" fill="#0f1a2c"/>
+  <path d="M5.6 20.0 H34.4 M20.0 5.6 V34.4 M9.8 9.8 L30.2 30.2 M30.2 9.8 L9.8 30.2" stroke="#111a2b" stroke-width="3.0" stroke-linecap="round"/>
+  <circle cx="20.0" cy="20.0" r="8.4" fill="#111a2b"/>
+  <circle cx="16.5" cy="16.5" r="2.2" fill="#ffffff"/>
+  </g>
+  <g transform="translate(86 50) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  <g transform="translate(14 86) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="#1b2942"/>
+  <rect x="7" y="2" width="26" height="1" fill="#0f1a2c"/>
+  <path d="M2.2 3.5 L5 0.9 V13.1 M2.6 13.1 H7.4" transform="translate(12.00 8.80) scale(1.6000)" fill="none" stroke="#4aa3ff" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(50 86) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  <g transform="translate(86 86) scale(0.8)">
+  <rect x="1" y="1" width="38" height="38" rx="6" fill="url(#hicon)"/>
+  <rect x="3" y="2" width="34" height="2" rx="1" fill="#5f93c4"/>
+  <rect x="3" y="36" width="34" height="2" rx="1" fill="#1d3654"/>
+  </g>
+  </g>
+</svg>
