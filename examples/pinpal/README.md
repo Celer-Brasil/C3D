@@ -49,10 +49,10 @@ desenhado para 1600 × 900):
 ## Exportar
 
 ```sh
-# ES5 (Loja) + APP1 (microSD) + lint, de uma vez
+# ES5 + APP1 (Loja e microSD) + lint, de uma vez
 .venv/bin/python examples/store.py pinpal --apps-dir build/store/apps
 
-# Só o APP1, em C++ nativo, para instalar pelo microSD
+# Só o APP1 (padrão), em C++ nativo: Loja e microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/pinpal --zip build/pinpal-app1.zip
 ```
 
@@ -116,7 +116,7 @@ Resumo do que o pipeline da C3D já aplica e do que o perfil liga
 Medido na Guition S31 (CelerOS 1.22.0, API 70) com `celerctl top` e as janelas
 de três segundos do `C3D_PROFILE` no `kern.log`, no menu e na pista parada:
 
-| | APP1 (microSD) |
+| | APP1 |
 | --- | ---: |
 | Quadros por segundo | 10–13 FPS |
 | Tempo por quadro | 96–100 ms |

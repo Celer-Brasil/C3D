@@ -1,6 +1,6 @@
 # Jogos Godot polidos para a S31
 
-Os seis projetos que serviram de teste à engine viraram jogos completos em `examples/`: continuam sendo projetos Godot 4.8, abrem no editor, rodam no PC e no Android, e foram pensados para a Guition S31 — tela de 1024 × 600, toque em primeiro lugar e o mínimo de pixels redesenhados por quadro. Os quatro jogos 2D estão na Loja do CelerOS desde 2026-12-31 (`local.c3d.marealta`, `local.c3d.pong`, `local.c3d.snake`, `local.c3d.campominado`), em ES5, de antes de a Loja aceitar o APP1. O padrão de todos é o APP1, compilado pelo GDNC; desde 2026-12-31 o Hub, o publicador e a Loja aceitam o pacote APP1 (`main.clrn`), que o `publish.sh --native` gera.
+Os seis projetos que serviram de teste à engine viraram jogos completos em `examples/`: continuam sendo projetos Godot 4.8, abrem no editor, rodam no PC e no Android, e foram pensados para a Guition S31 — tela de 1024 × 600, toque em primeiro lugar e o mínimo de pixels redesenhados por quadro. Os seis estão na Loja do CelerOS como pacotes APP1 (`main.clrn`): Maré Alta, Pong, Snake Godot e Campo Minado Godot em 1.1.0 (a 1.0.0 saiu em ES5, antes de a Loja aceitar o APP1) e Archipel e PinPal Bowling em 1.0.0. O padrão de todos é o APP1, compilado pelo GDNC; desde 2026-12-31 o Hub (0.15.18+), o publicador e a Loja (3.5.1+) aceitam o pacote APP1, que o `store.py --native` e o `publish.sh --native` geram.
 
 | Jogo | Origem e licença | Controles na S31 |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ A Loja passou a aceitar o APP1 em 2026-12-31, em três peças que precisam estar
 - **Publicador** (`celerhub.py`): as mesmas regras no `publish`, e o `--dry` deixa de exigir `main.js`.
 - **Loja do aparelho**: a entrada vem do catálogo e, na instalação, do `app.json` (que vence um catálogo em cache de um app que trocou de entrada); a limpeza de órfãos preserva o `main.clrn` e remove o `main.js` de uma versão anterior em JavaScript.
 
-O firmware precisa da API 70 com `CONFIG_CELEROS_NATIVE_APPS` (o `sdkconfig.app` da S31 já liga). Enquanto o Hub em produção for anterior à 0.15.18, o upload de um APP1 volta com erro 400 (pacote sem `main.js`) e o jogo segue só pelo microSD. O banco de sons e as licenças contam na cota de assets da Loja (256 KiB no total, 128 KiB por arquivo): o PinPal leva 51 KB e o Archipel 227 KB; um jogo com áudio mais longo passa disso e fica para o cartão.
+O firmware da bancada precisa do perfil de jogos: `CONFIG_CELEROS_JS_NATIVE` sem a proteção de PSRAM (`sdkconfig.clrn`) e `CONFIG_CELEROS_NATIVE_APPS` (`sdkconfig.app`, mais `sdkconfig.jobs` para JOB1). O Hub 0.15.19 (API 71) publica e serve o APP1; em produção ele já aceita. O banco de sons e as licenças contam na cota de assets da Loja (256 KiB no total, 128 KiB por arquivo): o PinPal leva 51 KB e o Archipel 227 KB; um jogo com áudio mais longo passa disso e fica para o cartão.
 
 Por isso os exemplos 2D passam nos dois perfis, e o código deles fica na interseção dos dois subconjuntos de GDScript:
 
@@ -61,7 +61,7 @@ O [empacotador](../examples/store.py) exporta o jogo, achata a pasta em `../Cele
 
 ```sh
 bash examples/publish.sh mare-alta pong             # ES5: --dry do celerhub
-bash examples/publish.sh --native pinpal archipel   # APP1: --dry do celerhub
+bash examples/publish.sh --native mare-alta pong snake campo-minado archipel pinpal  # APP1: --dry do celerhub
 bash examples/publish.sh --publicar mare-alta pong  # depois de commitar as pastas
 ```
 

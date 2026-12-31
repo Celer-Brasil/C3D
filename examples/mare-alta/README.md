@@ -20,10 +20,10 @@ A viagem dura cerca de um minuto. A melhor travessia fica guardada no aparelho.
 ## Exportar
 
 ```sh
-# Perfil ES5, o aceito pela Loja do CelerOS: escreve em ../CelerOS-OpenApps/apps/Maré Alta
+# Perfil ES5 (JS no Duktape): escreve em ../CelerOS-OpenApps/apps/Maré Alta
 .venv/bin/python examples/store.py mare-alta
 
-# Perfil APP1, em C++ nativo, para instalar pelo microSD
+# Perfil APP1 (padrão), em C++ nativo: Loja e microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/mare-alta --zip build/mare-alta.zip
 ```
 
@@ -36,7 +36,7 @@ Android e nos dois perfis da S31.
 
 Medido na Guition S31 (CelerOS 1.22.0, API 70) com `celerctl top`, durante a navegação:
 
-| Versão | ES5 (Loja) | APP1 (microSD) |
+| Versão | ES5 | APP1 |
 | --- | ---: | ---: |
 | Primeira: mar rolando com três faixas de 1024 px | 6–7 FPS | 6 FPS |
 | Sem as faixas e sem o `ColorRect` de tela cheia | 12–13 FPS | 13–16 FPS |

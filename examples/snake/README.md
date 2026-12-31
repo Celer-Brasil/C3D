@@ -33,10 +33,10 @@ começa com **Prepare-se**: dois segundos parados, nos quais já se pode virar.
 ## Exportar
 
 ```sh
-# Perfil ES5, o aceito pela Loja do CelerOS: escreve em ../CelerOS-OpenApps/apps/Snake Godot
+# Perfil ES5 (JS no Duktape): escreve em ../CelerOS-OpenApps/apps/Snake Godot
 .venv/bin/python examples/store.py snake
 
-# Perfil APP1, em C++ nativo, para instalar pelo microSD
+# Perfil APP1 (padrão), em C++ nativo: Loja e microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/snake --zip build/snake.zip
 ```
 
@@ -64,8 +64,8 @@ da partida (5 passos por segundo):
 
 | Perfil | Quadros por segundo | Present por passo |
 | --- | ---: | ---: |
-| ES5 (Loja) | 3–6 FPS | 1,2–2,1 ms |
-| APP1 (microSD) | 3–6 FPS | 0,2 ms |
+| ES5 | 3–6 FPS | 1,2–2,1 ms |
+| APP1 | 3–6 FPS | 0,2 ms |
 
 A cobra só muda de posição a cada passo, então os quadros por segundo seguem o
 ritmo do jogo, não o da tela: um quadro por passo. O ritmo máximo (12,5 passos

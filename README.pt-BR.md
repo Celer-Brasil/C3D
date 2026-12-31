@@ -4,7 +4,7 @@
 
 [English](README.md) · **Português (Brasil)** · [Guia da engine](docs/guide.pt-BR.md) · [Próximos passos](ROADMAP.md)
 
-**Crie cenas 3D no Godot 4 e execute-as no ESP32-S31.** Com o [plugin da C3D](examples/godot/README.md#experimentar-no-linux), você confere a prévia no editor e exporta um app do [CelerOS](https://github.com/Celer-Brasil/CelerOS) para o microSD. O plugin compila um subconjunto de GDScript para código nativo RISC-V. Na placa, a C3D usa o [perfil experimental CLRN](#compilar-para-o-celeros) e dispensa o Godot.
+**Crie cenas 3D no Godot 4 e execute-as no ESP32-S31.** Com o [plugin da C3D](examples/godot/README.md#experimentar-no-linux), você confere a prévia no editor e exporta um app do [CelerOS](https://github.com/Celer-Brasil/CelerOS) para a Loja ou o microSD. O plugin compila um subconjunto de GDScript para código nativo RISC-V. Na placa, a C3D usa o [perfil experimental CLRN](#compilar-para-o-celeros) e dispensa o Godot.
 
 ![Godot 4.8 com a prévia da C3D para a cena Docas, com o farol, a gaivota e as cargas no trapiche](docs/images/godot-docas.png)
 
@@ -68,7 +68,7 @@ Para [física 2D e 3D](docs/godot-physics.md), use os nós do Godot. A exportaç
 
 Experimente [Atol](examples/atol/README.md), um jogo de mundo aberto com navegação, exploração a pé, fabricação, patrulhas A*, combate naval, ciclo de dia e noite, sombras dinâmicas, reflexos na água, raios e orçamento de 10.000 triângulos por quadro. Execute `.venv/bin/python platforms/godot/export.py examples/atol --preview` para converter uma cópia temporária do projeto. Use `--check` para verificar compatibilidade ou `--zip build/godot/Atol.zip` para compilar para a S31. Importe somente projetos confiáveis.
 
-Os seis jogos que serviram de teste à engine viraram [jogos completos para a S31](docs/godot-examples.md), com controle de toque, 1024 × 600 e as medições na placa: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md) e [Campo Minado Godot](examples/campo-minado/README.md) já estão na Loja do CelerOS; [Archipel](examples/archipel/README.md) e [PinPal Bowling](examples/pinpal/README.md) vão por microSD.
+Os seis jogos que serviram de teste à engine viraram [jogos completos para a S31](docs/godot-examples.md), com controle de toque, 1024 × 600 e as medições na placa: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md), [Campo Minado Godot](examples/campo-minado/README.md), [Archipel](examples/archipel/README.md) e [PinPal Bowling](examples/pinpal/README.md): os seis estão na Loja do CelerOS como pacotes APP1 nativos (`main.clrn`, GDScript compilado pelo GDNC) e também instalam pelo microSD.
 
 No Godot 4.8, use **Projeto → Exportar → CelerOS S31** para gerar o ZIP
 completo para microSD. Os [exemplos](examples/godot/README.md) incluem

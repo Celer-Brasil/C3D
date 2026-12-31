@@ -25,7 +25,7 @@ a da S31 e a do Android; no PC ela fica oculta e o jogo usa o teclado.
 ## Exportar
 
 ```sh
-# Perfil APP1, em C++ nativo, para instalar pelo microSD (pasta NArchipel no ZIP)
+# Perfil APP1 (padrão), em C++ nativo: Loja e microSD (pasta NArchipel no ZIP)
 export GDNC=/caminho/para/gdnc
 .venv/bin/python platforms/godot/export.py examples/archipel --native-app --zip build/archipel-app1.zip
 
@@ -38,7 +38,7 @@ O perfil **APP1 passa com 0 erros e 0 avisos** e no `app_lint` do SDK
 `assets.bin` (100.618 bytes), `sound0.bin` (122.847 bytes) e as licenças do
 Bullet. Descompacte o ZIP na raiz do microSD para criar `/sd/apps/NArchipel`.
 
-O padrão deste jogo é o APP1. O perfil **ES5 da Loja ainda não aceita o jogo**.
+O padrão deste jogo é o APP1, e é ele que a Loja (3.5.1, Hub 0.15.18) e o microSD recebem. O perfil **ES5 ainda não aceita o jogo**.
 Em 2026-12-31 o acorde de toque `move_forward+jump` passou a valer também no ES5
 (`build2d.py` e `input2d.js`), e por isso o `--check` ES5 agora corre até o fim
 e lista o que falta (~1.000 itens):
@@ -58,7 +58,7 @@ e lista o que falta (~1.000 itens):
   `bullet.tscn` com `MeshInstance3D` não vira `rigid_template` no ES5) e o
   `GlowSprite` das moedas com transparência.
 
-O jogo vai para a S31 apenas pelo microSD (APP1).
+O jogo vai para a S31 em APP1, pela Loja e pelo microSD.
 
 ## Truques de desempenho
 
@@ -94,7 +94,7 @@ Aplicados pelo pipeline da C3D a partir do `c3d.export.json` do projeto:
 Medido na Guition S31 (CelerOS 1.22.0, API 70) com `celerctl top` e as janelas
 de três segundos do `C3D_PROFILE` no `kern.log`, na ilha inicial:
 
-| | APP1 (microSD) |
+| | APP1 |
 | --- | ---: |
 | Quadros por segundo | 6–10 FPS |
 | Tempo por quadro | 95 ms |

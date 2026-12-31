@@ -4,7 +4,7 @@
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Engine guide](docs/guide.md) · [Roadmap](ROADMAP.md)
 
-**Build 3D scenes in Godot 4 and run them on the ESP32-S31.** The [C3D plugin](examples/godot/README.md#english-quick-start) lets you preview a frame inside the editor and export a [CelerOS](https://github.com/Celer-Brasil/CelerOS) app for microSD. It compiles a subset of GDScript to native RISC-V code. On the board, C3D runs under the [experimental CLRN profile](#build-for-celeros) without the Godot runtime.
+**Build 3D scenes in Godot 4 and run them on the ESP32-S31.** The [C3D plugin](examples/godot/README.md#english-quick-start) lets you preview a frame inside the editor and export a [CelerOS](https://github.com/Celer-Brasil/CelerOS) app for the Store or microSD. It compiles a subset of GDScript to native RISC-V code. On the board, C3D runs under the [experimental CLRN profile](#build-for-celeros) without the Godot runtime.
 
 ![Godot 4.8 showing the C3D preview of Docas, with a lighthouse, a gull and cargo on the pier](docs/images/godot-docas.png)
 
@@ -68,7 +68,7 @@ Use Godot nodes for [2D and 3D physics](docs/godot-physics.md) (guide in Portugu
 
 Try [Atol](examples/atol/README.md), an open-world Godot game with sailing, on-foot exploration, crafting, A* patrols, naval combat, a day/night cycle, dynamic shadows, water reflections, lightning and a 10,000-triangle frame budget. Run `.venv/bin/python platforms/godot/export.py examples/atol --preview` to convert a temporary copy of the project. Use `--check` to check compatibility or `--zip build/godot/Atol.zip` to build for the S31. Only import trusted projects.
 
-The six games that tested the engine are now [complete games for the S31](docs/godot-examples.md) (guide in Portuguese), with touch controls, 1024 × 600 and on-board measurements: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md) and [Campo Minado Godot](examples/campo-minado/README.md) are already in the CelerOS Store; [Archipel](examples/archipel/README.md) and [PinPal Bowling](examples/pinpal/README.md) go through microSD.
+The six games that tested the engine are now [complete games for the S31](docs/godot-examples.md) (guide in Portuguese), with touch controls, 1024 × 600 and on-board measurements: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md), [Campo Minado Godot](examples/campo-minado/README.md), [Archipel](examples/archipel/README.md) and [PinPal Bowling](examples/pinpal/README.md) — all six are in the CelerOS Store as native APP1 packages (`main.clrn`, GDScript compiled by GDNC) and also install from the microSD.
 
 In Godot 4.8, use **Project → Export → CelerOS S31** to export a complete
 microSD ZIP. The [examples](examples/godot/README.md) include three presets

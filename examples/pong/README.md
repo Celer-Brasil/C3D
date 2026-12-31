@@ -29,10 +29,10 @@ A partir da raiz da C3D:
 # Os dois perfis de uma vez, mais o lint da Loja: ES5 em --apps-dir e APP1 em build/store/pong-app1.zip
 .venv/bin/python examples/store.py pong --apps-dir build/store/apps
 
-# Só o perfil ES5, o aceito pela Loja do CelerOS
+# Só o perfil ES5 (JS no Duktape)
 .venv/bin/python examples/store.py pong --no-app1
 
-# Só o APP1 (C++ nativo, microSD); GDNC é obrigatório
+# Só o APP1 (C++ nativo, Loja e microSD); GDNC é obrigatório
 export GDNC=/caminho/para/gdnc
 .venv/bin/python platforms/godot/export.py examples/pong --native-app --zip build/pong.zip
 ```
@@ -73,8 +73,8 @@ bola em jogo:
 
 | Perfil | Quadros por segundo | Present |
 | --- | ---: | ---: |
-| ES5 (Loja) | 13–16 FPS | — |
-| APP1 (microSD) | 23 FPS | 0,2 ms |
+| ES5 | 13–16 FPS | — |
+| APP1 | 23 FPS | 0,2 ms |
 
 Os dois ficam longe dos ~100 FPS do Pong original pelo motivo acima: o placar e
 os botões obrigam o ES5 a redesenhar a tela inteira a cada quadro e o APP1 a

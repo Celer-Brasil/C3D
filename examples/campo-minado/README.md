@@ -29,7 +29,7 @@ ajuste começa outra partida com a grade nova. **Novo jogo** repete a grade atua
 Na raiz da C3D:
 
 ```sh
-# Perfis ES5 (Loja) e APP1 (microSD) e lint da Loja
+# Perfis ES5 e APP1 (Loja e microSD) e lint da Loja
 export GDNC=/caminho/do/gdnc
 .venv/bin/python examples/store.py campo-minado --apps-dir build/store/apps
 
@@ -89,8 +89,8 @@ Difícil (16 × 30, 99 minas):
 
 | Perfil | Tabuleiro parado | Cada toque | Present |
 | --- | --- | --- | ---: |
-| ES5 (Loja) | 1 quadro/s (o relógio) | redesenha a tela | 0,2–0,4 ms |
-| APP1 (microSD) | 1 quadro/s (o relógio) | redesenha as casas que mudaram | 0,4 ms |
+| ES5 | 1 quadro/s (o relógio) | redesenha a tela | 0,2–0,4 ms |
+| APP1 | 1 quadro/s (o relógio) | redesenha as casas que mudaram | 0,4 ms |
 
 Abrir o centro do Difícil rodou sem erro nos dois perfis; no APP1 a partida
 também foi levada até "Explodiu!".
