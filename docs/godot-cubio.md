@@ -51,7 +51,7 @@ As três primeiras linhas são intervalos curtos na posição inicial. A última
 O projeto pede 120 passos por segundo. Com o máximo original de 8 por quadro, seriam necessários 15 FPS. A 11,6 FPS o limite teórico é 92,8 passos por segundo. Com o teto de 16 o contador mediu mediana de **119,98 Hz** e intervalo de 119,07 a 120,64 Hz. Aumentar o teto permite recuperar tempo em quadros longos, mas aumenta o custo potencial de um quadro. Mantenha o valor do projeto em cenas sem essa necessidade.
 
 - `C3D_APP_MAX_STEPS` substitui o limite apenas no APP1 3D com Bullet e aceita 1 a 32. A frequência do projeto continua igual. O teste de Cubio requer no mínimo 8.
-- `C3D_APP_OPT` aceita `s` (padrão), `2` e `3`. A otimização de velocidade aumenta o tamanho do módulo. Confira o teto de 512 KiB antes de distribuir.
+- `C3D_APP_OPT` aceita `s` (padrão), `2` e `3`. A otimização de velocidade aumenta o tamanho do módulo. Confira os [limites do carregador e da Loja](godot-native-app.md#limites-do-carregador) antes de distribuir.
 - `C3D_PROFILE=1` inclui o relatório por intervalo. Divida `fps_x100` e `hz_x100` por 100. Os custos médios por quadro estão em microssegundos. O movimento registrado em `body` usa milímetros.
 
 ## Cubio Orbit com câmera anticolisão e altímetro

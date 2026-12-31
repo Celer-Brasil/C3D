@@ -41,21 +41,21 @@ O [compilador](../platforms/godot/dynamics/build_native.py) fixa os commits, ger
 
 | Conteúdo de world.bin | Imagem em bytes | BSS em bytes | Relocações |
 |---|---:|---:|---:|
-| Box2D | 82.756 | 880.960 | 208 |
-| Bullet | 269.324 | 1.696.912 | 1.117 |
-| Ambos | 470.012 | 2.226.328 | 1.295 |
-| Ambos com veículo | 470.256 | 2.227.032 | 1.309 |
-| Ambos com malha deformável | 470.444 | 2.226.328 | 1.301 |
-| Ambos com veículo e malha deformável | 470.224 | 2.227.032 | 1.315 |
+| Box2D | 83.780 | 880.960 | 208 |
+| Bullet | 270.732 | 1.696.912 | 1.117 |
+| Ambos | 473.132 | 2.226.328 | 1.295 |
+| Ambos com veículo | 473.040 | 2.227.032 | 1.309 |
+| Ambos com malha deformável | 473.084 | 2.226.328 | 1.301 |
+| Ambos com veículo e malha deformável | 472.864 | 2.227.032 | 1.315 |
 
-Por padrão o compilador usa `-Os` com uma biblioteca e `-O2` com as duas. Para comparar, defina `C3D_DYNAMICS_OPT=s` ou `C3D_DYNAMICS_OPT=2` antes da exportação. A imagem exclui cabeçalho e tabela de relocações. A BSS inclui as arenas. Some o heap do interpretador, dados do app, atlas, modelos e renderizador. A tabela de corpos reserva 1.024 entradas compartilhadas. A capacidade real depende da cena e da memória disponível. Falha de alocação no solver encerra o módulo até ser descarregado.
+Por padrão o compilador usa `-Os` com uma biblioteca. Com as duas, usa `-O2` nos solvers e mantém a ponte e parte da inicialização do Box2D em `-Os`. Para comparar, defina `C3D_DYNAMICS_OPT=s` para priorizar tamanho ou `C3D_DYNAMICS_OPT=2` para estender `-O2` à ponte e a essas rotinas do Box2D. A imagem exclui cabeçalho e tabela de relocações. A BSS inclui as arenas. Some o heap do interpretador, dados do app, atlas, modelos e renderizador. A tabela de corpos reserva 1.024 entradas compartilhadas. A capacidade real depende da cena e da memória disponível. Falha de alocação no solver encerra o módulo até ser descarregado.
 
 ## Execução e otimizações
 
 - A árvore mantém a frequência e o máximo de passos por quadro do projeto. Os testes usam 60 e 90 Hz, inclusive simulando uma apresentação a 30 FPS. Um atraso grande ainda pode consumir o limite de passos e atrasar o jogo.
 - Box2D e Bullet compartilham um único `world.bin`, com espaços e alocadores independentes. A cena mista reserva 512 KiB para as alocações internas do Box2D e 1.536 KiB para Bullet e a ponte. O segundo slot CLRN recebe `c3d.bin`. O CelerOS 1.22.0, API 70, já fornece os dois slots e o worker de vídeo no perfil CLRN.
-- O limite de 512 KiB por pacote inclui os dois binários nativos e as relocações. O [teste de física avançada](../tests/advanced_physics.py) também compila as variantes mistas com apenas veículos ou apenas malhas deformáveis e soma o tamanho do renderizador exportado. A ponte usa otimização de tamanho em todos os pacotes mistos. Nos pacotes mistos com veículos, as implementações das juntas e do veículo também usam essa otimização. Nos pacotes mistos com malhas deformáveis, o compilador compacta também as rotinas do Box2D para tempo de impacto, distância e colisão com arestas.
-- O renderizador distribui geometria e faixas entre os dois núcleos. O [caminho XespV](../core/rgb565.inc) usa o hart 1 para expandir RGB565 em 2×. Confere alinhamento, região de memória e os pixels contra a conversão escalar. O outro núcleo usa código escalar. A [ficha técnica da Espressif](https://documentation.espressif.com/esp32-s31_datasheet_en.pdf#page=5) especifica SIMD em apenas um núcleo.
+- No perfil de instalação no SD usado nestes ensaios (`C3D_S31_IMAGE_KIB=1024`), o orçamento é de **1 MiB** para os arquivos nativos somados, incluindo cabeçalhos e relocações. O [teste de física avançada](../tests/advanced_physics.py) verifica também as variantes com apenas veículos ou apenas malhas deformáveis. A Loja conserva o teto de 512 KiB. Consulte os [limites do carregador](godot-native-app.md#limites-do-carregador).
+- O renderizador distribui geometria e faixas entre os dois núcleos. O [caminho XespV](../core/rgb565.inc) usa o hart 1 para expandir RGB565 em 2× e 4×. Confere alinhamento, região de memória e os pixels contra a conversão escalar. O outro núcleo usa código escalar. A [ficha técnica da Espressif](https://documentation.espressif.com/esp32-s31_datasheet_en.pdf#page=5) especifica SIMD em apenas um núcleo.
 - O primeiro quadro grava o fundo com profundidade para câmeras fixas elegíveis. São 600 KiB adicionais. Os comandos do canvas são compostos depois que os pintores terminam e antes da troca dos buffers. Há até 512 comandos por quadro, contando cada glifo do atlas.
 - A ponte lê apenas componentes alterados em Q16.16. O exportador evita consultar os campos de cada corpo quando não encontra scripts, animações ou controladores que possam alterar a pose ou as propriedades físicas. A simulação continua executando os passos e os sinais.
 - O solver EPA de Bullet exigia 19.152 bytes de pilha no RV32. Seu espaço temporário reutilizável passou para a BSS e o compilador registrou 624 bytes para essa função. Em firmwares anteriores, a pilha do worker de vídeo podia cair na LP RAM. O autoteste vetorial usa a memória privada de cada pintor. As duas correções foram verificadas na placa após reinicializações durante os testes.
@@ -283,12 +283,12 @@ Maiores erros absolutos de posição por componente medidos no computador, arred
 | Cenário | 2D (px) | GodotPhysics3D (mm) | Jolt Physics (mm) |
 |---|---:|---:|---:|
 | Rampas e repouso | 0,007 | 0,636 | 0,10 |
-| Queda da borda direita | 0,011 | 0,048 | 1,81 |
-| Queda da borda esquerda | 0,009 | 0,215 | 1,61 |
-| Pilha de três caixas | 0,026 | 0,016 | 0,016 |
-| Pilha deslocada | 0,003 | 0,016 | 0,015 |
-| Pilha de quatro com velocidade lateral | 0,069 | 0,016 | 0,016 |
-| Pilha de quatro com massas diferentes | 0,041 | 0,016 | 0,016 |
+| Queda da borda direita | 0,005 | 0,048 | 1,81 |
+| Queda da borda esquerda | 0,005 | 0,215 | 1,61 |
+| Pilha de três caixas | 0,009 | 0,016 | 0,016 |
+| Pilha deslocada | 0,002 | 0,016 | 0,015 |
+| Pilha de quatro com velocidade lateral | 0,004 | 0,016 | 0,016 |
+| Pilha de quatro com massas diferentes | 0,004 | 0,016 | 0,016 |
 | Impactos móveis | 0,003 | 0,035 | 0,15 |
 | Passagem com folga | 0,003 | 0,03 | 0,27 |
 
@@ -302,7 +302,7 @@ Em `Top3`, a velocidade lateral da referência passa de −0,04385 m/s no passo 
 
 No perfil Jolt, o [adaptador de contatos](../platforms/godot/dynamics/jolt_face.h) ordena os pares de uma coluna pela chave das formas, recorta as faces e reaproveita os impulsos anteriores. Cada iteração aplica atrito no centro da região de contato, limita a torção pela carga e distância de cada ponto ao centro e resolve as quatro forças normais. A ordem dos vértices afeta a propagação do movimento. No primeiro passo de cada contato, o solver usa os pontos no espaço global diretamente. Ele grava as coordenadas locais para reutilização nos passos seguintes. O caminho especializado usa quatro pontos por par. Contatos incompletos seguem no solver geral do Bullet. O BranchLab verifica a ordem dos pares após remoções e a correção de impactos profundos.
 
-Na primeira pilha de quatro caixas, o topo inverte o movimento no passo 6 com Jolt. O erro máximo de posição de `Crown3` caiu de 31,18 para menos de 0,016 mm e o de velocidade caiu de 0,177 para menos de 0,000027 m/s. Na segunda pilha, `Peak3` inverte o movimento em Z no passo 4. O erro de posição ficou abaixo de 0,016 mm nas quatro camadas. Em 2D, o maior desvio de velocidade da segunda pilha foi 0,741 px/s. As quatro pilhas 3D usam os mesmos limites nos dois perfis.
+Na primeira pilha de quatro caixas, o topo inverte o movimento no passo 6 com Jolt. O erro máximo de posição de `Crown3` caiu de 31,18 para menos de 0,016 mm e o de velocidade caiu de 0,177 para menos de 0,000027 m/s. Na segunda pilha, `Peak3` inverte o movimento em Z no passo 4. O erro de posição ficou abaixo de 0,016 mm nas quatro camadas. Em 2D, o maior desvio de velocidade da segunda pilha caiu de 0,741 para menos de 0,00154 px/s. Nas quatro pilhas do SupportLab, o maior desvio foi de 0,00158 px/s em `Top2`. O limite por componente passou a 0,003 px/s e 0,00004 rad/s. O teste também verifica o sentido da velocidade e da rotação dos quatro topos sempre que a leitura supera a resolução de Q16.16. Em 60 passos, a referência muda o sentido lateral seis vezes em `Crown2` e oito em `Peak2`. As quatro pilhas 3D usam os mesmos limites nos dois perfis.
 
 O teste adicional no computador repete a primeira pilha oito vezes na mesma cena com Jolt. As bases ficam entre 0 e −70 m de altura e os pares de contato recebem IDs diferentes. Há cinco inversões de movimento por topo em 60 passos. A segunda inversão ocorre no passo 17, 18 ou 19, conforme a pilha. O comparador verifica o sentido em cada passo e admite velocidade zero quando a magnitude da referência está abaixo da resolução de 1/65.536 m/s. Os maiores desvios nos 32 corpos ficaram abaixo de 0,056 mm, 0,00035 m/s, 0,000038 rad e 0,00019 rad/s.
 
@@ -318,9 +318,47 @@ O [BranchLab](../tests/fixtures/branch_physics/world.tscn) acompanha 13 corpos m
 - O [script](../tests/fixtures/branch_physics/world.gd) chama `queue_free()` nos topos `Fresh2` e `Fresh3` nos passos 12 e 32. Nos passos 14 e 34, instancia novas cenas com os mesmos nomes. O teste verifica a marca de remoção, a ausência dos nós no passo seguinte e a identidade das novas instâncias. O perfil Jolt reutiliza primeiro o último identificador liberado e incrementa sua geração. Isso muda a ordem de resolução dos contatos e o instante em que o topo inverte o movimento. O exportador JS aceita o corpo 3D pré-carregado com filhos de colisão simples, sem outra cena renderizada.
 - `Hit` e `Drop` chegam à base com velocidades iniciais de 30 e 10 m/s. `Overlap` começa com 15 cm de interpenetração. O Box2D aplica o viés sobre a separação dos polígonos sem o corte anterior em 20 cm. O perfil Jolt corrige a posição e a orientação por ponto após integrar as velocidades. A projeção preserva a folga de 2 cm, limita a profundidade corrigida por iteração e respeita `position_steps` e `baumgarte_stabilization_factor`. A execução extra no computador usa três iterações e fator 0,1.
 
-Uma [segunda variante](../tests/fixtures/branch_physics/middle/world.gd) remove as caixas do meio, `Layer2` e `Layer3`, nos passos 12 e 32 e as repõe nos passos 13 e 33. O topo cai por um passo, enquanto a base continua no chão. O perfil Jolt conserva a carga do contato que permaneceu ativo e usa a ordem dos identificadores para escolher qual face recortar ao restabelecer o apoio. Na caixa superior, isso reduziu o erro máximo de posição de 0,388 para 0,020 mm e o de velocidade de 0,00616 para 0,000086 m/s. Com GodotPhysics3D, a velocidade angular da nova caixa ainda diverge até 0,00862 rad/s no passo 34. Em 2D, o erro de posição do topo nessa variante chega a 0,0828 px.
+Uma [segunda variante](../tests/fixtures/branch_physics/middle/world.gd) remove as caixas do meio, `Layer2` e `Layer3`, nos passos 12 e 32 e as repõe nos passos 13 e 33. O topo cai por um passo, enquanto a base continua no chão. O perfil Jolt conserva a carga do contato que permaneceu ativo e usa a ordem dos identificadores para escolher qual face recortar ao restabelecer o apoio. Na caixa superior, isso reduziu o erro máximo de posição de 0,388 para 0,020 mm e o de velocidade de 0,00616 para 0,000086 m/s. Com GodotPhysics3D, o topo e a caixa recém-criada podem se tocar antes que ela alcance a base. O [solver](../platforms/godot/dynamics/contacts.h) integra os dois corpos livres uma vez por passo e preserva o contato da base com o piso. Ao remover um apoio, mantém a integração em eixo e ângulo durante toda a queda livre e invalida os impulsos do apoio removido. Isso evita que uma conversão intermediária para quaternion mude o canto que recebe o primeiro impulso.
 
-No total, as 15 execuções diferenciais no computador cobrem 209.736 componentes. Um [teste de estresse](../tests/complex_physics.js) adicional reinicia apenas o contador de eventos a cada 20 passos e mantém o mesmo mundo Jolt por 260 trocas de apoio. Ele verifica a remoção, a identidade dos novos nós e a presença de valores finitos ao atravessar a volta da geração de 8 bits. A comparação numérica com o Godot cobre os primeiros 60 passos de cada cenário.
+O Godot usa a [ordem de visita da árvore de colisões](https://github.com/godotengine/godot/blob/6b1d9928d/core/math/bvh_public.inc) e [percorre as restrições da ilha](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_step_3d.cpp). Em uma coluna linear com um corpo acima do elo recriado, o C3D pode percorrer primeiro o ramo inferior. Para isso mantém a ordem de uma folha móvel, com seis bytes por entrada e uma troca por passo. Para decidir se visita antes a caixa que cai ou o apoio novo, o adaptador acompanha a [caixa envolvente da forma](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_collision_object_3d.cpp#L143-L168) e a [margem da árvore de colisões](https://github.com/godotengine/godot/blob/6b1d9928d/core/math/bvh_pair.inc#L59-L67). Quando a caixa sai dos limites da folha, o ramo superior ganha prioridade. A posição da folha sobrevive à remoção do apoio, mas a carga antiga é descartada. Essa aproximação não reproduz uma árvore com várias folhas. Acima de 128 corpos móveis permanece a ordem por altura.
+
+No [Box2D adaptado](../platforms/godot/dynamics/build_native.py), os retângulos quase horizontais usam o eixo de menor penetração. O recorte segue o [plano do canto incidente do GodotPhysics2D](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_collision_solver_2d_sat.cpp). Em uma pilha, os pontos seguem a ordem tangencial. Quando muda o identificador da aresta, o solver ainda pode reaproveitar o impulso se os pontos correspondentes estiverem a até 1 cm. Quando a inclinação relativa ultrapassa o [limiar de apoio por segmento do Godot](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_shape_2d.h#L54), a nova carga atua em um vértice. O [histórico do par](../platforms/godot/dynamics/stack_contact.h) guarda até duas normais independentes e os pontos locais nas duas caixas. Um ponto anterior ainda pode transmitir força por mais um passo. A base mantém a correção acumulada com o piso mesmo quando a coluna se desfaz. A correção de posição da pilha é calculada em deslocamentos locais para reduzir o erro de arredondamento longe da origem. O histórico ocupa 84 bytes por par de polígonos antes do alinhamento do alocador. Cada corpo do Box2D guarda ainda dois vetores e uma marca de validade, cerca de 20 bytes com alinhamento de quatro bytes.
+
+| Erro máximo por componente no computador | Anterior | Atual |
+|---|---:|---:|
+| Velocidade de `High2` | 1,6503 px/s | 0,00148 px/s |
+| Velocidade de `Cargo2` | 0,35623 px/s | 0,00132 px/s |
+| Posição de `Fresh2` após trocar o meio | 0,0828 px | 0,00142 px |
+| Velocidade de `Fresh2` após trocar o meio | 0,3491 px/s | 0,00151 px/s |
+| Velocidade angular de `Layer3` com GodotPhysics3D | 0,00862 rad/s | 0,000016 rad/s |
+
+Os valores atuais foram arredondados para cima. No passo 34, a referência de `Layer3` gira a +0,00846 rad/s em Z. No passo 35, inverte para −0,00548 rad/s. O comparador verifica o sentido nos três eixos de `Layer3` e `Fresh3` quando a velocidade angular ultrapassa a resolução de 1/65.536 rad/s.
+
+A [terceira variante](../tests/fixtures/branch_physics/middle/repeat.gd) usa GodotPhysics3D e retira a caixa três vezes, com intervalo de 20 passos. A primeira remoção ocorre a partir do passo 2 e a última reposição precisa caber nos 60 passos. A suíte cobre todas as 171 combinações de um a dezoito passos sem apoio. O teste compara a queda do topo com a velocidade anterior, o amortecimento e a gravidade enquanto houver separação vertical em relação à base. Na varredura mais longa o topo pode bater diretamente na base. Nesse caso, continuam valendo as comparações de todos os componentes e do sentido do movimento e da rotação.
+
+O [solver de pilhas em pixels](../platforms/godot/dynamics/pixel_stack.h) mantém os centros, as velocidades e os impulsos nas unidades do GodotPhysics2D entre passos. Ele projeta os [vértices transformados](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_shape_2d.h) antes de escolher a face, preserva a ordem em empates e invalida os pontos quando a colisão é desativada. A [integração](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_body_2d.cpp#L605-L616) soma a correção de posição à velocidade no fim de cada passo. A [correção no centro de massa](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_body_pair_2d.cpp#L561) só atua acima de 0,001 px/s.
+
+A seleção é automática por ilha. Exige retângulos centrados, sem juntas, restituição, esteiras ou CCD, com contato de apoio e rotação livre nos corpos móveis. A ponte usa mais bits fracionários para gravidade, amortecimento e atrito sem chamadas JS adicionais. As demais ilhas mantêm a resolução em metros com os campos em Q16.16. O Box2D continua responsável pela detecção de contatos, pelo repouso e pela publicação do estado.
+
+No perfil GodotPhysics3D, a caixa pode voltar inclinada e tocar o apoio com uma quina ou uma aresta. Para as pilhas quase verticais, o [adaptador do Bullet](../platforms/godot/dynamics/sliding_face.h) subtrai os extremos dos [intervalos projetados](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_shape_3d.cpp#L289-L298) em cada eixo candidato, identifica o [tipo de apoio da caixa](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_shape_3d.cpp#L308) e recorta os pontos de contato. Até π/4, o [integrador](../platforms/godot/dynamics/contacts.h) usa os mesmos polinômios no computador e na S31. Uma operação de multiplicação e soma fundidas preserva o resíduo do termo quadrático do cosseno. Para rotações a partir de 0,2 rad, o seno inclui termos até a potência 11. Essa mudança corrige a rotação residual da base nas fases 4 e 7 com treze passos de ausência. Em uma colisão oblíqua, uma diferença de um bit na rotação pode mudar qual ponto volta a transmitir o impulso.
+
+| Primeira remoção e duração da ausência | Erro máximo na coluna | Antes | Agora |
+|---|---|---:|---:|
+| Passo 3, três passos | Velocidade 2D | 26,29482 px/s | 0,00153 px/s |
+| Passo 3, três passos | Velocidade angular 3D | 0,15546 rad/s | 0,000016 rad/s |
+| Passo 4, quatro passos | Velocidade 2D | 28,29500 px/s | 0,00152 px/s |
+| Passo 4, quatro passos | Velocidade angular 3D | 0,000363 rad/s | 0,000016 rad/s |
+| Passo 3, cinco passos | Velocidade 2D | 0,14052 px/s | 0,00153 px/s |
+| Passo 3, cinco passos | Velocidade angular 3D | 0,181498 rad/s | 0,000016 rad/s |
+| Passo 12, seis passos | Velocidade angular 3D | 0,595986 rad/s | 0,000016 rad/s |
+| Passo 3, sete passos | Velocidade 2D | 32,76274 px/s | 0,00153 px/s |
+| Passo 3, sete passos | Velocidade angular 3D | 0,876027 rad/s | 0,000016 rad/s |
+| Passo 10, dez passos | Velocidade 2D | 69,17994 px/s | 0,00153 px/s |
+| Passo 10, dez passos | Velocidade angular 3D | 0,360330 rad/s | 0,000016 rad/s |
+
+Os máximos da tabela foram arredondados para cima. Nas 171 combinações e três cadências, os maiores erros na coluna foram inferiores a 0,001587 px/s de velocidade linear em 2D e a 0,000016 rad/s de velocidade angular em 3D. Os limites em 2D para a coluna com troca do meio continuam em 0,003 px, 0,003 px/s, 0,00004 rad e 0,00004 rad/s.
+
+Cada sequência da terceira variante compara 14.040 componentes menos 54 por passo de ausência em cada cadência. Somando as três variantes, o BranchLab executa 528 comparações de trajetórias no computador e verifica 7.227.576 componentes. Um [teste de estresse](../tests/complex_physics.js) reinicia apenas o contador de eventos a cada 20 passos e mantém o mesmo mundo por 260 trocas de apoio em cada perfil 3D. Ele verifica a remoção, a identidade dos novos nós e a presença de valores finitos, inclusive ao atravessar a volta da geração de 8 bits do Jolt. A comparação numérica com o Godot cobre os primeiros 60 passos de cada cenário.
 
 A tabela mostra o maior erro de posição por componente no computador, em milímetros, na variante que substitui o topo.
 
@@ -332,18 +370,71 @@ A tabela mostra o maior erro de posição por componente no computador, em milí
 | Hit3 | 173,122 | 0,012 | 51,653 | 0,013 |
 | Overlap3 | 81,995 | 0,013 | 22,745 | 0,013 |
 
-Em 2D, o erro de posição de `Hit2` caiu de 7,911 para 0,00134 px. Na variante que substitui o topo, o maior desvio residual de posição ocorreu em `High2`, com 0,07584 px no passo 7. A velocidade chegou a divergir em 1,6503 px/s no passo 5. O topo inverteu o movimento no passo 6 nos dois motores. Ainda falta verificar combinações de apoios inclinados, juntas, restituição e detecção contínua de colisão em pilhas ramificadas.
+Em 2D, o erro de posição de `Hit2` caiu de 7,911 para 0,00134 px. Na variante que substitui o topo, o desvio máximo de posição de `High2` caiu de 0,07584 para 0,00151 px. O topo inverteu o movimento no passo 6 nos dois motores. Ainda falta verificar combinações de apoios inclinados, juntas, restituição e detecção contínua de colisão em pilhas ramificadas.
 
-Execute `.venv/bin/python tests/complex_physics.py --branch` ou o teste CTest `branch_physics`. Com `--s31 build/branch-lab`, o comando gera os diagnósticos `GodotPhysics3D/GBranchLab` e `JoltPhysics/GBranchLab` para o cartão SD. Os diagnósticos da caixa do meio usam os mesmos nomes dentro de `middle/`. Instale uma variante por vez.
+Execute `.venv/bin/python tests/complex_physics.py --branch` ou o teste CTest `branch_physics`. Com `--s31 build/branch-lab`, o comando gera os diagnósticos `GodotPhysics3D/GBranchLab` e `JoltPhysics/GBranchLab` para o cartão SD. Os diagnósticos da caixa do meio usam os mesmos nomes dentro de `middle/`. Em `repeat/GodotPhysics3D/GBranchLab`, o teste remove o apoio nos passos 3, 23 e 43 e o repõe nos passos 8, 28 e 48. Instale uma variante por vez.
 
-Na S31, os dois perfis passaram nos 60 passos das duas variantes. Cada captura mostra os erros máximos de posição por corpo. Os valores abaixo são os maiores da cena, arredondados como no painel.
+Para reproduzir uma fase, use `--replay FASE AUSÊNCIA` no lugar de `--branch`. A opção aceita `--s31` e gera apenas a variante escolhida. Para comparar todas as fases de uma faixa no computador, use `--sweep MÍNIMO MÁXIMO`. A varredura mantém as tolerâncias da suíte, lista os pares divergentes ao final e retorna erro se houver qualquer divergência.
 
-| Caixa recriada | Maior erro em 2D | GodotPhysics3D | Jolt |
+A varredura `--sweep 5 10` passou de 57 para 69 aprovações em 69 combinações. Os 12 casos corrigidos fazem parte de `--branch`. Em `--replay 4 7`, o erro máximo de orientação da coluna 2D caiu de 0,00004556 para menos de 0,000016 rad. Na terceira reposição, `Layer2` muda de inclinação entre os passos 54 e 55 e `Fresh2` continua inclinada para o outro lado. Em `--replay 13 7`, o sinal da velocidade angular de `Fresh3` em X agora acompanha a referência, positivo no passo 22 e negativo no 23. Em `--replay 2 12`, a projeção dos vértices evita uma troca do eixo de contato que afetava a rotação de `Layer2` no passo 58.
+
+A varredura `--sweep 14 18` passou de 6 para 15 aprovações em 15 combinações. Todas fazem parte de `--branch` com as tolerâncias originais. A última coluna indica as fases em que a simulação antes divergia do Godot.
+
+| Passos sem apoio | Antes | Agora | Primeira remoção |
+|---|---:|---:|---|
+| 14 | 4/5 | 5/5 | 3 |
+| 15 | 1/4 | 4/4 | 2, 3 e 4 |
+| 16 | 0/3 | 3/3 | 2, 3 e 4 |
+| 17 | 1/2 | 2/2 | 2 |
+| 18 | 0/1 | 1/1 | 2 |
+
+Em `--replay 2 15`, o topo 2D ainda cai a mais de 350 px/s no passo 58 e passa pela lateral do apoio. O solver testa os quatro eixos dos retângulos, recorta os segmentos pela tangente e percorre o restante da coluna a partir do piso quando o contato superior se torna lateral. O [limite de correção angular por impulso](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_2d/godot_body_2d.h) restringe o incremento positivo em 2D. Em [3D](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_body_3d.h), restringe o comprimento do vetor. Ambos usam π/8 por passo de integração para calcular esse limite.
+
+Em `--replay 3 14`, a caixa envolvente do topo 3D alcança a da base antes do contato direto. O adaptador considera essa sobreposição na ordem de resolução. Nas colisões profundas ou inclinadas, testa até [15 eixos de separação](https://github.com/godotengine/godot/blob/6b1d9928d/modules/godot_physics_3d/godot_collision_solver_3d_sat.cpp#L1069-L1115). Se o apoio voltar enquanto o topo toca a base, podem coexistir dois apoios ou três pares móveis formando um triângulo. Em `--replay 3 16`, a ordem desses pares e do contato com o piso altera a rotação no passo 60. O integrador arredonda o termo de correção relativo do seno antes de multiplicá-lo pelo ângulo.
+
+Em `--replay 2 18`, o arredondamento das quatro componentes do quaternion em Q16.16 afetava a rotação de `Fresh3`. A [ponte JS](../platforms/godot/dynamics/bridge.js) divide pelo quadrado da norma ao extrair os ângulos, tanto na leitura sob demanda quanto na atualização em lote, com as mesmas quatro leituras nativas.
+
+Na S31, a variante com troca do meio após um passo passou nos 60 passos dos dois perfis na medição anterior. Cada captura mostra o erro máximo de posição por corpo. A tabela distingue essas medições das anteriores, feitas com outros binários.
+
+| Medição na S31 | Maior erro em 2D | GodotPhysics3D | Jolt |
 |---|---:|---:|---:|
-| Topo | 0,075843 px | [0,073 mm](images/physics-s31-branch-godot.png) | [0,016 mm](images/physics-s31-branch-jolt.png) |
-| Meio | 0,082764 px | [0,073 mm](images/physics-s31-middle-godot.png) | [0,020 mm](images/physics-s31-middle-jolt.png) |
+| Topo, anterior | 0,075843 px | [0,073 mm](images/physics-s31-branch-godot.png) | [0,016 mm](images/physics-s31-branch-jolt.png) |
+| Meio, anterior | 0,082764 px | [0,073 mm](images/physics-s31-middle-godot.png) | [0,020 mm](images/physics-s31-middle-jolt.png) |
+| Meio, um passo | 0,007935 px | [0,073 mm](images/physics-s31-recover-godot.png) | [0,020 mm](images/physics-s31-recover-jolt.png) |
 
-A execução com troca do topo usou 475.224 bytes de física e 45.108 bytes de renderização. Com o ajuste para troca do apoio, o módulo de física ocupa 475.320 bytes, deixando 3.860 bytes livres no limite nativo de 512 KiB. O diagnóstico mede a trajetória. A taxa de quadros em jogo requer um benchmark separado.
+Na [S31 com três passos sem apoio](images/physics-s31-gap.png), o diagnóstico exibiu o erro máximo por componente de velocidade linear 2D e velocidade angular 3D. Nos 60 passos, os três corpos da coluna ficaram em até 0,001524 px/s e 0,000015 rad/s nos valores exibidos com seis casas. As outras pilhas têm limites próprios. Em `High3`, por exemplo, o desvio angular chegou a 0,000921 rad/s. Todos os componentes passaram nas respectivas tolerâncias. Este ensaio mede trajetórias. Para medir a taxa de quadros em jogo, use o benchmark de carga.
+
+Na [S31 com cinco passos sem apoio](images/physics-s31-gap5.png), a primeira remoção ocorreu no passo 3. Nos 60 passos, os maiores erros exibidos na coluna foram 0,001522 px/s e 0,000015 rad/s. Essa medição precede a mudança do polinômio de seno.
+
+Na [S31 com sete passos sem apoio](images/physics-s31-gap7.png), a primeira remoção também ocorreu no passo 3. O primeiro ensaio divergiu no passo 32 em `Fresh2`. A [implementação de seno da placa](../platforms/godot/dynamics/port.cpp) agora soma a correção de ângulos pequenos diretamente ao ângulo, evitando arredondar primeiro o fator próximo de um. O maior erro de velocidade na coluna 2D caiu de 0,098987 para 0,001525 px/s. Em 3D, o erro angular exibido ficou em até 0,000015 rad/s. Os 60 passos passaram com `C3D_DYNAMICS_OPT=2`.
+
+Os testes de sete passos com a [primeira remoção no passo 4](images/physics-s31-gap7-phase4.png) e [no passo 13](images/physics-s31-gap7-phase13.png) passaram na S31 com 26 corpos e 60 passos por teste. Os máximos exibidos na coluna foram 0,001518 e 0,001522 px/s, respectivamente, e 0,000015 rad/s em ambas as fases. Essas capturas precedem o ajuste de projeção dos vértices 2D para quedas de doze passos.
+
+Na [S31 com doze passos sem apoio](images/physics-s31-gap12-phase2.png), o primeiro teste da fase 2 ultrapassou a tolerância de velocidade vertical de `Layer2` no passo 58. O [cálculo de atan2 na placa](../platforms/godot/dynamics/port.cpp) agora recupera o resíduo da divisão ao calcular ângulos pequenos. O maior erro de velocidade de `Layer2` caiu de 0,004360 para 0,001474 px/s. Os 60 passos passaram antes da alteração do integrador 3D para treze passos.
+
+Na [S31 com treze passos sem apoio](images/physics-s31-gap13-phase7.png), a primeira remoção ocorreu no passo 7. Os 26 corpos passaram nos 60 passos com o integrador atualizado e `C3D_DYNAMICS_OPT=2`. Na coluna, os maiores erros exibidos foram 0,001739 px/s de velocidade linear 2D e 0,000015 rad/s de velocidade angular 3D.
+
+As medições seguintes usam o mesmo `world.bin` com `C3D_DYNAMICS_OPT=2` no SD da S31. Cada execução compara os 26 corpos por 60 passos. Os máximos exibidos abaixo consideram apenas `Root`, `Layer` e `Fresh`, arredondados a seis casas. A varredura das 171 combinações foi feita no computador.
+
+| Passos sem apoio | Primeira remoção | Erro de velocidade 2D | Erro de velocidade angular 3D |
+|---|---:|---:|---:|
+| [15](images/physics-s31-gap15-phase2.png) | 2 | 0,001517 px/s | 0,000016 rad/s |
+| [16](images/physics-s31-gap16-phase3.png) | 3 | 0,001518 px/s | 0,000015 rad/s |
+| [18](images/physics-s31-gap18-phase2.png) | 2 | 0,001747 px/s | 0,000015 rad/s |
+
+O pacote local inclui o renderizador de 45.120 bytes, os cabeçalhos e as relocações. As duas compilações excedem a cota de 512 KiB da Loja. A folga considera o orçamento de 1 MiB usado na validação do pacote local.
+
+| Compilação do BranchLab | Imagem de física | Arquivo de física | Soma com renderizador | Folga do pacote local |
+|---|---:|---:|---:|---:|
+| Padrão | 489.836 B | 495.144 B | 540.264 B | 508.312 B |
+| `C3D_DYNAMICS_OPT=2` | 527.772 B | 533.080 B | 578.200 B | 470.376 B |
+
+```bash
+C3D_S31_IMAGE_KIB=1024 C3D_DYNAMICS_OPT=2 .venv/bin/python tests/complex_physics.py --branch --s31 build/branch-lab
+C3D_S31_IMAGE_KIB=1024 C3D_DYNAMICS_OPT=2 .venv/bin/python tests/complex_physics.py --replay 4 7 --s31 build/branch-gap7
+.venv/bin/python tests/complex_physics.py --sweep 14 18
+C3D_S31_IMAGE_KIB=1024 C3D_DYNAMICS_OPT=2 .venv/bin/python tests/complex_physics.py --replay 3 16 --s31 build/branch-gap16
+```
 
 ## Como medir
 

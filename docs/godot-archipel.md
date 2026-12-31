@@ -2,7 +2,40 @@
 
 Archipel é um teste do [Platformer 3D do Godot](https://github.com/godotengine/godot-demo-projects/tree/64e8cd6dd1495acf1dfa1461d632b9b18abeab0e/3d/platformer), sob licença MIT. O [gerador](../tests/godot_archipel.py) confere os arquivos pela identificação Git e produz uma cena editável. Mantém as 2.921 células da grade, os quatro inimigos, o jogador e as 73 moedas nas posições de origem. Os scripts do jogo continuam em GDScript no projeto e são compilados para C++ e RISC-V no aplicativo da S31.
 
-## Reprodução
+## Projeto original
+
+Para testar o jogo completo, use a opção abaixo com as [ferramentas APP1](godot-native-app.md), a biblioteca meshoptimizer e os templates do Godot.
+
+```sh
+.venv/bin/python tests/godot_archipel.py --original --all build/platformer
+```
+
+O [manifesto](../tests/fixtures/platformer_full/files.json) fixa a revisão de 143 arquivos do projeto e da licença MIT. A cópia inclui todas as cenas e scripts, sem as duas entradas de divulgação da pasta `screenshots`. O teste acrescenta apenas `c3d.export.json` à raiz do jogo. Para usar um checkout local da mesma revisão, acrescente `--local /caminho/para/godot-demo-projects`.
+
+O diretório de saída contém o projeto editável, as versões Linux, Windows e Android de depuração, o relatório `platformer.json`, capturas e o aplicativo da S31. Para testar na placa, descompacte `platformer.zip` e instale a pasta completa `NPlatformer3D` no microSD. Os arquivos de áudio e geometria acompanham o módulo nativo.
+
+O APP1 inicia com 626 nós. Os oito scripts geram 29 funções nativas. Cada projétil usa seis nós. A reserva automática de 650 nós permite manter três projéteis e criar o quarto até a remoção adiada do mais antigo. O perfil preserva os 120 Hz e o teto de oito passos por quadro do projeto. O orçamento de envio e a capacidade do rasterizador são de 12.000 triângulos. O pacote com cubemaps precisou de 5.004.608 bytes contíguos, ou 5.008.704 com telemetria. Esses limites não indicam uma taxa de quadros na placa.
+
+No PC, o teste com sanitizadores compara as poses de duas moedas, os 73 eventos de coleta, as emissões, o contador, a visibilidade e sete amostras da animação do projétil com o Godot. A sequência posiciona o jogador nas moedas para provocar colisões. Uma segunda sequência usa o joystick e os botões para avançar, saltar, disparar quatro vezes e voltar à posição inicial. O teste confirma a leitura de `assets.bin` durante a abertura e nenhuma leitura adicional desse arquivo durante o percurso.
+
+O brilho das 73 moedas usa uma única textura de 16 × 16. A placa de texto do cenário testa a profundidade e desaparece com a distância. A sombra do jogador usa o gradiente de origem. O céu usa seis faces de 64 × 64 e as sete sondas de reflexão usam 16 × 16 por face. A exportação grava 69 KiB de dados RGB565 comprimidos em aproximadamente 12 KiB no SD. O teste compara os centros das seis faces com a câmera do Godot 4.8 em OpenGL, com tolerância de 22 níveis por canal para a conversão de cor. Com tempo e câmera fixos, substituir as sete sondas pelo reflexo do céu alterou 2.352 pixels. Ao reativar as sondas, a imagem coincidiu byte a byte com a inicial.
+
+### Medição do projeto original na S31
+
+O perfil com telemetria abriu do microSD no CelerOS 1.22.0 com heap Duktape do aplicativo em zero. O botão de disparo elevou a contagem de 626 para 632 nós. Após deslocamento pelo controle de toque, a contagem voltou a 626. O áudio registrou uma interrupção em 495.901 amostras.
+
+| Vista | FPS | Triângulos enviados | Desenho 3D | Passos de física/s |
+|---|---:|---:|---:|---:|
+| Inicial, três janelas | 11,24 a 11,25 | 5.114 | 34,4 a 34,5 ms | 90 |
+| Após deslocamento, uma janela | 6,62 | 9.478 | 54,9 ms | 53 |
+
+Não houve descarte por capacidade nessas janelas de aproximadamente três segundos. As duas vistas têm cargas diferentes. Para 46,2 FPS, o quadro inteiro teria de caber em 21,65 ms. A comparação das 73 coletas continua sendo feita no PC.
+
+O APK com o mesmo projeto abriu em Vulkan Mobile no emulador Android 36.1 e respondeu ao controle de movimento. O executável Windows foi exportado e identificado como PE32+ x86-64. A execução no Windows continua pendente.
+
+O encerramento automático após 120 quadros no Linux deixou quatro reproduções de `enemy/robot_walk.wav` ativas. O mesmo aviso ocorreu ao executar o projeto de origem no Godot 4.8. A comparação de referência silencia os sons no processo de teste. Os arquivos exportados mantêm o áudio.
+
+## Reprodução da versão reduzida
 
 Com as [ferramentas APP1](godot-native-app.md), a biblioteca meshoptimizer e os templates do Godot instalados, execute na raiz do repositório.
 

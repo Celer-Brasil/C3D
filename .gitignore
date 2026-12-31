@@ -5,3 +5,5 @@ __pycache__/
 *.ppm
 *.elf
 *.bin
+/logs/
+/.video_agent/

@@ -60,11 +60,15 @@ Run `.venv/bin/python platforms/godot/export.py /path/to/game --all build/game` 
 
 See [native themes and controls](docs/godot-ui.md) and [RigidBody Character 3D with dynamic instances](docs/godot-rigidbody.md) (guides in Portuguese).
 
+The S31 joins that flow like any other target, with optimizations the export picks on its own. The [twenty compatibility improvements](docs/godot-compat.md) (in Portuguese) cover `--doctor`, `--devices` and `--report`, adaptive resolution, the InputMap as the S31 input bus, Panel, ProgressBar and Sprite2D frames in the 2D profile, short sound effects and XespV at the 4× scale too.
+
 Use Godot nodes for [2D and 3D physics](docs/godot-physics.md) (guide in Portuguese). The S31 exporter selects Box2D, Bullet or both and preserves the project's physics tick rate. [DualLab](tests/fixtures/mixed_physics/project.godot) uses a 2D signal to swing a 3D door. Node and script support is partial.
 
 [Simplify a Quaternius rig and convert animations for C3D](docs/rigging.md) in the Godot editor or on the command line (guide in Portuguese).
 
 Try [Atol](examples/atol/README.md), an open-world Godot game with sailing, on-foot exploration, crafting, A* patrols, naval combat, a day/night cycle, dynamic shadows, water reflections, lightning and a 10,000-triangle frame budget. Run `.venv/bin/python platforms/godot/export.py examples/atol --preview` to convert a temporary copy of the project. Use `--check` to check compatibility or `--zip build/godot/Atol.zip` to build for the S31. Only import trusted projects.
+
+The six games that tested the engine are now [complete games for the S31](docs/godot-examples.md) (guide in Portuguese), with touch controls, 1024 × 600 and on-board measurements: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md) and [Campo Minado Godot](examples/campo-minado/README.md) are already in the CelerOS Store; [Archipel](examples/archipel/README.md) and [PinPal Bowling](examples/pinpal/README.md) go through microSD.
 
 In Godot 4.8, use **Project → Export → CelerOS S31** to export a complete
 microSD ZIP. The [examples](examples/godot/README.md) include three presets

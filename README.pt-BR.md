@@ -60,11 +60,15 @@ Use `.venv/bin/python platforms/godot/export.py caminho/do/jogo --all build/jogo
 
 Veja [temas e controles nativos](docs/godot-ui.md) e [RigidBody Character 3D com instâncias dinâmicas](docs/godot-rigidbody.md).
 
+A S31 entra nesse fluxo como qualquer destino, com otimizações que a exportação decide sozinha. Consulte as [vinte melhorias de compatibilidade](docs/godot-compat.md): diagnóstico com `--doctor`, `--devices` e `--report`, resolução adaptativa, InputMap como barramento de entrada da S31, Panel, ProgressBar e quadros de Sprite2D no perfil 2D, efeitos de áudio curtos e XespV também na ampliação 4×.
+
 Para [física 2D e 3D](docs/godot-physics.md), use os nós do Godot. A exportação para a S31 seleciona Box2D, Bullet ou ambos e mantém a frequência do projeto. O [DualLab](tests/fixtures/mixed_physics/project.godot) usa um sinal 2D para mover uma porta 3D. A cobertura dos nós e dos scripts ainda é parcial.
 
 [Simplifique um esqueleto da Quaternius e converta animações para a C3D](docs/rigging.md) no editor do Godot ou pela linha de comando.
 
 Experimente [Atol](examples/atol/README.md), um jogo de mundo aberto com navegação, exploração a pé, fabricação, patrulhas A*, combate naval, ciclo de dia e noite, sombras dinâmicas, reflexos na água, raios e orçamento de 10.000 triângulos por quadro. Execute `.venv/bin/python platforms/godot/export.py examples/atol --preview` para converter uma cópia temporária do projeto. Use `--check` para verificar compatibilidade ou `--zip build/godot/Atol.zip` para compilar para a S31. Importe somente projetos confiáveis.
+
+Os seis jogos que serviram de teste à engine viraram [jogos completos para a S31](docs/godot-examples.md), com controle de toque, 1024 × 600 e as medições na placa: [Maré Alta](examples/mare-alta/README.md), [Pong](examples/pong/README.md), [Snake Godot](examples/snake/README.md) e [Campo Minado Godot](examples/campo-minado/README.md) já estão na Loja do CelerOS; [Archipel](examples/archipel/README.md) e [PinPal Bowling](examples/pinpal/README.md) vão por microSD.
 
 No Godot 4.8, use **Projeto → Exportar → CelerOS S31** para gerar o ZIP
 completo para microSD. Os [exemplos](examples/godot/README.md) incluem

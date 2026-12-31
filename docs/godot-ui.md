@@ -2,6 +2,27 @@
 
 Abra [Maré Alta](../tests/fixtures/theme/project.godot) no Godot e edite o recurso `Theme` do nó raiz. A cena é um exemplo de menu. **Mostrar rota** muda a legenda, mantém o botão selecionado e habilita **Zarpar**. Ao zarpar, os dois botões somem. Um único script controla a interação no Godot e no perfil [APP1](godot-native-app.md).
 
+## Controles padrões sem Theme
+
+Uma cena feita só com as ferramentas do editor, sem criar um `Theme`, já exporta com o visual do tema padrão do Godot 4. Esse tema é semitransparente: painéis e botões são `#1a1a1a` com 60% de alfa, a barra de progresso mistura um fundo de 30% com um preenchimento branco de 40%. No perfil 2D ES5 o exportador entrega os estilos que o Godot resolve e o runtime mistura com `System.setAlpha` (API 59, incluída na API 62 que o perfil já exige), com cantos arredondados por `fillRoundRect`. No canvas 3D em lote, que não tem `setAlpha`, cada estilo usa a cor já achatada contra o que fica atrás, calculada na exportação. Os ícones do tema passam pelo mesmo fundo, porque o atlas só conhece recorte binário. A exceção é o preenchimento do `ProgressBar`, que entra opaco, na cor achatada sobre o fundo da própria barra, que no Godot ele sempre cobre: direto no painel da S31 a mistura do `setAlpha` lê o pixel de trás com um `readRect` que esse painel não implementa, e o preenchimento some.
+
+| Controle | O que os dois perfis desenham a partir do tema |
+| --- | --- |
+| Panel e PanelContainer | Fundo com alfa, raio dos quatro cantos e espessuras de borda |
+| Button | Estilos `normal`, `pressed` e `disabled` pelo estado do toque, com a cor da fonte de cada estado |
+| ProgressBar | Fundo com alfa e raio; preenchimento até o valor, opaco e já achatado sobre o fundo da barra |
+| HSlider | Trilho e área com a altura mínima do estilo, o grabber normal, destacado com o dedo e desabilitado |
+| CheckBox e CheckButton | Ícones `unchecked`, `checked` e as variantes desabilitadas; a caixa à esquerda, o interruptor à direita |
+| HSeparator e VSeparator | Traço do `StyleBoxLine` centralizado como no Godot |
+
+No APP1 a mistura RGB565 agora arredonda em vez de truncar. Um botão do tema padrão sobre o painel saía `(24, 32, 24)` e sai `(32, 32, 32)`; o Godot mostra `(34, 34, 34)`. O [teste do tema padrão](../tests/godot_default_ui.py) compara os dois perfis com a captura do Godot 4.8 antes e depois de marcar os toggles e mover o slider. No APP1 o erro absoluto médio por canal fica abaixo de 1,1 no painel, nos botões e no slider; o botão desabilitado mistura duas camadas em 5 bits e admite até 8. O módulo de teste tem 35.320 bytes.
+
+```sh
+xvfb-run -a -s '-screen 0 1024x600x24' .venv/bin/python tests/godot_default_ui.py build/ui-padrao
+```
+
+Ainda não têm paridade: `OptionButton`, `MenuButton`, `LineEdit`, `SpinBox`, `ItemList`, `Tree`, `RichTextLabel` e `TabContainer` param a exportação com diagnóstico; o estado de hover usa o estilo normal, porque na tela de toque ele só existe com o dedo; e o texto do perfil ES5 continua na fonte do sistema.
+
 ## Como criar um tema compatível
 
 1. No Inspetor do nó raiz, crie um `Theme`. Defina as cores e os tamanhos em Label e Button. Os filhos herdam as definições. Para títulos, use `LabelSettings` e configure a fonte, o tamanho, a cor, o contorno e o deslocamento da sombra.
@@ -74,6 +95,12 @@ Com a extensão opcional `CELER_APP_TOUCH_V1` do firmware, o APP1 acompanha até
 `Input.is_action_just_pressed()` e `Input.is_action_just_released()` guardam as transições por ação. A consulta em `_physics_process` vale por um passo e a consulta em `_process` vale pelo quadro. Ler uma transição em um deles preserva a leitura no outro. Quando o jogo recebe uma pressão e uma soltura entre passos, as duas consultas retornam verdadeiro no próximo passo, mesmo que `is_action_pressed()` já retorne falso. Uma mudança feita durante um passo de física altera o estado imediatamente e aparece como transição no passo seguinte. Chamar `Input.action_press("jump", 0.0)` mantém a ação pressionada com intensidade zero.
 
 O [teste de ações](../tests/fixtures/action_edges/main.gd) compara o mesmo GDScript no Godot e em C++ com física a 60 Hz e apresentação a 30 e 120 FPS. O [teste do Archipel](../tests/fixtures/platformer_archipel/replay.cpp) exercita um toque curto no botão de salto e na área que combina salto e avanço. Um contato que começa e termina antes que o firmware entregue uma amostra ao APP1 continua fora do alcance do módulo.
+
+### Ações de toque em GDScript
+
+Quando um `TouchScreenButton` muda de estado, o APP1 atualiza `Input` e envia um `InputEventAction` antes do sinal `pressed` ou `released`. Os atalhos do exportador também geram o evento e têm prioridade sobre as áreas transparentes da cena que ficam embaixo deles. Um arraste que permanece sobre o mesmo atalho mantém o estado sem repetir a pressão.
+
+Use `event.is_action_pressed("cycle_camera")` em `_input` ou `_unhandled_input` para reagir uma vez à pressão. Já `Input.is_action_pressed("cycle_camera")` continua verdadeiro enquanto o dedo estiver sobre o atalho, inclusive ao receber o evento de um segundo dedo. As ações digitais expõem `action`, `pressed` e `strength`. O APP1 percorre os nós em ordem inversa e só envia a ação a `_unhandled_input` se ela não tiver sido consumida em `_input`. Essa cobertura se limita à entrada de toque do perfil nativo.
 
 ### Joystick analógico em GDScript
 
