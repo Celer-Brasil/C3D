@@ -76,6 +76,8 @@ def glb(path, budget, atlas):
             att=part["attributes"]
             pts=access(att["POSITION"])@mat[:3,:3].T+mat[:3,3]
             indices=access(part["indices"]).ravel() if "indices" in part else np.arange(len(pts))
+            if indices.dtype.kind not in "ui" or indices.size%3 or (indices.size and indices.max()>=len(pts)) or not np.isfinite(pts).all():
+                raise ValueError(f"Primitiva inválida: {path}")
             triangles.append(indices.astype(np.uint32)+sum(map(len,positions)))
             positions.append(pts)
             material=g["materials"][part["material"]] if "material" in part else {}
@@ -88,7 +90,7 @@ def glb(path, budget, atlas):
                 if "source" not in texture:
                     if isinstance(atlas,str):
                         import base64
-                        image=np.frombuffer(base64.b64decode(atlas),np.uint8).reshape(64,64,3)
+                        image=np.frombuffer(base64.b64decode(atlas),np.uint8,count=64*64*3).reshape(64,64,3)
                         u,v=(access(att["TEXCOORD_0"])*64).astype(int).T%64
                         rgb*=(image[v,u]/255.)**2
                     else:
@@ -134,11 +136,14 @@ def glb(path, budget, atlas):
 def landscape():
     m=mesh()
     # One reusable grid. The controller samples the terrain around the player.
+    # Each core only projects its own vertices. Duplicate the joining row.
     for y in range(17):
+        if y==9:
+            m.verts.extend(m.verts[-17:])
         for x in range(17):
             m.verts.append((((x-8)*1.8,(y-8)*1.8,0),(0,0,1),0))
             if x and y:
-                i=y*17+x
+                i=len(m.verts)-1
                 for f in [(i-18,i-17,i-1),(i-1,i-17,i)]:
                     m.faces.append((*f,(48,87,24),DOUBLE))
     m.cuts=[(0,0),(153,256)]

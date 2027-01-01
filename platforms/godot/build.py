@@ -521,6 +521,13 @@ def package(scene, out):
             metadata[-1]["combat"] = True
         if program[0].dialogue:
             metadata[-1]["dialogue"] = True
+    campaign = levels[0].get("campaign")
+    if campaign:
+        if len(levels)!=1 or len(settings[0]["objects"])!=1 or not native:
+            raise ValueError("A campanha requer um único herói APP1")
+        from platforms.godot import vael
+        models.update(vael.library(campaign))
+        programs[0][0].draw[:] = ["campaignHUD(screen);"]
     path = out / "models.bin"
     # Normais nunca consultadas em malhas inteiramente sem iluminacao.
     # Zerar esses bytes antes do LZ4 sem alterar os indices ou a precisao.
@@ -528,6 +535,8 @@ def package(scene, out):
         if not getattr(model, "reflective", False) and all(face[4] & GLOW for face in model.faces):
             model.verts = [(p, (0, 0, 0), bone) for p, _, bone in model.verts]
     index = write_pack(path, models)
+    if campaign:
+        vael.emit(campaign,models,index,out.parent)
     tree_ram = flora.finish(path, models, index, out.parent)
     if path.stat().st_size + tree_ram >= 1024 * 1024:
         raise ValueError("models.bin precisa ter menos de 1 MiB no total.")
@@ -552,6 +561,9 @@ def package(scene, out):
     arena = 896 + (128 if capacity > 4000 else 0)
     arena += (max(0, capacity - 5000) * 100 + 1023) // 1024
     scripts = bundle.native(programs, commands, large, capacity)
+    if campaign:
+        scripts = "#define C3D_VAEL\n#ifdef C3D_DECLARE_STATE\nstatic void campaignHUD(CelerScreen&);\n#endif\n" + scripts
+        wide = True
     scripts = fauna.prepare(levels, out.parent) + scripts
     grids = [o["motion"] for item in levels for o in item.get("objects", [])
              if o.get("motion", {}).get("kind") == "water" and "cells" in o["motion"]]

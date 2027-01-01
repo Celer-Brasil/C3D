@@ -4,6 +4,9 @@
 #include "core.cpp"
 #include "../celeros/app_frame.h"
 #include "../../core/lz4.inc"
+#ifdef C3D_VAEL
+#include "vael/runtime.h"
+#endif
 
 namespace addon {
 struct Level {
@@ -229,9 +232,13 @@ extern "C" uint32_t core_app(CelerAppFrame* frame) {
         ready=true;
     }
     const Level& scene=levels[level];
+#ifdef C3D_VAEL
+    campaign::sample(f);
+#else
     if (input.sample(f,scene)) return 1;
 #if defined(APP_INPUT) && defined(CELER_APP_INPUT_V1)
     input.bus(f,scene);
+#endif
 #endif
     // Empty ticks yield to CelerOS. Keep input edges until a frame is due.
     if (int32_t(f.nowMs-deadline)<0 || (!first && f.nowMs-last<25)) return 0;
@@ -245,10 +252,16 @@ extern "C" uint32_t core_app(CelerAppFrame* frame) {
     deadline+=33;
     if (++fraction==3) { ++deadline; fraction=0; }
     input.orbit(scene);
+#ifdef C3D_VAEL
+    if (campaign::prepare(f, input.axes, input.actions, first)) return 1;
+#endif
 #ifdef C3D_INPUT_TRACE
     C3D_INPUT_TRACE(min(dt,200u)|input.actions,int32_t(input.axes));
 #endif
     unsigned result=core_step(arena,min(dt,200u)|input.actions,int32_t(input.axes));
+#ifdef C3D_VAEL
+    campaign::update(f,state(arena));
+#endif
     input.actions=0;
     unsigned next=(result>>1)&127;
     if (!(result&1) || next>=sizeof(levels)/sizeof(*levels)) return 6;
