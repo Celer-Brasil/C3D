@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://ball.gd" id="2"]
@@ -6,6 +6,8 @@
 [ext_resource type="Texture2D" path="res://ball.svg" id="4"]
 [ext_resource type="Texture2D" path="res://paddle.svg" id="5"]
 [ext_resource type="Texture2D" path="res://net.svg" id="6"]
+[ext_resource type="Texture2D" path="res://pause.svg" id="7"]
+[ext_resource type="Texture2D" path="res://pause-pressed.svg" id="8"]
 
 [sub_resource type="RectangleShape2D" id="paddle"]
 size = Vector2(22, 100)
@@ -21,24 +23,52 @@ size = Vector2(1044, 40)
 
 [sub_resource type="StyleBoxFlat" id="panel"]
 bg_color = Color(0.09, 0.11, 0.17, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.2, 0.25, 0.36, 1)
 corner_radius_top_left = 26
 corner_radius_top_right = 26
 corner_radius_bottom_right = 26
 corner_radius_bottom_left = 26
+shadow_color = Color(0, 0.01, 0.04, 0.6)
+shadow_size = 12
+shadow_offset = Vector2(0, 6)
 
 [sub_resource type="StyleBoxFlat" id="normal"]
 content_margin_left = 32.0
 content_margin_right = 32.0
-bg_color = Color(0.9, 0.93, 0.96, 1)
+bg_color = Color(0.3, 0.95, 1, 1)
 corner_radius_top_left = 14
 corner_radius_top_right = 14
 corner_radius_bottom_right = 14
 corner_radius_bottom_left = 14
+shadow_color = Color(0, 0.03, 0.08, 0.55)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="hover"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+bg_color = Color(0.5, 0.97, 1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.9, 1, 1, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0.03, 0.08, 0.55)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
 
 [sub_resource type="StyleBoxFlat" id="pressed"]
 content_margin_left = 32.0
 content_margin_right = 32.0
-bg_color = Color(0.3, 0.9, 0.95, 1)
+bg_color = Color(0.68, 1, 1, 1)
 corner_radius_top_left = 14
 corner_radius_top_right = 14
 corner_radius_bottom_right = 14
@@ -48,36 +78,98 @@ corner_radius_bottom_left = 14
 content_margin_left = 32.0
 content_margin_right = 32.0
 bg_color = Color(0.16, 0.19, 0.27, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.24, 0.28, 0.38, 1)
 corner_radius_top_left = 14
 corner_radius_top_right = 14
 corner_radius_bottom_right = 14
 corner_radius_bottom_left = 14
 
-[sub_resource type="StyleBoxFlat" id="quiet"]
+[sub_resource type="StyleBoxFlat" id="alt_normal"]
 content_margin_left = 32.0
 content_margin_right = 32.0
-bg_color = Color(0.13, 0.16, 0.24, 1)
+bg_color = Color(1, 0.45, 0.95, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0.03, 0.08, 0.55)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="alt_hover"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+bg_color = Color(1, 0.6, 0.97, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.87, 1, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0.03, 0.08, 0.55)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="alt_pressed"]
+content_margin_left = 32.0
+content_margin_right = 32.0
+bg_color = Color(1, 0.74, 0.99, 1)
 corner_radius_top_left = 14
 corner_radius_top_right = 14
 corner_radius_bottom_right = 14
 corner_radius_bottom_left = 14
 
 [sub_resource type="Theme" id="theme"]
-Button/colors/font_color = Color(0.07, 0.09, 0.14, 1)
+Button/colors/font_color = Color(0.05, 0.08, 0.14, 1)
 Button/colors/font_disabled_color = Color(0.53, 0.6, 0.68, 1)
-Button/colors/font_focus_color = Color(0.07, 0.09, 0.14, 1)
-Button/colors/font_hover_color = Color(0.07, 0.09, 0.14, 1)
+Button/colors/font_focus_color = Color(0.05, 0.08, 0.14, 1)
+Button/colors/font_hover_color = Color(0.05, 0.08, 0.14, 1)
 Button/colors/font_hover_pressed_color = Color(0.03, 0.18, 0.22, 1)
 Button/colors/font_pressed_color = Color(0.03, 0.18, 0.22, 1)
-Button/font_sizes/font_size = 24
+Button/font_sizes/font_size = 22
 Button/styles/disabled = SubResource("disabled")
-Button/styles/hover = SubResource("normal")
+Button/styles/hover = SubResource("hover")
 Button/styles/hover_pressed = SubResource("pressed")
 Button/styles/normal = SubResource("normal")
 Button/styles/pressed = SubResource("pressed")
-Label/colors/font_color = Color(0.74, 0.84, 0.85, 1)
-Label/font_sizes/font_size = 21
+Label/colors/font_color = Color(0.72, 0.8, 0.9, 1)
+Label/font_sizes/font_size = 22
 Panel/styles/panel = SubResource("panel")
+
+[sub_resource type="LabelSettings" id="title"]
+font_size = 72
+font_color = Color(0.96, 0.99, 1, 1)
+outline_size = 2
+outline_color = Color(0.3, 0.95, 1, 1)
+shadow_color = Color(0, 0.03, 0.08, 0.6)
+shadow_offset = Vector2(0, 4)
+
+[sub_resource type="LabelSettings" id="heading"]
+font_size = 40
+font_color = Color(0.96, 0.99, 1, 1)
+outline_size = 1
+outline_color = Color(1, 0.45, 0.95, 1)
+shadow_color = Color(0, 0.03, 0.08, 0.6)
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="LabelSettings" id="score_left"]
+font_size = 64
+font_color = Color(0.55, 0.96, 1, 1)
+shadow_color = Color(0, 0.03, 0.08, 0.6)
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="LabelSettings" id="score_right"]
+font_size = 64
+font_color = Color(1, 0.62, 0.96, 1)
+shadow_color = Color(0, 0.03, 0.08, 0.6)
+shadow_offset = Vector2(0, 3)
 
 [node name="Pong" type="Node2D"]
 script = ExtResource("1")
@@ -155,39 +247,36 @@ theme = SubResource("theme")
 [node name="LeftScore" type="Label" parent="Hud"]
 layout_mode = 0
 offset_left = 260.0
-offset_top = 6.0
+offset_top = 0.0
 offset_right = 420.0
-offset_bottom = 110.0
-theme_override_colors/font_color = Color(0.42, 0.46, 0.55, 1)
-theme_override_font_sizes/font_size = 76
+offset_bottom = 88.0
 text = "0"
+label_settings = SubResource("score_left")
 horizontal_alignment = 1
 vertical_alignment = 1
+
 
 [node name="RightScore" type="Label" parent="Hud"]
 layout_mode = 0
 offset_left = 604.0
-offset_top = 6.0
+offset_top = 0.0
 offset_right = 764.0
-offset_bottom = 110.0
-theme_override_colors/font_color = Color(0.42, 0.46, 0.55, 1)
-theme_override_font_sizes/font_size = 76
+offset_bottom = 88.0
 text = "0"
+label_settings = SubResource("score_right")
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="PauseBtn" type="Button" parent="Hud"]
+
+[node name="PauseBtn" type="TextureButton" parent="Hud"]
 layout_mode = 0
-offset_left = 444.0
-offset_top = 10.0
-offset_right = 580.0
-offset_bottom = 74.0
+offset_left = 480.0
+offset_top = 12.0
+offset_right = 544.0
+offset_bottom = 76.0
 focus_mode = 0
-theme_override_colors/font_color = Color(0.74, 0.84, 0.85, 1)
-theme_override_colors/font_hover_color = Color(0.74, 0.84, 0.85, 1)
-theme_override_styles/normal = SubResource("quiet")
-theme_override_styles/hover = SubResource("quiet")
-text = "Pausa"
+texture_normal = ExtResource("7")
+texture_pressed = ExtResource("8")
 
 [node name="Over" type="Control" parent="."]
 visible = false
@@ -198,60 +287,67 @@ theme = SubResource("theme")
 
 [node name="Card" type="Panel" parent="Over"]
 layout_mode = 0
-offset_left = 312.0
-offset_top = 150.0
-offset_right = 712.0
-offset_bottom = 470.0
+offset_left = 292.0
+offset_top = 140.0
+offset_right = 732.0
+offset_bottom = 480.0
 
 [node name="Heading" type="Label" parent="Over"]
 layout_mode = 0
-offset_left = 332.0
-offset_top = 172.0
-offset_right = 692.0
-offset_bottom = 232.0
-theme_override_colors/font_color = Color(1, 0.965, 0.865, 1)
-theme_override_font_sizes/font_size = 36
+offset_left = 312.0
+offset_top = 180.0
+offset_right = 712.0
+offset_bottom = 236.0
 text = "Jogador 1 venceu!"
+label_settings = SubResource("heading")
 horizontal_alignment = 1
 vertical_alignment = 1
 
+
 [node name="Detail" type="Label" parent="Over"]
 layout_mode = 0
-offset_left = 332.0
-offset_top = 238.0
-offset_right = 692.0
-offset_bottom = 278.0
-theme_override_font_sizes/font_size = 22
+offset_left = 312.0
+offset_top = 242.0
+offset_right = 712.0
+offset_bottom = 274.0
 text = "7 x 0"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+
 [node name="Again" type="Button" parent="Over"]
 layout_mode = 0
-offset_left = 352.0
-offset_top = 296.0
-offset_right = 672.0
-offset_bottom = 362.0
+offset_left = 324.0
+offset_top = 300.0
+offset_right = 700.0
+offset_bottom = 364.0
 focus_mode = 0
 text = "Jogar de novo"
 
+
 [node name="Resume" type="Button" parent="Over"]
-visible = false
 layout_mode = 0
-offset_left = 352.0
-offset_top = 296.0
-offset_right = 672.0
-offset_bottom = 362.0
+offset_left = 324.0
+offset_top = 300.0
+offset_right = 700.0
+offset_bottom = 364.0
 focus_mode = 0
+visible = false
 text = "Continuar"
+
 
 [node name="Menu" type="Button" parent="Over"]
 layout_mode = 0
-offset_left = 352.0
-offset_top = 378.0
-offset_right = 672.0
-offset_bottom = 444.0
+offset_left = 324.0
+offset_top = 376.0
+offset_right = 700.0
+offset_bottom = 440.0
 focus_mode = 0
+theme_override_styles/disabled = SubResource("disabled")
+theme_override_styles/hover = SubResource("alt_hover")
+theme_override_styles/hover_pressed = SubResource("alt_pressed")
+theme_override_styles/normal = SubResource("alt_normal")
+theme_override_styles/pressed = SubResource("alt_pressed")
 text = "Menu"
 
 [node name="Start" type="Control" parent="."]
@@ -262,71 +358,78 @@ theme = SubResource("theme")
 
 [node name="Card" type="Panel" parent="Start"]
 layout_mode = 0
-offset_left = 262.0
+offset_left = 232.0
 offset_top = 70.0
-offset_right = 762.0
-offset_bottom = 530.0
+offset_right = 792.0
+offset_bottom = 526.0
 
 [node name="Title" type="Label" parent="Start"]
 layout_mode = 0
-offset_left = 282.0
-offset_top = 92.0
-offset_right = 742.0
-offset_bottom = 186.0
-theme_override_colors/font_color = Color(1, 0.965, 0.865, 1)
-theme_override_font_sizes/font_size = 76
+offset_left = 256.0
+offset_top = 96.0
+offset_right = 768.0
+offset_bottom = 196.0
 text = "Pong"
+label_settings = SubResource("title")
 horizontal_alignment = 1
 vertical_alignment = 1
 
+
 [node name="Subtitle" type="Label" parent="Start"]
 layout_mode = 0
-offset_left = 282.0
-offset_top = 188.0
-offset_right = 742.0
-offset_bottom = 226.0
-theme_override_colors/font_color = Color(0.56863, 0.91765, 0.83137, 1)
-theme_override_font_sizes/font_size = 22
+offset_left = 256.0
+offset_top = 200.0
+offset_right = 768.0
+offset_bottom = 231.0
+theme_override_colors/font_color = Color(1, 0.75, 0.96, 1)
 text = "Primeiro a fazer 7 pontos vence"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+
 [node name="OnePlayer" type="Button" parent="Start"]
 layout_mode = 0
-offset_left = 332.0
-offset_top = 252.0
-offset_right = 692.0
+offset_left = 312.0
+offset_top = 256.0
+offset_right = 712.0
 offset_bottom = 324.0
 focus_mode = 0
 text = "1 Jogador"
 
+
 [node name="TwoPlayers" type="Button" parent="Start"]
 layout_mode = 0
-offset_left = 332.0
-offset_top = 340.0
-offset_right = 692.0
-offset_bottom = 412.0
+offset_left = 312.0
+offset_top = 336.0
+offset_right = 712.0
+offset_bottom = 404.0
 focus_mode = 0
+theme_override_styles/disabled = SubResource("disabled")
+theme_override_styles/hover = SubResource("alt_hover")
+theme_override_styles/hover_pressed = SubResource("alt_pressed")
+theme_override_styles/normal = SubResource("alt_normal")
+theme_override_styles/pressed = SubResource("alt_pressed")
 text = "2 Jogadores"
+
 
 [node name="Hint1" type="Label" parent="Start"]
 layout_mode = 0
-offset_left = 282.0
-offset_top = 426.0
-offset_right = 742.0
-offset_bottom = 490.0
+offset_left = 256.0
+offset_top = 424.0
+offset_right = 768.0
+offset_bottom = 476.0
 theme_override_font_sizes/font_size = 18
-text = "Arraste o dedo no seu lado da tela para mover a raquete.
-No teclado: W e S à esquerda, setas à direita."
+text = "Arraste o dedo no seu lado da tela para mover a raquete.\nNo teclado: W e S à esquerda, setas à direita."
 horizontal_alignment = 1
 vertical_alignment = 1
 
+
 [node name="Hint2" type="Label" parent="Start"]
 layout_mode = 0
-offset_left = 282.0
-offset_top = 486.0
-offset_right = 742.0
-offset_bottom = 514.0
+offset_left = 256.0
+offset_top = 476.0
+offset_right = 768.0
+offset_bottom = 502.0
 theme_override_font_sizes/font_size = 18
 text = "P ou Esc pausa a partida."
 horizontal_alignment = 1
