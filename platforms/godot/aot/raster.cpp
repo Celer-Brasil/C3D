@@ -20,17 +20,20 @@ extern "C" bool unpackBlock(const uint8_t *, unsigned, uint8_t *, unsigned);
 #include "sd_unpack.h"
 #endif
 
+#ifndef C3D_FLORA_RAM
+#define C3D_FLORA_RAM 0u
+#endif
 #ifdef C3D_APP_ARENA
 static_assert(alignof(c3d::State) <= 64);
 extern "C" {
 struct RasterArena { uint32_t magic, bytes; uint8_t* base; };
 static_assert(sizeof(RasterArena) == 12);
 __attribute__((used, externally_visible))
-volatile RasterArena c3d_raster_arena = {0x314d4152, (c3d::kArena + modelBytes + 255u) & ~255u, nullptr};
+volatile RasterArena c3d_raster_arena = {0x314d4152, (c3d::kArena + modelBytes + C3D_FLORA_RAM + 255u) & ~255u, nullptr};
 }
 #define arena (c3d_raster_arena.base)
 #else
-alignas(c3d::State) static uint8_t arena[c3d::kArena + modelBytes];
+alignas(c3d::State) static uint8_t arena[c3d::kArena + modelBytes + C3D_FLORA_RAM];
 #endif
 static bool haveBackground;
 #ifdef C3D_ATMOSPHERE
@@ -908,7 +911,9 @@ static uint32_t drawFrame(uint16_t *pixels, int stride, int dt, int *rect, Celer
 // Reuse the engine's geometry and strip workers. The IO prefix belongs to
 // this private arena and borrows the optional APP1 callbacks for one tick.
 extern "C" uint32_t rasterDraw(CelerAppFrame *frame, int *rect, uint32_t *ticks) {
-#ifdef C3D_GRID_FIRST
+#ifdef C3D_BIOME
+    if (!core_step(arena, frame->deltaMs, 0)) return 0;
+#elif defined(C3D_GRID_FIRST)
     // Re-evaluate distance ranges after APP1 has supplied this frame's eye.
     if (!core_step(arena, 0, 0))
         return 0;

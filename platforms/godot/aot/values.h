@@ -155,6 +155,60 @@ template <int N> struct TextBuffer {
     }
 };
 using Buffer = TextBuffer<STRING_BYTES>;
+// Texto de um float como no Godot: sem casas além do necessário e com ".0" nos
+// inteiros. O Godot grava doubles com 14 dígitos; o APP1 só tem float.
+void floatText(Buffer &buf, float x) {
+    if (x != x) {
+        buf.put("nan");
+        return;
+    }
+    if (x > 3.4028235e38f || x < -3.4028235e38f) {
+        buf.put(x < 0 ? "-inf" : "inf");
+        return;
+    }
+    bool negative = x < 0;
+    float mag = negative ? -x : x;
+    if (mag >= 1000000000.f) {
+        // Acima de 2^24 todo float é inteiro: dobra a mantissa em blocos de 1e9,
+        // sem 64 bits nem rotinas de libgcc (a S31 é freestanding).
+        uint32_t bits;
+        __builtin_memcpy(&bits, &mag, 4);
+        unsigned blocks[5] = {unsigned((bits & 0x7FFFFF) | 0x800000)};
+        int count = 1;
+        for (int shift = int((bits >> 23) & 255) - 127 - 23; shift > 0; shift--) {
+            unsigned carry = 0;
+            for (int i = 0; i < count; i++) {
+                unsigned v = blocks[i] * 2 + carry;
+                blocks[i] = v % 1000000000u;
+                carry = v / 1000000000u;
+            }
+            if (carry)
+                blocks[count++] = carry;
+        }
+        if (negative)
+            buf.add('-');
+        buf.digits(int(blocks[count - 1]));
+        for (int i = count - 2; i >= 0; i--)
+            buf.digits(int(blocks[i]), 9);
+        buf.put(".0");
+        return;
+    }
+    int start = buf.n;
+    if (mag < 1e-5f) {
+        // Nove casas para os muito pequenos, que o fixed() de seis zeraria.
+        unsigned scaled = unsigned(mag * 1e9f + 0.5f);
+        if (negative)
+            buf.add('-');
+        buf.put("0.");
+        buf.digits(int(scaled), 9);
+    } else {
+        buf.fixed(x, 6, 0);
+    }
+    while (buf.n > start && buf.b[buf.n - 1] == '0')
+        buf.b[--buf.n] = 0;
+    if (buf.b[buf.n - 1] == '-' || buf.b[buf.n - 1] == '.')
+        buf.add('0');
+}
 struct List {
     int offset, count, cap;
     bool marked;
@@ -263,6 +317,48 @@ void append(V v, V x) {
     }
     heap[bank][l.offset + l.count++] = x;
 }
+// Chaves de Dictionary e o `in` dos contêineres comparam o tipo junto, como o
+// hash do Godot: [2].has(2.0) é falso embora 2 == 2.0.
+bool keyEqual(const V &a, const V &b) {
+    if (a.vector() || b.vector())
+        return a.vector() && b.vector() && a.t == b.t && a.x == b.x && a.y == b.y;
+    if (a.t == REAL || b.t == REAL)
+        return a.t == b.t && a.x == b.x;
+    return a.t == b.t && a.i == b.i && a.x == b.x;
+}
+// x[i] = v com o receptor variável: um Dictionary guarda a chave e troca ou
+// acrescenta o par; qualquer outro tipo usa o índice numérico.
+void setIndex(V &v, V index, V value) {
+    if (v.t == DICT) {
+        for (int i = 0; i + 1 < length(v); i += 2)
+            if (keyEqual(index, at(v, i))) {
+                heap[bank][list(v).offset + i + 1] = value;
+                return;
+            }
+        append(v, index);
+        append(v, value);
+        return;
+    }
+    setAt(v, index.num(), value);
+}
+inline void setIndex(V &&v, V index, V value) { setIndex(v, index, value); }
+V getIndex(V v, V index) {
+    if (v.t == DICT) {
+        for (int i = 0; i + 1 < length(v); i += 2)
+            if (keyEqual(index, at(v, i)))
+                return at(v, i + 1);
+        fail(7);
+        return {};
+    }
+    return at(v, index.num());
+}
+// Constante Array/Dictionary do script: nova lista no banco corrente a cada avaliação.
+V literalList(int type, std::initializer_list<V> items) {
+    V v = array(type);
+    for (const V &x : items)
+        append(v, x);
+    return v;
+}
 void mark(const V &v, int depth = 0) {
     if (v.t == STR || v.t == ACTION_EVENT) {
 #if WITH_SPACE || WITH_FLOW
@@ -311,6 +407,8 @@ void collect() {
 #if WITH_DEFERRED
     for (int i=0; i<deferredCount; ++i) mark(deferred[i].value);
 #endif
+    for (int i = 0; i < keptCount; ++i)
+        mark(keptLambdas[i]);
 #if WITH_FRAMES
     for (auto &task : suspended)
         if (task.id)
@@ -366,6 +464,77 @@ V closure(int me, int key, V item, int n) {
         append(fn, item);
     return fn;
 }
+// str() de qualquer valor no formato do Godot: "(1.0, 2.0)", "[1, 2.0, \"a\"]",
+// "{ \"k\": 1 }" (vazio: "{  }") e "<null>"; dentro de contêineres os textos
+// vão entre aspas.
+void describe(Buffer &buf, const V &v, bool quoted, int depth = 0) {
+    if (depth > 8) {
+        fail(10);
+        return;
+    }
+    switch (v.t) {
+        case NIL: buf.put("<null>"); break;
+        case BOOL: buf.put(v.i ? "true" : "false"); break;
+        case INT: buf.digits(v.i); break;
+        case REAL: floatText(buf, v.x); break;
+        case STR:
+            if (!quoted) {
+                buf.put(str(v));
+                break;
+            }
+            buf.add('"');
+            for (auto s = str(v); *s; s++) {
+                if (*s == '"' || *s == '\\')
+                    buf.add('\\');
+                buf.add(*s);
+            }
+            buf.add('"');
+            break;
+        case IVEC:
+        case VEC:
+            buf.put("(");
+            if (v.t == IVEC) {
+                buf.digits(int(v.x));
+                buf.put(", ");
+                buf.digits(int(v.y));
+            } else {
+                floatText(buf, v.x);
+                buf.put(", ");
+                floatText(buf, v.y);
+            }
+            buf.add(')');
+            break;
+        case COLOR:
+            buf.put("(");
+            for (int shift = 0; shift < 32; shift += 8) {
+                if (shift)
+                    buf.put(", ");
+                floatText(buf, channel(v, shift).x);
+            }
+            buf.add(')');
+            break;
+        case ARRAY: case DICT: {
+            bool dict = v.t == DICT;
+            int items = dict ? length(v) / 2 : length(v);
+            buf.add(dict ? '{' : '[');
+            if (dict && items)
+                buf.add(' ');
+            for (int i = 0; i < items; i++) {
+                if (i)
+                    buf.put(", ");
+                if (dict) {
+                    describe(buf, at(v, i * 2), true, depth + 1);
+                    buf.put(": ");
+                }
+                describe(buf, at(v, dict ? i * 2 + 1 : i), true, depth + 1);
+            }
+            buf.put(dict ? (items ? " }" : "  }") : "]");
+            break;
+        }
+        default:
+            buf.put(v.t == OBJECT ? "<node>" : v.t == CALLABLE || v.t == FUNCTION ? "<callable>" : "<value>");
+    }
+}
 V cast(const V &v, int t) {
     if (v.t == t)
         return v;
@@ -378,8 +547,7 @@ V cast(const V &v, int t) {
         return boolean(truth(v));
     case STR: {
         Buffer b{};
-        if (v.t)
-            b.format(v);
+        describe(b, v, false);
         return text(b.b);
     }
     case IVEC:
@@ -406,9 +574,27 @@ V binary(int op, const V &left, const V &right) {
         return boolean(truth(a) || truth(b));
     case In:
         for (int i = 0; i < length(b); i += b.t == DICT ? 2 : 1)
-            if (equal(at(b, i), a))
+            if (keyEqual(at(b, i), a))
                 return boolean(true);
         return boolean(false);
+    }
+    if ((a.t == ARRAY || a.t == DICT) && op == Add) {
+        // [1] + [2] concatena; {a} + {b} mescla, com o da direita vencendo, como no Godot.
+        V out = array(a.t);
+        for (int i = 0; i < length(a); i++)
+            append(out, at(a, i));
+        if (a.t == ARRAY) {
+            if (b.t != ARRAY) {
+                fail(16);
+                return {};
+            }
+            for (int i = 0; i < length(b); i++)
+                append(out, at(b, i));
+        } else {
+            for (int i = 0; i + 1 < length(b); i += 2)
+                setIndex(out, at(b, i), at(b, i + 1));
+        }
+        return out;
     }
     if (a.t == STR) {
 #if WITH_SPACE || WITH_FLOW
@@ -419,48 +605,114 @@ V binary(int op, const V &left, const V &right) {
         Buffer buf{};
 #endif
         if (op == Add) {
+            // "a" + 1 concatena o texto do valor, como no Godot.
             buf.put(str(a));
-            buf.put(str(b));
+            buf.put(str(cast(b, STR)));
             return text(buf.b);
         }
         if (op == Mod) {
-            int j = 0;
-            for (auto s = str(a); *s; s++) {
+            // O % do Godot 4.8: conversões d s f x X o c e %%, flags - 0 +, largura e
+            // precisão. Erro de formato ou de tipo devolve o formato original sem parar
+            // o quadro (lá é só um erro no log). Medido caso a caso no editor.
+            int j = 0, count = b.t == ARRAY ? length(b) : 1;
+            bool bad = false;
+            for (auto s = str(a); *s && !bad;) {
                 if (*s != '%') {
-                    buf.add(*s);
+                    buf.add(*s++);
                     continue;
                 }
                 ++s;
-                if (*s == '%') {
+                bool left = false, zero = false, plus = false, space = false;
+                for (;; ++s) {
+                    if (*s == '-') left = true;
+                    else if (*s == '0') zero = true;
+                    else if (*s == '+') plus = true;
+                    else if (*s == ' ') space = true;
+                    else break;
+                }
+                int width = 0, precision = -1;
+                while (*s >= '0' && *s <= '9') {
+                    width = lo(100, width * 10 + *s - '0');
+                    ++s;
+                }
+                if (*s == '.') {
+                    precision = 0;
+                    for (++s; *s >= '0' && *s <= '9'; ++s)
+                        precision = lo(100, precision * 10 + *s - '0');
+                }
+                char conv = *s++;
+                if (!conv) {
+                    bad = true;  // formato incompleto
+                    break;
+                }
+                if (conv == '%') {
                     buf.add('%');
                     continue;
                 }
-                int width = 0;
-                while (*s >= '0' && *s <= '9') {
-                    width = lo(100, width * 10 + *s - '0');
-                    s++;
+                bool number = conv == 'd' || conv == 'f' || conv == 'x' || conv == 'X' || conv == 'o';
+                if (conv != 's' && conv != 'c' && !number) {
+                    bad = true;  // conversão sem suporte (e, g, b, v...)
+                    break;
                 }
-                if (*s == '.' || *s == 'f') {
-                    int precision = 6;
-                    if (*s == '.') {
-                        ++s;
-                        precision = 0;
-                        while (*s >= '0' && *s <= '9') {
-                            precision = lo(100, 10 * precision + *s - '0');
-                            ++s;
-                        }
+                if (j >= count) {
+                    bad = true;  // faltam argumentos
+                    break;
+                }
+                V item = b.t == ARRAY ? at(b, j++) : b;
+                if ((number && item.t != INT && item.t != REAL) || (conv == 'c' && item.t != INT)) {
+                    bad = true;  // a number is required
+                    break;
+                }
+                Buffer tmp{};
+                switch (conv) {
+                    case 's': describe(tmp, item, false); break;
+                    case 'd':
+                        if (plus && item.real() >= 0) tmp.add('+');
+                        else if (space && item.real() >= 0) tmp.add(' ');
+                        tmp.digits(item.num());
+                        break;
+                    case 'c': tmp.add(char(item.i)); break;
+                    case 'f': {
+                        float x = item.real();
+                        if (x >= 0 && (plus || space)) tmp.add(plus ? '+' : ' ');
+                        // fixed() para em 2^31 e em seis casas; acima disso o texto do str().
+                        if (precision > 6 || !(x > -2147483000.f && x < 2147483000.f))
+                            floatText(tmp, x);
+                        else
+                            tmp.fixed(x, precision < 0 ? 6 : precision, 0);
+                        break;
                     }
-                    if (*s != 'f') { fail(14); return {}; }
-                    buf.fixed((b.t == ARRAY ? at(b, j++) : b).real(), precision, width);
-                    continue;
+                    default: {
+                        unsigned value = unsigned(item.num());
+                        char digits[12];
+                        int n = 0;
+                        const char *hex = conv == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+                        unsigned base = conv == 'o' ? 8u : 16u;
+                        do {
+                            digits[n++] = hex[value % base];
+                            value /= base;
+                        } while (value);
+                        if (plus && item.real() >= 0) tmp.add('+');
+                        while (n) tmp.add(digits[--n]);
+                    }
                 }
-                if (*s != 's' && *s != 'd') {
-                    fail(14);
-                    return {};
+                int pad = width > tmp.n ? width - tmp.n : 0;
+                if (left) {
+                    buf.put(tmp.b);
+                    while (pad--) buf.add(' ');
+                } else if (zero && conv != 's') {
+                    // O sinal fica antes dos zeros, como no Godot ("%08.3f" -> "0003.142").
+                    int sign = tmp.n && (tmp.b[0] == '-' || tmp.b[0] == '+' || tmp.b[0] == ' ') ? 1 : 0;
+                    for (int i = 0; i < sign; i++) buf.add(tmp.b[i]);
+                    while (pad--) buf.add('0');
+                    buf.put(tmp.b + sign);
+                } else {
+                    while (pad--) buf.add(' ');
+                    buf.put(tmp.b);
                 }
-                buf.format(b.t == ARRAY ? at(b, j++) : b, width);
             }
-            return text(buf.b);
+            // Argumento sobrando também é erro: devolve o formato original.
+            return bad || j != count ? a : text(buf.b);
         }
     }
 #if WITH_SPACE

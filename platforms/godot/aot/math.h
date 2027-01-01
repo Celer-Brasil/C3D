@@ -221,6 +221,7 @@ V mathCall(V base, int method, const Args &args) {
     case M_round: return vector ? vec(mathRound(base.x), mathRound(base.y)) : a.t == INT ? a : number(mathRound(a.real()));
     case M_lerpf: return number(a.real() + (b.real() - a.real()) * c.real());
     case M_lerp:
+        if (base.t == COLOR) return mixColor(base, a, b.real());
         if (vector) return vec(base.x + (a.x - base.x) * b.real(), base.y + (a.y - base.y) * b.real());
         return number(a.real() + (b.real() - a.real()) * c.real());
     case M_move_toward:

@@ -1097,6 +1097,11 @@ void tick() {
             return;
         }
         boot();
+#if WITH_DEFERRED
+        // O Godot roda o que _ready adiou antes do _process do quadro seguinte;
+        // o primeiro tick do APP1 já junta os dois, então esvazia a fila aqui.
+        flushDeferred();
+#endif
         started = true;
         dirty = {0, 0, SX, SY};
     }

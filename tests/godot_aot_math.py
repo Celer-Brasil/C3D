@@ -356,18 +356,22 @@ class AotMathTest(unittest.TestCase):
         self.assertIn("'function': 'load'", result.stdout)
         self.assertIn("load() com caminho variável. " + LOAD_HINT, result.stdout)
 
-    def test_vector_methods_still_refuse_other_receivers(self):
-        for call, message in (
-            ('"abc".length()', "chamada length em String"),
-            ("[1, 2].min()", "chamada min em Array"),
-            ("Color.RED.lerp(Color.BLUE, 0.5)", "chamada lerp em Color"),
+    def test_math_methods_on_other_receivers_fail_in_the_check(self):
+        # length/min/lerp passaram a existir em String/Array/Color (text.h, lists.h, math.h),
+        # então não sobra chamada que o Godot aceite e o emissor recuse. Um método só de
+        # Vector2 num valor dinâmico que não é Vector2 (o Godot só reclama ao rodar) é
+        # pego pelo --check, que executa o app no host: falha 32 na primeira chamada.
+        for value, call in (
+            ('"abc"', "x.dot(1)"),
+            ("[1, 2]", "x.direction_to(Vector2.RIGHT)"),
+            ("Color.RED", "x.cross(Color.BLUE)"),
         ):
             with self.subTest(call=call), tempfile.TemporaryDirectory() as tmp:
                 project = Path(tmp)
-                write_project(project, "extends Control\n\nvar out := []\n\nfunc _ready() -> void:\n\tout.append(%s)\n" % call)
+                write_project(project, "extends Control\n\nvar out := []\nvar x: Variant = %s\n\nfunc _ready() -> void:\n\tout.append(%s)\n" % (value, call))
                 result = export(project)
             self.assertNotEqual(result.returncode, 0, call)
-            self.assertIn(message, result.stdout, result.stdout[-800:])
+            self.assertIn("APP1 error 32", result.stdout, result.stdout[-800:])
 
 
 @unittest.skipUnless(GDNC and GODOT, "Godot e GDNC necessários")

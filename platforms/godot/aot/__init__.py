@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import audio, lights
-from .ir import METHODS, MATH_METHODS, SPACE_METHODS, Emitter, Script, quote
+from .ir import METHODS, MATH_METHODS, SPACE_METHODS, TEXT_METHODS, LIST_METHODS, DERIVED, Emitter, Script, quote
 from .prototypes import Prototypes
 
 HERE = Path(__file__).resolve().parent
@@ -340,6 +340,12 @@ class Project:
         self.math = not self.spatial and bool(calls & MATH_METHODS)
         if self.math:
             self.methods.update(MATH_METHODS)
+        # String and container methods live in their own headers; each is linked
+        # only when the project calls something from it.
+        self.text, self.lists = bool(calls & TEXT_METHODS), bool(calls & LIST_METHODS)
+        self.json = bool(calls & {"parse", "parse_string", "stringify", "get_data"})
+        if self.json:
+            self.methods.update(("parse", "parse_string", "stringify", "get_data"))
         mode_methods = {"get_process_mode", "set_process_mode", "can_process"}
         mode_access = any("process_mode" in ir for ir in dumps.values())
         modes = {n.get("process_mode", 0) for root in roots for n in walk(root)}
@@ -616,6 +622,22 @@ class Project:
     def key(self, name):
         return self.keys.setdefault(name, len(self.keys) + 1)
 
+    def descendants(self, name):
+        """As classes de nó que o projeto conhece e que são `name` ou descendem dela,
+        para `is` e `as`; vazio quando `name` não é uma classe de nó do perfil."""
+        if name == "Node3D":
+            below = set(SPATIAL_KINDS + SPACE_UI)
+        else:
+            below = set()
+        seen, frontier = set(), [name, *DERIVED.get(name, []), *below]
+        while frontier:
+            item = frontier.pop()
+            if item in seen:
+                continue
+            seen.add(item)
+            frontier += DERIVED.get(item, [])
+        return sorted(k for k in seen if k in self.node_types)
+
     def known_resource(self, path):
         """A resource the exporter packed, as val() resolves preload() constants."""
         path = self.data.get("aliases", {}).get(path, path)
@@ -627,9 +649,26 @@ class Project:
             or path in self.data["textures"]
         )
 
-    def literal(self, v):
+    def literal(self, v, lists=False):
         if v is None:
             return "V{}"
+        if lists and isinstance(v, str) and v.startswith("@") and "(" in v:
+            # Marcador de Vector2(x, y), Color(...) e afins dentro da constante (ir.literal_text).
+            kind, rest = v[1:].split("(", 1)
+            nums = [float(x) for x in rest.rstrip(")").split(",") if x.strip()]
+            if kind in ("Vector2", "Vector2i") and len(nums) == 2:
+                return f"vec({nums[0]}f,{nums[1]}f{',IVEC' if kind == 'Vector2i' else ''})"
+            if kind == "Color" and len(nums) in (3, 4):
+                return "rgba(" + ",".join(f"{x}f" for x in nums) + ")"
+            if kind == "Rect2" and len(nums) == 4:
+                return "rectangle(" + ",".join(f"{x}f" for x in nums) + ")"
+            if kind == "Vector3":
+                raise ValueError("Vector3 requer o perfil APP1 3D")
+            raise ValueError("constante com " + kind)
+        if lists and isinstance(v, dict):
+            return "literalList(DICT,{" + ",".join(self.literal(x, lists) for kv in v.items() for x in kv) + "})"
+        if lists and isinstance(v, list):
+            return "literalList(ARRAY,{" + ",".join(self.literal(x, lists) for x in v) + "})"
         if isinstance(v, dict) and set(v) == {"gradient", "constant"}:
             stops = tuple((float(x), int(c) & 0xffffffff) for x, c in v["gradient"])
             if not stops or any(not math.isfinite(x) for x, _ in stops):
@@ -648,6 +687,8 @@ class Project:
             return f"integer({v})"
         if isinstance(v, float) and math.isfinite(v):
             return f"number({v}f)"
+        if isinstance(v, float):
+            return "number(" + ("__builtin_nanf(\"\")" if math.isnan(v) else ("-__builtin_inff()" if v < 0 else "__builtin_inff()")) + ")"
         if (
             self.spatial
             and isinstance(v, list)
@@ -665,20 +706,33 @@ class Project:
         dispatch = []
         setters = []
         getters = []
+        # Uma função recusada não esconde as outras: o relatório lista todas de
+        # uma vez e o app não é gerado.
+        errors = []
+        stub = "fail(90);return {};"
         for i, s in enumerate(self.scripts, 1):
             dispatch.append(f"case {i}:switch(key){{")
             for field, kind, method in named_accessors(self.data["scripts"][s.path], s.members.values()):
                 target = setters if kind == "set" else getters
                 if not any(fn.name == method for fn in s.functions):
-                    raise ValueError(f"{s.path}: acessor ausente {method}")
+                    errors.append(f"{s.path}: acessor ausente {method}")
+                    continue
                 target.append(f"if(script=={i}&&p=={self.prop(field)})return {self.key(method)};")
             for j, fn in enumerate(s.functions):
                 k = self.key(fn.name)
-                if fn.params > 5:
-                    raise ValueError(s.path + ": mais de cinco parâmetros")
                 emitter = Emitter(self, s, fn)
-                code = emitter.emit()
-                self.max_call_width = max(self.max_call_width, emitter.count)
+                code = None
+                if fn.params > 5:
+                    errors.append(f"{s.path}: {fn.name}: mais de cinco parâmetros")
+                else:
+                    try:
+                        code = emitter.emit()
+                    except ValueError as error:
+                        errors.extend(str(error).splitlines())
+                if code is None:
+                    code = stub
+                else:
+                    self.max_call_width = max(self.max_call_width, emitter.count)
                 impl.append(
                     f"static V fn{i}_{j}(int me,const V *argv,int argc){{\n{code}\n}}"
                 )
@@ -687,6 +741,8 @@ class Project:
                     target = setters if m[2] == "setter" else getters
                     target.append(f"if(script=={i}&&p=={self.prop(m[1])})return {k};")
             dispatch.append("}break;")
+        if errors:
+            raise ValueError("\n".join(errors))
         return "\n".join(
             impl
             + [
@@ -747,7 +803,7 @@ class Project:
                     self.extras.append(f"append({field},{self.literal(item)});")
             else:
                 self.extras.append(
-                    f"write(node(a[{i}]),{self.prop(key)},{self.literal(value)});"
+                    f"write(node(a[{i}]),{self.prop(key)},{self.literal(value, lists=True)});"
                 )
         for key, value in n.get("tree_parameters", {}).items():
             self.extras.append(f"nodes[a[{i}]].v[{self.prop(key)}]={self.literal(value)};")
@@ -1348,6 +1404,9 @@ class Project:
             f"#define WITH_VALIDITY {int(self.validity)}",
             f"#define WITH_ZERO_TEST {int(self.zero_test)}",
             f"#define WITH_MATH {int(self.math)}",
+            f"#define WITH_TEXT {int(self.text)}",
+            f"#define WITH_LISTS {int(self.lists)}",
+            f"#define WITH_JSON {int(self.json)}",
             f"#define FRAME_RAYS {int(self.frame_rays())}",
             f"#define APP_PROFILE {int(self.spatial and os.environ.get('C3D_PROFILE') == '1')}",
             f"#define APP_DEFLATE {int(data.get('app_deflate', False))}",

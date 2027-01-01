@@ -157,6 +157,11 @@ struct Link {
 };
 Node nodes[MAX_NODES + 1];
 Link links[MAX_LINKS];
+// Lambda conectada a um sinal: o V fica nesta raiz, que o coletor marca, e o
+// Link guarda -(índice + 1) em .to.
+constexpr int MAX_KEPT = 32;
+V keptLambdas[MAX_KEPT];
+int keptCount;
 #if WITH_COMPOSITION
 int viewportRoot;
 #endif

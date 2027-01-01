@@ -64,12 +64,32 @@ void connect(int src, int signal, int dst, int method) {
     }
     links[linkCount++] = {src, signal, dst, method};
 }
+V callCallable(const V &, const Args &);
+// sinal.connect(lambda): a lista da lambda vira raiz do coletor em keptLambdas.
+void connectLambda(const V &signal, const V &fn) {
+    int slot = -1;
+    for (int i = 0; i < keptCount; i++)
+        if (!keptLambdas[i].t)
+            slot = i;
+    if (slot < 0 && keptCount < MAX_KEPT)
+        slot = keptCount++;
+    if (slot < 0 || linkCount >= MAX_LINKS) {
+        fail(20);
+        return;
+    }
+    keptLambdas[slot] = fn;
+    links[linkCount++] = {signal.i, int(signal.x), -slot - 1, 0};
+}
 void emit(int src, int signal, const Args &args) {
     int end = linkCount;
     for (int i = 0; i < end; i++) {
         Link l = links[i];
-        if (l.from == src && l.event == signal)
-            invoke(node(l.to), l.method, args);
+        if (l.from == src && l.event == signal) {
+            if (l.to < 0)
+                callCallable(keptLambdas[-l.to - 1], args);
+            else
+                invoke(node(l.to), l.method, args);
+        }
     }
 }
 #if WITH_FOCUS
@@ -97,6 +117,19 @@ V deferValue(const V &base, int prop, V value) {
     else if (id) deferred[deferredCount++] = {id, nodes[id].gen, -prop, value};
     return {};
 }
+// Object.call_deferred("método", argumentos...): a chave do método é positiva e
+// os argumentos viajam numa lista.
+void deferMethod(const V &base, int key, const Args &args) {
+    int id = idOf(base);
+    if (deferredCount >= MAX_DEFERRED) {
+        fail(107);
+        return;
+    }
+    V values = args.count ? array() : V{};
+    for (int i = 0; i < args.count; i++)
+        append(values, args.a[i]);
+    deferred[deferredCount++] = {id, nodes[id].gen, key, values};
+}
 void flushDeferred() {
     // Calls queued by callbacks in this idle pass run in FIFO order too.
     for (int i=0; i<deferredCount && !error; ++i) {
@@ -113,7 +146,11 @@ void flushDeferred() {
             continue;
         }
 #endif
-        invoke(node(call.id), call.key, {});
+        Args argv{};
+        if (call.value.t == ARRAY)
+            for (int i = 0; i < length(call.value) && i < 5; i++)
+                argv.a[argv.count++] = at(call.value, i);
+        invoke(node(call.id), call.key, argv);
     }
     deferredCount = 0;
 }
@@ -176,6 +213,67 @@ extern bool hits[MAX_NODES + 1];
 void addInstance(int);
 #endif
 void removeInstance(int);
+#endif
+// Node.find_child("Padr*o"): curingas * e ?, em profundidade, sensível a maiúsculas.
+bool wildcard(const char *p, const char *s) {
+    while (*p && *p != '*') {
+        if (!*s || (*p != '?' && *p != *s)) return false;
+        ++p; ++s;
+    }
+    if (!*p) return !*s;
+    while (*p == '*') ++p;
+    if (!*p) return true;
+    for (; *s; s++)
+        if (wildcard(p, s)) return true;
+    return false;
+}
+int findChild(int id, const char *pattern) {
+    for (int k = nodes[id].first; k; k = nodes[k].next) {
+        if (wildcard(pattern, str(nodes[k].v[P_name])))
+            return k;
+        int found = findChild(k, pattern);
+        if (found) return found;
+    }
+    return 0;
+}
+// Callable.call(): uma lambda guarda a chave e as capturas numa lista FUNCTION
+// com o dono em .y; um método amarrado é {CALLABLE, nó, chave}.
+V callCallable(const V &fn, const Args &args) {
+    if (fn.t == FUNCTION) {
+        Args full{};
+        for (int i = 1; i < length(fn) && full.count < 5; i++)
+            full.a[full.count++] = at(fn, i);
+        for (int i = 0; i < args.count && full.count < 5; i++)
+            full.a[full.count++] = args.a[i];
+        return invoke(node(int(fn.y)), at(fn, 0).num(), full);
+    }
+    if (fn.t == CALLABLE)
+        return invoke(node(fn.i), int(fn.x), args);
+    fail(32);
+    return {};
+}
+// range() como valor; o laço `for i in range()` não passa por aqui.
+V rangeList(const Args &args) {
+    int from = 0, to = args.count ? args.a[0].num() : 0, step = args.count > 2 ? args.a[2].num() : 1;
+    if (args.count > 1) {
+        from = args.a[0].num();
+        to = args.a[1].num();
+    }
+    V out = array();
+    if (step > 0)
+        for (int v = from; v < to && !error; v += step) append(out, integer(v));
+    else if (step < 0)
+        for (int v = from; v > to && !error; v += step) append(out, integer(v));
+    else
+        fail(18);
+    return out;
+}
+// randomize(): nova semente pelo relógio, como o Godot. Devolve um V vazio.
+V randomize() {
+    uint32_t mix = screen->micros ? uint32_t(int64_t(screen->micros()) >> 8) : screen->nowMs * 2654435761u;
+    seed = (mix ^ randomWord()) | 1;
+    return {};
+}
 bool hasScript(V v, int s) {
     return v.t == OBJECT && nodes[idOf(v)].script == s;
 }
@@ -191,9 +289,23 @@ bool hasType(V v, int k) {
     if (type == K_VehicleBody3D && k == K_RigidBody3D)
         return true;
 #endif
+#if WITH_SPACE
     return type == k || k == K_Node || (k == K_Node3D && type >= K_Node3D);
-}
+#else
+    return type == k || k == K_Node;
 #endif
+}
+// `is` e `as` com a hierarquia do Godot: o emissor passa o tipo pedido e as
+// classes conhecidas que descendem dele.
+bool anyType(V v, std::initializer_list<int> kinds) {
+    if (!validNode(v))
+        return false;
+    int type = def(idOf(v)).kind;
+    for (int k : kinds)
+        if (type == k)
+            return true;
+    return false;
+}
 #if WITH_PROGRESS_BAR
 bool isBar(int kind) {
 #if WITH_TEXTURE_PROGRESS
@@ -363,6 +475,16 @@ V read(const V &base, int p) {
         if (int key = propertyKey(p))
             return {CALLABLE, id, float(key)};
     return x;
+}
+// x.nome com x variável em tempo de exportação: um Dictionary consulta a chave
+// (nulo se faltar, como Object.get), qualquer outro valor lê a propriedade.
+V readAny(const V &base, int p, const char *key) {
+    if (base.t != DICT)
+        return read(base, p);
+    for (int i = 0; i + 1 < length(base); i += 2)
+        if (at(base, i).t == STR && same(str(at(base, i)), key))
+            return at(base, i + 1);
+    return {};
 }
 #if WITH_TOUCH_BUTTONS
 #include "touch_button.h"
@@ -872,9 +994,14 @@ void flush() {
             changed = true;
         }
     int j = 0;
-    for (int i = 0; i < linkCount; i++)
-        if (nodes[links[i].from].def && nodes[links[i].to].def)
+    for (int i = 0; i < linkCount; i++) {
+        int to = links[i].to;
+        bool alive = nodes[links[i].from].def && (to < 0 || nodes[to].def);
+        if (!alive && to < 0)
+            keptLambdas[-to - 1] = {};
+        if (alive)
             links[j++] = links[i];
+    }
     linkCount = j;
     while (high && !nodes[high].def)
         --high;
@@ -967,6 +1094,15 @@ static float vectorRoot(float square) {
 #if WITH_MATH
 #include "math.h"
 #endif
+#if WITH_TEXT
+#include "text.h"
+#endif
+#if WITH_LISTS
+#include "lists.h"
+#endif
+#if WITH_JSON
+#include "json.h"
+#endif
 
 V fileError, parsed;
 bool inGroup(int id, const char *name) {
@@ -1005,6 +1141,30 @@ V callGroup(const V &group, int key, const Args &args) {
         if (validNode(target) && nodes[target.i].inside) invoke(target, key, args);
     }
     return {};
+}
+// typeof() com os números de Variant.Type do Godot, não os do Type interno.
+int godotType(const V &v) {
+    switch (v.t) {
+        case NIL: return 0;
+        case BOOL: return 1;
+        case INT: return 2;
+        case REAL: return 3;
+        case STR: return 4;
+        case VEC: return 5;
+        case IVEC: return 6;
+        case RECTANGLE: return 7;
+#if WITH_SPACE
+        case VEC3: return 9;
+        case BASIS: return 17;
+        case TRANSFORM: return 18;
+#endif
+        case COLOR: return 20;
+        case OBJECT: return 24;
+        case CALLABLE: case FUNCTION: return 25;
+        case DICT: return 27;
+        case ARRAY: return 28;
+        default: return 0;
+    }
 }
 V builtin(const V &receiver, int method, const Args &args) {
     V base = receiver;
@@ -1416,7 +1576,7 @@ V builtin(const V &receiver, int method, const Args &args) {
         a = method == M_len ? a : base;
         return integer(a.t == DICT ? length(a) / 2 : length(a));
     case M_is_empty:
-        return boolean(!length(base));
+        return boolean(base.t == STR ? !*str(base) : !length(base));
     case M_append:
     case M_push_back:
         append(base, a);
@@ -1435,13 +1595,11 @@ V builtin(const V &receiver, int method, const Args &args) {
     }
     case M_filter:
     case M_any: {
+        // O predicado é uma lambda ou um método nomeado (Callable).
         V out = array();
-        int key = at(a, 0).i;
         for (int i = 0; i < length(base) && !error; i++) {
             V item = at(base, i);
-            V ret = length(a) == 2 ? invoke(node(int(a.y)), key, {at(a, 1), item})
-                                   : invoke(node(int(a.y)), key, {item});
-            if (truth(ret)) {
+            if (truth(callCallable(a, {item}))) {
                 if (method == M_any)
                     return boolean(true);
                 append(out, item);
@@ -1467,13 +1625,15 @@ V builtin(const V &receiver, int method, const Args &args) {
         return heap[bank][l.offset + --l.count];
     }
     case M_erase: {
+        // Numa lista plana de dicionário a chave leva o valor junto.
         auto &l = list(base);
         auto *p = heap[bank] + l.offset;
-        for (int i = 0; i < l.count; i++)
+        int pair = base.t == DICT ? 2 : 1;
+        for (int i = 0; i + pair <= l.count; i += pair)
             if (equal(p[i], a)) {
-                --l.count;
+                l.count -= pair;
                 for (; i < l.count; i++)
-                    p[i] = p[i + 1];
+                    p[i] = p[i + pair];
                 break;
             }
         break;
@@ -1503,11 +1663,14 @@ V builtin(const V &receiver, int method, const Args &args) {
             break;
         }
 #endif
-        if (base.t != CALLABLE || a.t != CALLABLE) {
+        if (base.t != CALLABLE || (a.t != CALLABLE && a.t != FUNCTION)) {
             fail(28);
             break;
         }
-        connect(base.i, int(base.x), a.i, int(a.x));
+        if (a.t == FUNCTION)
+            connectLambda(base, a);
+        else
+            connect(base.i, int(base.x), a.i, int(a.x));
         break;
     case M_emit:
         if (base.t != CALLABLE)
@@ -1550,6 +1713,8 @@ V builtin(const V &receiver, int method, const Args &args) {
         return number(randomWord() / 2147483647.f);
     case M_randi_range:
         return integer(a.num() + pick(b.num() - a.num() + 1));
+    case M_randi:
+        return integer(int(randomWord()));  // 1..2^31-2: o int do APP1 tem 32 bits com sinal
     case M_maxi:
         return integer(hi(a.num(), b.num()));
     case M_mini:
@@ -1571,7 +1736,7 @@ V builtin(const V &receiver, int method, const Args &args) {
         return integer(b.num() + (rem < 0 ? rem + size : rem));
     }
     case M_typeof:
-        return integer(a.t);
+        return integer(godotType(a));
     case M_str:
         return cast(a, STR);
     case M_to_lower: {
@@ -1582,7 +1747,7 @@ V builtin(const V &receiver, int method, const Args &args) {
     }
     case M_get:
         for (int i = 0; i + 1 < length(base); i += 2)
-            if (equal(a, at(base, i)))
+            if (keyEqual(a, at(base, i)))
                 return at(base, i + 1);
         return b;
     case M_file_exists:
@@ -1593,6 +1758,8 @@ V builtin(const V &receiver, int method, const Args &args) {
         return a;
     case M_get_open_error:
         return fileError;
+    case M_close:
+        break;  // o armazenamento grava a cada store_string
     case M_get_as_text:
         base.t = STR;
         return readFile(base);
@@ -1613,49 +1780,47 @@ V builtin(const V &receiver, int method, const Args &args) {
             return newScript(base.i);
 #endif
         return {JSON_REF};
+#if WITH_JSON
     case M_stringify: {
-        if (a.t != DICT || length(a) != 2 || at(a, 0).t != STR || at(a, 1).t != INT) {
-            fail(31);
-            return {};
-        }
+        // stringify(dados, recuo = "", ordenar = true, precisão_total = false)
         Buffer buf{};
-        buf.put("{\"");
-        buf.put(str(at(a, 0)));
-        buf.put("\":");
-        buf.digits(at(a, 1).i);
-        buf.add('}');
+        jsonStringify(buf, a, b.t == STR ? str(b) : "", args.count < 3 || truth(c), 0);
         return text(buf.b);
     }
-    case M_parse: {
-        const char *p = str(a);
-        Buffer key{};
-        if (*p++ != '{' || *p++ != '"')
-            return integer(1);
-        while (*p && *p != '"')
-            key.add(*p++);
-        if (*p++ != '"' || *p++ != ':')
-            return integer(1);
-        int val = 0;
-        bool negative = *p == '-';
-        if (negative)
-            ++p;
-        if (*p < '0' || *p > '9')
-            return integer(1);
-        while (*p >= '0' && *p <= '9')
-            val = val * 10 + *p++ - '0';
-        if (*p != '}')
-            return integer(1);
-        parsed = array(DICT);
-        append(parsed, text(key.b));
-        append(parsed, number(negative ? -val : val));
-        return integer(0);
+    case M_parse_string: {
+        int line;
+        V data = jsonParse(str(a), line);
+        return line ? V{} : data;
     }
+    case M_parse: {
+        int line;
+        parsed = jsonParse(str(a), line);
+        return integer(line ? 43 : 0);
+    }
+#else
+    // Sem json.h no projeto, nenhuma dessas chamadas chega aqui: o emissor só as gera com JSON.
+    case M_stringify:
+    case M_parse_string:
+    case M_parse:
+        fail(32);
+        break;
+#endif
     case M_get_data:
         return parsed;
     default:
 #if WITH_SPACE
-        return spatialCall(base, method, args);
-#elif WITH_MATH
+        if (base.t != STR && !(base.t == ARRAY || base.t == DICT))
+            return spatialCall(base, method, args);
+#endif
+#if WITH_TEXT
+        if (base.t == STR)
+            return textCall(base, method, args);
+#endif
+#if WITH_LISTS
+        if (base.t == ARRAY || base.t == DICT)
+            return listsCall(base, method, args);
+#endif
+#if WITH_MATH
         return mathCall(base, method, args);
 #else
         fail(32);

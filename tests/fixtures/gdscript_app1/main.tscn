@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="2"]
+
+[node name="Main" type="Control"]
+offset_right = 1024.0
+offset_bottom = 600.0
+script = ExtResource("2")
+
+[node name="Label" type="Label" parent="."]
+unique_name_in_owner = true
+offset_right = 200.0
+offset_bottom = 40.0
+text = "oi"
+
+[node name="Hero" type="Sprite2D" parent="."]
+position = Vector2(100, 100)

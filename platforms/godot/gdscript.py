@@ -1254,6 +1254,21 @@ class Behavior:
     deadzone: float = 0.0
     buoyancy: dict = field(default_factory=dict)
     dense: bool = False
+    biome: bool = False
+    terrain: str = ""
+    sky_gain: float = 1.0
+    day_cycle: bool = False
+    precipitation: bool = False
+    grade: list = field(default_factory=list)
+    draw: list = field(default_factory=list)
+    fixed_steps: list = field(default_factory=list)
+    dialogue: bool = False
+    retain_rigid: bool = False
+    puppets: list = field(default_factory=list)
+    addon_init: list = field(default_factory=list)
+    receivers: dict = field(default_factory=dict)
+    handlers: dict = field(default_factory=dict)
+    before_process: int = 0
 
 
 def compile_behavior(objects, event_data, instances):
@@ -1341,7 +1356,9 @@ if ({ref}Live) s.object[{slot}].pos = s.object[{script.slot}].pos + {ref}.world(
     if startup:
         init = ["if (boot) {", *startup, "}", *init]
     code = [*constants, *ordered, "if (!s.scripts.ready) {", *init, "s.scripts.ready = true;",
-            *callbacks["_ready"], "}", *steps, *callbacks["_physics_process"], *callbacks["_process"], *finish]
+            *callbacks["_ready"], "}"]
+    before_process = len(code)
+    code.extend([*steps, *callbacks["_physics_process"], *callbacks["_process"], *finish])
 
     def uniform(prop, key, kind="float"):
         owner, _, name = prop.partition(".")
@@ -1367,7 +1384,14 @@ if ({ref}Live) s.object[{slot}].pos = s.object[{script.slot}].pos + {ref}.world(
         for key in ("clock", "rain", "strike"):
             value = uniform(weather[key], "c3d_atmosphere." + key)
             code.append(f"s.weather.{key} = {value};")
-    return Behavior(fields, code, events.input_used, shared=shared, tap=events.tap, atmosphere=weather or {})
+    receivers = {(path, name): (symbol, ret) for path, slot in paths.items() if slot in scene
+                 for name, (symbol, params, ret, _) in scene[slot].methods.items()
+                 if params == ["int","int","float"]}
+    handlers = {(path, name): symbol for path, slot in paths.items() if slot in scene
+                for name, (symbol, params, ret, _) in scene[slot].methods.items()
+                if not params and ret == "void" and name not in CALLBACKS}
+    return Behavior(fields, code, events.input_used, shared=shared, tap=events.tap, atmosphere=weather or {},
+                    handlers=handlers, receivers=receivers, before_process=before_process)
 
 
 def compile_scene(objects, event_data=None, instances=None):
