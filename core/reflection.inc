@@ -90,7 +90,7 @@ static void reflectScene(State& s, CelerIO* io, Work* work) {
     r.dropped = s.batch[0].dropped + s.batch[1].dropped;
     if (r.tris) {
         bin(s);
-        uint16_t* const img = &r.image[0][0];
+        uint16_t* const img = &mirrorImage(s)[0][0];
         constexpr int imgStride = kMaxW / 4;
         const int strips = (s.h + kStrip - 1) / kStrip;
         s.nextStrip = uint32_t(strips) << 16;

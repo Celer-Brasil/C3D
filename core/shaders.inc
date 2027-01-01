@@ -2,6 +2,16 @@
 // Os dois nucleos leem a mesma fase, paleta e uniformes durante o quadro.
 constexpr int Water = 1;
 
+#ifdef C3D_REFLECTIONS
+#ifdef C3D_LANTERN
+static inline auto& mirrorImage(State& s) { return s.shared.image; }
+static inline const auto& mirrorImage(const State& s) { return s.shared.image; }
+#else
+static inline auto& mirrorImage(State& s) { return s.mirror.image; }
+static inline const auto& mirrorImage(const State& s) { return s.mirror.image; }
+#endif
+#endif
+
 static bool setShader(Object& o, int field, int value) {
     Shader& p = o.shader;
     if (!field) {
@@ -359,7 +369,7 @@ static inline void waterSpan(const State& s, const uint16_t* pal, const int8_t* 
         (s.mirror.coverage[y/32] & (~uint32_t(0)<<(x/32)) & (~uint32_t(0)>>(31-(end-1)/32)));
     const unsigned maxU = unsigned(s.w >> 2), maxV = unsigned((s.h + 3) >> 2);
     const uint32_t strength = s.mirror.strength;
-    const uint16_t* mImg = &s.mirror.image[0][0];
+    const uint16_t* mImg = &mirrorImage(s)[0][0];
     constexpr int mStride = kMaxW / 4;
 #else
     constexpr bool mirror = false;
@@ -445,7 +455,7 @@ static void drawShader(const State& s, Work& work, const Tri& t, int top, int bo
     const bool hasMirror = s.mirror.tris && s.mirror.slot == int(index);
     const unsigned maxU = unsigned(s.w >> 2), maxV = unsigned((s.h + 3) >> 2);
     const uint32_t strength = s.mirror.strength;
-    const uint16_t* mImg = &s.mirror.image[0][0];
+    const uint16_t* mImg = &mirrorImage(s)[0][0];
     constexpr int mStride = kMaxW / 4;
 #else
     [[maybe_unused]] constexpr bool hasMirror = false;

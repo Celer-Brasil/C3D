@@ -66,7 +66,9 @@ struct Shader {
 struct Impact { int slot; float x, y, height, age; };
 #ifdef C3D_REFLECTIONS
 struct Reflection {
+#ifndef C3D_LANTERN
     uint16_t image[(kMaxH+3)/4][kMaxW/4];
+#endif
     uint32_t coverage[(kMaxH+31)/32];
     int slot, strength, tris, dropped;
     uint32_t ticks;
@@ -281,7 +283,47 @@ struct Atmosphere {
 };
 #endif
 
+#ifdef C3D_LANTERN
+struct Lantern {
+    static constexpr int Across = (kBgW/8+1+7) & ~7, Down = kBgH/8+1, Bodies = 6;
+    static constexpr int Columns = 64, Depth = 3;
+    struct Point { int16_t x, y, z; int8_t nx, ny, nz; uint8_t base; }; // 1/1024 m
+    struct Block { float at, slope; };
+    struct Body { float x, y, r, height; };
+    struct Key { Vec origin, ahead; float power, glow, burst; };
+    bool on, fresh, stale;
+    int slot, bone, night, dim, across, down, bodies;
+    float offsetX, offsetZ, strength, inner, outer, pitch, falloff, glowRadius, glowStrength, flash;
+    Vec origin, ahead;
+    float power, glow, burst;
+    Key key;
+    Body body[Bodies], last[Bodies];
+    float height[kSolids];
+    Block block[Columns][Depth];
+    uint64_t edge[Down][2], touched[kStrips];
+    // Blocos de 8 x 8 celulas. Os que ficam fora do cone nem sao lidos.
+    static constexpr int Cells = (Across/8)*(Down/8+1);
+    struct Bound { float x, y, z, r; } bound[Cells];
+    uint8_t inside[Cells], busy[Cells], moved[2][Cells];
+    uint32_t beat;
+    bool all, half, hold, late; // hold: so a area do clarao muda neste quadro. late: degraus pequenos ainda na fila
+    alignas(8) uint8_t level[Across*Down];
+    alignas(8) uint8_t shown[2][Across*Down];
+};
+#endif
+
 struct State {
+#ifdef C3D_LANTERN
+    Lantern lantern;
+    // O reflexo so existe com camera livre e a lanterna so com vista fixa.
+    // Cada volta a uma vista refaz os pontos, entao os dois dividem a memoria.
+    union {
+        Lantern::Point point[Lantern::Across*Lantern::Down];
+#ifdef C3D_REFLECTIONS
+        uint16_t image[(kMaxH+3)/4][kMaxW/4];
+#endif
+    } shared;
+#endif
 #ifdef C3D_DECALS
     uint32_t layers[kObjects];
     struct Projector {
@@ -412,7 +454,11 @@ struct State {
     Lit lighting[C3D_LIGHT_CACHE_VERTS];
 #endif
     Light light[kLights];
+#ifdef C3D_LANTERN
+    uint16_t lut[32][256];
+#else
     uint16_t lut[256];
+#endif
 #ifdef C3D_DITHER_SKY
     uint16_t sky[kMaxH][4];
 #else

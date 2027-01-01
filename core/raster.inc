@@ -1,4 +1,13 @@
 #include "rgb565.inc"
+#ifdef C3D_LANTERN
+#include "lantern.inc"
+#endif
+
+#ifdef C3D_LANTERN
+static inline uint16_t* plain(State& s) { return s.lut[0]; }
+#else
+static inline uint16_t* plain(State& s) { return s.lut; }
+#endif
 
 // ---- Pintura
 static const uint8_t kDither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
@@ -313,6 +322,10 @@ static void expandSix(const uint32_t* src, uint16_t* dst, int stride, int begin,
 }
 #endif
 
+#ifdef C3D_LANTERN
+#include "lantern_paint.inc"
+#endif
+
 static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector, [[maybe_unused]] bool reuseTop = false) {
 #ifdef C3D_WATER_PERSPECTIVE
     for (auto& line : work.scan) line.owner = -1;
@@ -329,6 +342,18 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector,
     const int pitch = s.view ? int(s.room->w) : s.w;
     const int offX = (pitch - s.w) / 2, offY = s.cropY;
     uint64_t initialize = mask;
+    uint64_t lanternRows = 0;
+#ifdef C3D_LANTERN
+    // Sem malha no bloco, o fundo vai direto ao vidro e dispensa o z-buffer.
+    if (s.view && s.lantern.on) {
+        lanternRows = mask;
+        const uint64_t bodies = s.batch[0].dirty[strip] | s.batch[1].dirty[strip];
+        paintLantern<false>(s,work,mask & ~bodies,top,bottom);
+        mask &= bodies;
+        paintLantern<true>(s,work,mask,top,bottom);
+        initialize = 0;
+    }
+#endif
 #ifdef C3D_SWAY
     if (s.sway.mask && s.sway.follow < 0 && !s.layerWriting) initialize |= s.sway.dirty[strip];
     if (s.sway.mask && s.sway.follow >= 0 && s.sway.retained)
@@ -380,7 +405,7 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector,
             if (s.view) {
                 const uint8_t* from = s.index + (y + offY) * pitch + offX;
                 const uint16_t* far = s.depth + (y + offY) * pitch + offX;
-                for (int x = x0; x < x1; ++x) px[x] = uint32_t(far[x]) << 16 | s.lut[from[x]];
+                for (int x = x0; x < x1; ++x) px[x] = uint32_t(far[x]) << 16 | plain(s)[from[x]];
             } else {
 #ifdef C3D_DITHER_SKY
                 const auto* row = s.sky[y];
@@ -554,7 +579,7 @@ static void paint(State& s, Work& work, int strip, [[maybe_unused]] bool vector,
         illuminate(s,work,strip,lit ? mask & s.weather.mask[strip] : mask);
     }
 #endif
-    s.paintedMask[strip] = mask;
+    s.paintedMask[strip] = mask | lanternRows;
     for (uint64_t left = mask; left;) {
         const int a = __builtin_ctzll(left);
         const uint64_t rest = ~(left >> a);
@@ -710,11 +735,21 @@ static void paintHalf(void* arg) {
 }
 
 static void tones(State& s) {
+#ifdef C3D_LANTERN
+    if (s.view && s.lantern.on) {
+        Lantern& t = s.lantern;
+        if (s.fadeDone != (s.fade | t.night << 9 | t.dim << 17)) {
+            lanternTones(s);
+            s.fadeDone = s.fade | t.night << 9 | t.dim << 17;
+            s.valid = 0;
+        }
+    } else
+#endif
     if (s.view && s.fadeDone != s.fade) {
         for (int i = 0; i < 256; ++i) {
             const uint32_t v = s.view->palette[i];
             const uint32_t r = (v >> 11) * uint32_t(s.fade) >> 8, g = (v >> 5 & 63) * uint32_t(s.fade) >> 8, b = (v & 31) * uint32_t(s.fade) >> 8;
-            s.lut[i] = uint16_t(r << 11 | g << 5 | b);
+            plain(s)[i] = uint16_t(r << 11 | g << 5 | b);
         }
         s.fadeDone = s.fade;
         s.valid = 0;

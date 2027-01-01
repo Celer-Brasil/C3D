@@ -26,6 +26,18 @@ static void shadeGloss(const State& s, const Mat& joint, const Vertex& q,
     shade.b = displayChannel(root(entry.rgb[2] + rgb.z), false);
 }
 #endif
+#ifdef C3D_LANTERN
+/** Quem carrega a lanterna fica atras da lente. Os demais entram se tocarem o cone. */
+__attribute__((noinline)) static bool lanternReaches(const State& s, const Object& o) {
+    const Lantern& t = s.lantern;
+    const int index = int(&o-s.object);
+    if (index == t.slot || (o.parent >= 0 && o.parent == t.slot)) return false;
+    const Vec d = s.joint[index][0].o-t.origin;
+    const float margin = 1.3f*o.worldScale, along = d.x*t.ahead.x+d.y*t.ahead.y;
+    const float side = d.x*t.ahead.y-d.y*t.ahead.x;
+    return along > -margin && size(side) < upper(along,0.0f)*t.outer+margin;
+}
+#endif
 struct Lighting {
 #ifdef C3D_SCENE_LIGHTS
     struct Local { const Mat* joint; };
@@ -50,7 +62,12 @@ struct Lighting {
 #endif
 #ifndef C3D_SCENE_LIGHTS
         unitSize = o.worldScale * (1.0f/2048.0f);
-        for (const Light& l : s.light) if (l.r + l.g + l.b > 0) lamp[lamps++] = &l;
+        for (const Light& l : s.light) if (l.r + l.g + l.b > 0) {
+#ifdef C3D_LANTERN
+            if (&l == s.light+kLights-1 && !lanternReaches(s,o)) continue;
+#endif
+            lamp[lamps++] = &l;
+        }
 #endif
         for (int i = 0; i < 3; ++i) tint[i] = s.gamma[o.tint >> (16-8*i) & 255] * fade;
         haze[0] = root(s.fog.x)*fade; haze[1] = root(s.fog.y)*fade; haze[2] = root(s.fog.z)*fade;

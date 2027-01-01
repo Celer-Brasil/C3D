@@ -54,7 +54,12 @@ using ObjectMask = uint64_t;
 constexpr int kObjects = 24;
 using ObjectMask = uint32_t;
 #endif
+#ifdef C3D_LANTERN
+constexpr int kBones = 24, kLights = 7, kSolids = 96; // a ultima luz pertence a lanterna
+static_assert(kStrip == 8, "A lanterna usa celulas de oito linhas");
+#else
 constexpr int kBones = 24, kLights = 6, kSolids = 96;
+#endif
 #ifndef C3D_MAX_TRIANGLES
 #define C3D_MAX_TRIANGLES 4000
 #endif
@@ -168,7 +173,8 @@ enum {
     SetFogFar = 60, SetCropY, SetOnly,
     SetSolids = 63, SetSolid = 64, // 64 a 67: x0, y0, x1, y1 do retangulo i
     SetMipmaps = 68, SetVisibleMask, SetNavCounts, SetNavMin, SetNavMax, SetNavCorner,
-    SetHaloColor = 76, SetHaloSize
+    SetHaloColor = 76, SetHaloSize,
+    SetTorch = 78, SetTorchBeam, SetTorchPlace, SetTorchGlow, SetTorchFlash, SetNight
 };
 
 /** key = operacao | indice << 8. Distancias em milimetros, angulos em 1/65536
@@ -259,6 +265,9 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
 #endif
 #ifdef C3D_HALOS
         for (auto& e : s.emitter) e = {};
+#endif
+#ifdef C3D_LANTERN
+        resetLantern(s);
 #endif
         s.pack = nullptr; s.room = nullptr; s.view = nullptr;
         s.fade = 256; s.fadeDone = -1; s.cropY = 0; s.visibleMask = ~ObjectMask(0); s.solids = 0; s.valid = s.slot = 0;
@@ -368,7 +377,16 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         case SetMipmaps: s.mipmaps = value != 0; return 1;
 #endif
 #endif
-        case SetSolids: s.solids = clamp(int(value), 0, kSolids); return 1;
+        case SetSolids:
+            s.solids = clamp(int(value), 0, kSolids);
+#ifdef C3D_LANTERN
+            s.lantern.fresh = s.lantern.stale = true;
+#endif
+            return 1;
+#ifdef C3D_LANTERN
+        case SetTorch: case SetTorchBeam: case SetTorchPlace: case SetTorchGlow: case SetTorchFlash: case SetNight:
+            return setLantern(s, op-SetTorch, value);
+#endif
         case SetView: return uint32_t(openView(s, value));
         case SetSkyTop: s.skyTop = uint32_t(value); return 1;
         case SetSkyBottom: s.skyBottom = uint32_t(value); return 1;
@@ -854,6 +872,9 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
         }
     }
 
+#ifdef C3D_LANTERN
+    prepareLantern(s, forks ? io : nullptr, ms);
+#endif
 #ifdef C3D_REFLECTIONS
     reflectScene(s, forks ? io : nullptr, work);
 #endif
@@ -996,12 +1017,18 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     prepareHalos(s);
 #endif
     const uint64_t all = ~0ull >> (63 - (s.w - 1) / tileWidth(s));
+#ifdef C3D_LANTERN
+    lanternDamage(s, strips);
+#endif
     for (int i = 0; i < strips; ++i) {
         uint64_t now = s.batch[0].dirty[i] | s.batch[1].dirty[i];
 #ifdef C3D_SWAY
         if (scaled && s.sway.mask) now |= s.sway.dirty[i];
 #endif
         s.dirty[i] = full ? all : now | shown[i];
+#ifdef C3D_LANTERN
+        s.dirty[i] |= s.lantern.touched[i] & all;
+#endif
 #ifdef C3D_POSE_DAMAGE
         if (retain && !full) s.dirty[i] = 0; // damage is in overlay[slot]
 #endif

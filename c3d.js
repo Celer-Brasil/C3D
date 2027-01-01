@@ -17,7 +17,8 @@ var SET = { reset: 0, pack: 1, room: 2, view: 3, skyTop: 4, skyBottom: 5, fade: 
     mesh: 32, xy: 33, z: 34, yaw: 35, pitch: 36, roll: 37, clip: 38, time: 39, speed: 40,
     shadow: 41, tint: 42, parent: 43, scale: 44, cacheLighting: 45, playback: 46, textures: 47,
     shader: 48, reflection: 56, ripple: 57, reflectionMesh: 58, lod: 59, fogFar: 60, cropY: 61, only: 62, solids: 63, solid: 64,
-    mipmaps: 68, visibleMask: 69, haloColor: 76, haloSize: 77 };
+    mipmaps: 68, visibleMask: 69, haloColor: 76, haloSize: 77,
+    torch: 78, torchBeam: 79, torchPlace: 80, torchGlow: 81, torchFlash: 82, night: 83 };
 var OBJECTS = 24, LIGHTS = 6;
 
 // Mesma ordem do blob. Validar tudo antes de substituir o programa ativo.
@@ -326,6 +327,24 @@ function open(cfg) {
                 throw new Error("Potência da luz inválida");
             set(SET.lightColor, color, i);
             set(SET.lightPower, value, i);
+        },
+        // Lanterna presa a um osso sobre o fundo assado (C3D_LANTERN). Angulos em
+        // graus, alcance em metros. null apaga o facho e conserva a penumbra.
+        torch: function (thing, o) {
+            if (!thing) { set(SET.torch, -1); return; }
+            var tan = function (deg) { return Math.round(Math.tan(deg * RAD) * 128); };
+            if (!set(SET.torch, thing.slot | (o.bone ? thing.info.bones[o.bone] : 0) << 8) ||
+                !set(SET.torchBeam, (Math.round(o.power * 255) | tan(o.inner) << 8 | tan(o.outer) << 16) + Math.round(o.reach * 10) * 16777216 | 0))
+                throw new Error("Lanterna invalida ou c3d.bin sem C3D_LANTERN");
+            set(SET.torchPlace, (Math.round(o.ahead * 100) & 255) | (Math.round(o.up * 100) & 255) << 8 |
+                (Math.round(Math.tan(o.pitch * RAD) * 128) & 255) << 16);
+            set(SET.torchGlow, Math.round(o.glow * 255) | Math.round(o.radius * 20) << 8);
+        },
+        // Clarao a partir da lanterna, 0 a 1.
+        torchFlash: function (k) { set(SET.torchFlash, k * 255); },
+        // Penumbra do fundo e energia das luminarias, 0 a 1. null usa a paleta crua.
+        night: function (strength, energy) {
+            set(SET.night, strength === null ? -1 : Math.round(strength * 255) | Math.round((energy === undefined ? 1 : energy) * 255) << 8);
         },
         fade: function (k) { set(SET.fade, k * 256); },
         // Mostrar so as primeiras `h` linhas do fundo, para abrir espaco a texto.
