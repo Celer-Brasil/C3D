@@ -152,8 +152,8 @@ def library(data):
         models["tree"+str(i)]=flora.model(t,"Flora")
     for path in sorted(data["models"]):
         file=(root/path.removeprefix("res://")).resolve()
-        if not file.is_relative_to((root/"assets").resolve()) or file.suffix!=".glb":
-            raise ValueError("Modelo fora da pasta assets: "+path)
+        if not any(file.is_relative_to((root/folder).resolve()) for folder in ("assets","game")) or file.suffix!=".glb":
+            raise ValueError("Esperado um GLB em assets ou game: "+path)
         models[path]=glb(file,132 if "/characters/" in path or "/monsters/" in path else 76,data["models"][path])
     for key,box,color in [("marker",(.25,.25,.55),0xf4bf54),("post",(.5,.055,.58),0x956444)]:
         m=mesh()
