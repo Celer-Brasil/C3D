@@ -50,6 +50,8 @@ func _initialize() -> void:
 	# Uma cena parcial sem GLB pode manter colisoes invisiveis.
 	var monitor := Exporter.ErrorMonitor.new()
 	OS.add_logger(monitor)
+	# A detached scene can construct helper nodes before _ready parents them.
+	var existing := Node.get_orphan_node_ids()
 	var scene := load(path) as PackedScene
 	# Nao inserir na arvore: nao executar _ready nem iniciar o jogo.
 	var root := scene.instantiate() if scene else null
@@ -62,4 +64,9 @@ func _initialize() -> void:
 		return
 	var ok := Exporter.new().build(root, preview, port, ms, destination, false, check)
 	root.free()
+	for id in Node.get_orphan_node_ids():
+		if not id in existing and is_instance_id_valid(id):
+			var node := instance_from_id(id) as Node
+			if node and not node.get_parent() and not node.is_inside_tree():
+				node.free()
 	quit(0 if ok else 1)
