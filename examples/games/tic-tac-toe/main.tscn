@@ -1,0 +1,1235 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Texture2D" path="res://line-diag.svg" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="card"]
+bg_color = Color(0.09, 0.11, 0.17, 1)
+corner_radius_top_left = 26
+corner_radius_top_right = 26
+corner_radius_bottom_right = 26
+corner_radius_bottom_left = 26
+
+[sub_resource type="StyleBoxFlat" id="btn_normal"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 24.0
+content_margin_bottom = 12.0
+bg_color = Color(0.16, 0.2, 0.3, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="btn_pressed"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 24.0
+content_margin_bottom = 12.0
+bg_color = Color(0.3, 0.9, 0.95, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="btn_disabled"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 24.0
+content_margin_bottom = 12.0
+bg_color = Color(0.11, 0.13, 0.2, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="board"]
+bg_color = Color(0.07, 0.09, 0.14, 1)
+corner_radius_top_left = 24
+corner_radius_top_right = 24
+corner_radius_bottom_right = 24
+corner_radius_bottom_left = 24
+
+[sub_resource type="StyleBoxFlat" id="cell_normal"]
+bg_color = Color(0.12, 0.145, 0.22, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="cell_pressed"]
+bg_color = Color(0.2, 0.25, 0.36, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="cursor"]
+draw_center = false
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.95, 0.97, 1, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="Theme" id="theme"]
+Button/colors/font_color = Color(0.9, 0.94, 0.97, 1)
+Button/colors/font_disabled_color = Color(0.48, 0.54, 0.64, 1)
+Button/colors/font_focus_color = Color(0.9, 0.94, 0.97, 1)
+Button/colors/font_hover_color = Color(0.9, 0.94, 0.97, 1)
+Button/colors/font_hover_pressed_color = Color(0.03, 0.18, 0.22, 1)
+Button/colors/font_pressed_color = Color(0.03, 0.18, 0.22, 1)
+Button/font_sizes/font_size = 22
+Button/styles/disabled = SubResource("btn_disabled")
+Button/styles/hover = SubResource("btn_normal")
+Button/styles/hover_pressed = SubResource("btn_pressed")
+Button/styles/normal = SubResource("btn_normal")
+Button/styles/pressed = SubResource("btn_pressed")
+Label/colors/font_color = Color(0.78, 0.85, 0.92, 1)
+Label/font_sizes/font_size = 21
+Panel/styles/panel = SubResource("card")
+
+[sub_resource type="Theme" id="theme_cell"]
+Button/styles/disabled = SubResource("cell_normal")
+Button/styles/hover = SubResource("cell_normal")
+Button/styles/hover_pressed = SubResource("cell_pressed")
+Button/styles/normal = SubResource("cell_normal")
+Button/styles/pressed = SubResource("cell_pressed")
+Panel/styles/panel = SubResource("board")
+
+[sub_resource type="LabelSettings" id="ls_title"]
+font_size = 64
+font_color = Color(0.95, 0.97, 1, 1)
+shadow_color = Color(0, 0.02, 0.06, 0.6)
+shadow_offset = Vector2(2, 3)
+
+[sub_resource type="LabelSettings" id="ls_x"]
+font_size = 108
+font_color = Color(0.3, 0.95, 1, 1)
+
+[sub_resource type="LabelSettings" id="ls_o"]
+font_size = 108
+font_color = Color(1, 0.45, 0.95, 1)
+
+[node name="TicTacToe" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("theme")
+script = ExtResource("1")
+
+[node name="Menu" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Card" type="Panel" parent="Menu"]
+layout_mode = 0
+offset_left = 172.0
+offset_top = 30.0
+offset_right = 852.0
+offset_bottom = 570.0
+mouse_filter = 2
+
+[node name="EmblemX" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 186.0
+offset_top = 54.0
+offset_right = 258.0
+offset_bottom = 146.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 72
+text = "X"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="EmblemO" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 766.0
+offset_top = 54.0
+offset_right = 838.0
+offset_bottom = 146.0
+theme_override_colors/font_color = Color(1, 0.45, 0.95, 1)
+theme_override_font_sizes/font_size = 72
+text = "O"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Title" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 262.0
+offset_top = 52.0
+offset_right = 762.0
+offset_bottom = 132.0
+text = "Jogo da Velha"
+label_settings = SubResource("ls_title")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Goal" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 140.0
+offset_right = 812.0
+offset_bottom = 172.0
+theme_override_font_sizes/font_size = 22
+text = "Alinhe três casas: linha, coluna ou diagonal."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ModeLabel" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 192.0
+offset_right = 812.0
+offset_bottom = 212.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 17
+text = "MODO"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Mode1" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 262.0
+offset_top = 216.0
+offset_right = 506.0
+offset_bottom = 270.0
+focus_mode = 0
+toggle_mode = true
+text = "1 Jogador"
+
+[node name="Mode2" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 518.0
+offset_top = 216.0
+offset_right = 762.0
+offset_bottom = 270.0
+focus_mode = 0
+toggle_mode = true
+text = "2 Jogadores"
+
+[node name="LevelLabel" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 288.0
+offset_right = 812.0
+offset_bottom = 308.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 17
+text = "NÍVEL DO BOT"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Level0" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 262.0
+offset_top = 312.0
+offset_right = 402.0
+offset_bottom = 366.0
+focus_mode = 0
+toggle_mode = true
+text = "Fácil"
+
+[node name="Level1" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 414.0
+offset_top = 312.0
+offset_right = 564.0
+offset_bottom = 366.0
+focus_mode = 0
+toggle_mode = true
+text = "Médio"
+
+[node name="Level2" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 576.0
+offset_top = 312.0
+offset_right = 762.0
+offset_bottom = 366.0
+focus_mode = 0
+toggle_mode = true
+text = "Impossível"
+
+[node name="Play" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 262.0
+offset_top = 386.0
+offset_right = 762.0
+offset_bottom = 450.0
+focus_mode = 0
+theme_override_font_sizes/font_size = 26
+text = "Jogar"
+
+[node name="Help1" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 466.0
+offset_right = 812.0
+offset_bottom = 490.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "Toque numa casa vazia. X começa. No teclado, 1 a 9 do"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Help2" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 490.0
+offset_right = 812.0
+offset_bottom = 514.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "numérico ou as setas com Enter. P ou Esc pausa."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Score" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 212.0
+offset_top = 524.0
+offset_right = 812.0
+offset_bottom = 552.0
+theme_override_font_sizes/font_size = 20
+text = "Placar  Você 0 · E 0 · Bot 0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Game" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Board" type="Panel" parent="Game"]
+layout_mode = 0
+offset_left = 40.0
+offset_top = 51.0
+offset_right = 538.0
+offset_bottom = 549.0
+mouse_filter = 2
+theme = SubResource("theme_cell")
+
+[node name="Cells" type="Control" parent="Game/Board"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 482.0
+offset_bottom = 482.0
+mouse_filter = 2
+
+[node name="Cell0" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell0"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell0"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell1" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 158.0
+offset_right = 308.0
+offset_bottom = 150.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell1"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell1"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell2" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 316.0
+offset_right = 466.0
+offset_bottom = 150.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell2"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell2"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell3" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_top = 158.0
+offset_right = 150.0
+offset_bottom = 308.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell3"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell3"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell4" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 158.0
+offset_top = 158.0
+offset_right = 308.0
+offset_bottom = 308.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell4"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell4"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell5" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 316.0
+offset_top = 158.0
+offset_right = 466.0
+offset_bottom = 308.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell5"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell5"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell6" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_top = 316.0
+offset_right = 150.0
+offset_bottom = 466.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell6"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell6"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell7" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 158.0
+offset_top = 316.0
+offset_right = 308.0
+offset_bottom = 466.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell7"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell7"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Cell8" type="Button" parent="Game/Board/Cells"]
+layout_mode = 0
+offset_left = 316.0
+offset_top = 316.0
+offset_right = 466.0
+offset_bottom = 466.0
+focus_mode = 0
+
+[node name="X" type="Label" parent="Game/Board/Cells/Cell8"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "X"
+label_settings = SubResource("ls_x")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="O" type="Label" parent="Game/Board/Cells/Cell8"]
+visible = false
+layout_mode = 0
+offset_right = 150.0
+offset_bottom = 150.0
+mouse_filter = 2
+text = "O"
+label_settings = SubResource("ls_o")
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Lines" type="Control" parent="Game/Board"]
+layout_mode = 0
+offset_right = 498.0
+offset_bottom = 498.0
+mouse_filter = 2
+
+[node name="R0" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 91.0
+offset_top = 85.0
+offset_right = 407.0
+offset_bottom = 97.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="R1" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 91.0
+offset_top = 243.0
+offset_right = 407.0
+offset_bottom = 255.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="R2" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 91.0
+offset_top = 401.0
+offset_right = 407.0
+offset_bottom = 413.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="C0" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 85.0
+offset_top = 91.0
+offset_right = 97.0
+offset_bottom = 407.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="C1" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 243.0
+offset_top = 91.0
+offset_right = 255.0
+offset_bottom = 407.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="C2" type="ColorRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 401.0
+offset_top = 91.0
+offset_right = 413.0
+offset_bottom = 407.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="D0" type="TextureRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 83.0
+offset_top = 83.0
+offset_right = 419.0
+offset_bottom = 419.0
+mouse_filter = 2
+texture = ExtResource("2")
+
+[node name="D1" type="TextureRect" parent="Game/Board/Lines"]
+visible = false
+layout_mode = 0
+offset_left = 83.0
+offset_top = 83.0
+offset_right = 419.0
+offset_bottom = 419.0
+mouse_filter = 2
+texture = ExtResource("2")
+flip_h = true
+
+[node name="Cursor" type="Panel" parent="Game/Board"]
+visible = false
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 166.0
+offset_bottom = 166.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("cursor")
+
+[node name="Parts" type="Control" parent="Game/Board"]
+layout_mode = 0
+offset_right = 498.0
+offset_bottom = 498.0
+mouse_filter = 2
+
+[node name="P0" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P1" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P2" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P3" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P4" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P5" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P6" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P7" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P8" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P9" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P10" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P11" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P12" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P13" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P14" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P15" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P16" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="P17" type="ColorRect" parent="Game/Board/Parts"]
+visible = false
+layout_mode = 0
+offset_right = 10.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="PauseBtn" type="Button" parent="Game"]
+layout_mode = 0
+offset_left = 872.0
+offset_top = 14.0
+offset_right = 1000.0
+offset_bottom = 70.0
+focus_mode = 0
+text = "Pausa"
+
+[node name="TurnX" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 20.0
+offset_right = 856.0
+offset_bottom = 64.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 30
+text = "Sua vez (X)"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TurnO" type="Label" parent="Game"]
+visible = false
+layout_mode = 0
+offset_left = 574.0
+offset_top = 20.0
+offset_right = 856.0
+offset_bottom = 64.0
+theme_override_colors/font_color = Color(1, 0.45, 0.95, 1)
+theme_override_font_sizes/font_size = 30
+text = "Bot pensando..."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Done" type="Label" parent="Game"]
+visible = false
+layout_mode = 0
+offset_left = 574.0
+offset_top = 20.0
+offset_right = 856.0
+offset_bottom = 64.0
+theme_override_font_sizes/font_size = 30
+text = "VITÓRIA"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Side" type="Panel" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 92.0
+offset_right = 1000.0
+offset_bottom = 286.0
+mouse_filter = 2
+
+[node name="PlacarCap" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 14.0
+offset_right = 402.0
+offset_bottom = 36.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 17
+text = "PLACAR"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="VLabel" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 44.0
+offset_right = 250.0
+offset_bottom = 82.0
+theme_override_font_sizes/font_size = 22
+text = "Vitórias"
+vertical_alignment = 1
+
+[node name="V" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 250.0
+offset_top = 44.0
+offset_right = 398.0
+offset_bottom = 82.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 34
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DLabel" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 90.0
+offset_right = 250.0
+offset_bottom = 128.0
+theme_override_font_sizes/font_size = 22
+text = "Derrotas"
+vertical_alignment = 1
+
+[node name="D" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 250.0
+offset_top = 90.0
+offset_right = 398.0
+offset_bottom = 128.0
+theme_override_colors/font_color = Color(1, 0.45, 0.95, 1)
+theme_override_font_sizes/font_size = 34
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ELabel" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 136.0
+offset_right = 250.0
+offset_bottom = 174.0
+theme_override_font_sizes/font_size = 22
+text = "Empates"
+vertical_alignment = 1
+
+[node name="E" type="Label" parent="Game/Side"]
+layout_mode = 0
+offset_left = 250.0
+offset_top = 136.0
+offset_right = 398.0
+offset_bottom = 174.0
+theme_override_colors/font_color = Color(0.62, 0.68, 0.78, 1)
+theme_override_font_sizes/font_size = 34
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Level" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 306.0
+offset_right = 1000.0
+offset_bottom = 336.0
+text = "Nível: Médio"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Hint1" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 356.0
+offset_right = 1000.0
+offset_bottom = 380.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "Toque numa casa vazia. X começa."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Hint2" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 380.0
+offset_right = 1000.0
+offset_bottom = 404.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "Teclado: 1 a 9 do numérico,"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Hint3" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 404.0
+offset_right = 1000.0
+offset_bottom = 428.0
+theme_override_colors/font_color = Color(0.56, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "setas com Enter. P pausa."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MarkX" type="Label" parent="Game"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 440.0
+offset_right = 1000.0
+offset_bottom = 548.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 84
+text = "X"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MarkO" type="Label" parent="Game"]
+visible = false
+layout_mode = 0
+offset_left = 574.0
+offset_top = 440.0
+offset_right = 1000.0
+offset_bottom = 548.0
+theme_override_colors/font_color = Color(1, 0.45, 0.95, 1)
+theme_override_font_sizes/font_size = 84
+text = "O"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Over" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Card" type="Panel" parent="Over"]
+layout_mode = 0
+offset_left = 574.0
+offset_top = 100.0
+offset_right = 1000.0
+offset_bottom = 470.0
+mouse_filter = 2
+
+[node name="HeadPause" type="Label" parent="Over"]
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_font_sizes/font_size = 36
+text = "Pausa"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeadWinX" type="Label" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 36
+text = "VITÓRIA"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeadLose" type="Label" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_colors/font_color = Color(1, 0.45, 0.5, 1)
+theme_override_font_sizes/font_size = 36
+text = "DERROTA"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeadDraw" type="Label" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_colors/font_color = Color(0.62, 0.68, 0.78, 1)
+theme_override_font_sizes/font_size = 36
+text = "EMPATE"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeadX" type="Label" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_colors/font_color = Color(0.3, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 36
+text = "X VENCEU"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeadO" type="Label" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 594.0
+offset_top = 118.0
+offset_right = 980.0
+offset_bottom = 168.0
+theme_override_colors/font_color = Color(1, 0.45, 0.95, 1)
+theme_override_font_sizes/font_size = 36
+text = "O VENCEU"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Detail" type="Label" parent="Over"]
+layout_mode = 0
+offset_left = 594.0
+offset_top = 176.0
+offset_right = 980.0
+offset_bottom = 208.0
+theme_override_font_sizes/font_size = 22
+text = "Partida em pausa"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Resume" type="Button" parent="Over"]
+layout_mode = 0
+offset_left = 604.0
+offset_top = 236.0
+offset_right = 970.0
+offset_bottom = 296.0
+focus_mode = 0
+text = "Continuar"
+
+[node name="Again" type="Button" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 604.0
+offset_top = 236.0
+offset_right = 970.0
+offset_bottom = 296.0
+focus_mode = 0
+text = "Jogar de novo"
+
+[node name="Restart" type="Button" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 604.0
+offset_top = 308.0
+offset_right = 970.0
+offset_bottom = 368.0
+focus_mode = 0
+text = "Recomeçar"
+
+[node name="MenuA" type="Button" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 604.0
+offset_top = 308.0
+offset_right = 970.0
+offset_bottom = 368.0
+focus_mode = 0
+text = "Menu"
+
+[node name="MenuB" type="Button" parent="Over"]
+visible = false
+layout_mode = 0
+offset_left = 604.0
+offset_top = 380.0
+offset_right = 970.0
+offset_bottom = 440.0
+focus_mode = 0
+text = "Menu"
+
+[node name="Bot" type="Timer" parent="."]
+wait_time = 0.5
+one_shot = true
+
+[node name="Result" type="Timer" parent="."]
+wait_time = 0.7
+one_shot = true
+
+[connection signal="pressed" from="Menu/Play" to="." method="_on_play_pressed"]
+[connection signal="pressed" from="Menu/Mode1" to="." method="_on_mode1_pressed"]
+[connection signal="pressed" from="Menu/Mode2" to="." method="_on_mode2_pressed"]
+[connection signal="pressed" from="Menu/Level0" to="." method="_on_level0_pressed"]
+[connection signal="pressed" from="Menu/Level1" to="." method="_on_level1_pressed"]
+[connection signal="pressed" from="Menu/Level2" to="." method="_on_level2_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell0" to="." method="_on_cell0_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell1" to="." method="_on_cell1_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell2" to="." method="_on_cell2_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell3" to="." method="_on_cell3_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell4" to="." method="_on_cell4_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell5" to="." method="_on_cell5_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell6" to="." method="_on_cell6_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell7" to="." method="_on_cell7_pressed"]
+[connection signal="pressed" from="Game/Board/Cells/Cell8" to="." method="_on_cell8_pressed"]
+[connection signal="pressed" from="Game/PauseBtn" to="." method="_on_pause_pressed"]
+[connection signal="pressed" from="Over/Resume" to="." method="_on_resume_pressed"]
+[connection signal="pressed" from="Over/Restart" to="." method="_on_restart_pressed"]
+[connection signal="pressed" from="Over/Again" to="." method="_on_again_pressed"]
+[connection signal="pressed" from="Over/MenuA" to="." method="_on_menu_pressed"]
+[connection signal="pressed" from="Over/MenuB" to="." method="_on_menu_pressed"]
+[connection signal="timeout" from="Bot" to="." method="_on_bot_timeout"]
+[connection signal="timeout" from="Result" to="." method="_on_result_timeout"]

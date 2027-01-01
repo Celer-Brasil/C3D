@@ -1,0 +1,86 @@
+config_version=5
+
+[application]
+
+config/name="Tic Tac Toe Godot"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1024
+window/size/viewport_height=600
+window/stretch/mode="canvas_items"
+
+[input]
+
+move_up={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194320)]
+}
+move_down={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194322)]
+}
+move_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194319)]
+}
+move_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194321)]
+}
+confirm={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194309), Object(InputEventKey,"keycode":4194310), Object(InputEventKey,"keycode":32)]
+}
+pause={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":80), Object(InputEventKey,"keycode":4194305)]
+}
+cell_1={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194439)]
+}
+cell_2={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194440)]
+}
+cell_3={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194441)]
+}
+cell_4={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194442)]
+}
+cell_5={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194443)]
+}
+cell_6={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194444)]
+}
+cell_7={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194445)]
+}
+cell_8={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194446)]
+}
+cell_9={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":4194447)]
+}
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.06, 0.07, 0.1, 1)
