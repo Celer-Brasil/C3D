@@ -7,3 +7,6 @@ __pycache__/
 *.bin
 /logs/
 /.video_agent/
+
+# Modelos originais e inventario em Celer-Brasil/Basalto (godot/artes/origens.csv)
+/generated-3d/
