@@ -14,7 +14,7 @@
 
 ## Mais exemplos no ESP32-S31
 
-A C3D é uma engine 3D escrita em C++17 que renderiza pela CPU. A API JavaScript ES5 controla câmeras, luzes, malhas animadas e colisões. No Linux, a engine gera quadros em memória.
+A C3D renderiza pela CPU em C++17. Na S31, cada jogo exportado usa uma entrada nativa APP1. A lógica compilada e a árvore de nós rodam sem Duktape. No Linux, a engine gera quadros em memória.
 
 | Salmoura · câmera fixa | Visor 3D · modelo GLB |
 | --- | --- |
@@ -49,20 +49,20 @@ Abra **`build/desktop/livre.ppm`** para ver o primeiro quadro. O teste Orbit ger
 - **[Texturas RGB565](docs/guide.pt-BR.md#texturas-rgb565)** com conversão de PNG e JPEG no PC, mipmaps opcionais, correção de perspectiva e limite configurável de triângulos na S31.
 - **Iluminação** com luz ambiente, até seis luzes pontuais, direcionais ou holofotes por cena, névoa e sombras no chão.
 - **Animação** com ossos rígidos, clipes glTF `LINEAR` e `CUBICSPLINE`, transições, reprodução de ida e volta e objetos presos aos ossos.
-- **Toque** com órbita por arraste e zoom por pinça no [controle ES5 opcional](orbit.js).
+- **Toque** com órbita por arraste, zoom por pinça e ondas ao manter o dedo sobre a água no [Orbit nativo](examples/orbit/main.cpp).
 - **Ferramentas** para importar um subconjunto de glTF 2.0, gerar malhas, preparar ambientes no Blender e compactar cor e profundidade com LZ4.
 
 O Orbit 0.9.0 sustentou **46,30 FPS** na Guition S31 com mipmaps e resolução adaptativa. A vista padrão usa 256 × 150 internamente e ocupa o painel de 1024 × 600. A engine e os modelos compartilham 512 KiB de PSRAM. [Medições e limites](docs/guide.pt-BR.md#medição).
 
 ## Editar uma cena no Godot
 
-Use `.venv/bin/python platforms/godot/export.py caminho/do/jogo --all build/jogo` para Linux, Windows, Android de teste e CelerOS. Consulte a [compatibilidade e os testes com dois jogos abertos na S31](docs/godot-projects.md). Com [`--native-app`](docs/godot-native-app.md), o GDNC e a C3D compilam scripts e árvore em C++ para jogos compatíveis com o perfil 2D ou 3D com Bullet. Veja [PinPal Bowling](docs/godot-bowling.md) e [Cubio na S31](docs/godot-cubio.md).
+Use `.venv/bin/python platforms/godot/export.py caminho/do/jogo --all build/jogo` para Linux, Windows, Android de teste e CelerOS. Consulte a [compatibilidade e os testes com dois jogos abertos na S31](docs/godot-projects.md). Para o [destino APP1](docs/godot-native-app.md), o GDNC e a C3D compilam scripts e árvore em C++ para jogos compatíveis com o perfil 2D ou 3D com Bullet. Veja [PinPal Bowling](docs/godot-bowling.md) e [Cubio na S31](docs/godot-cubio.md).
 
 Veja [temas e controles nativos](docs/godot-ui.md) e [RigidBody Character 3D com instâncias dinâmicas](docs/godot-rigidbody.md).
 
 A S31 entra nesse fluxo como qualquer destino, com otimizações que a exportação decide sozinha. Consulte as [vinte melhorias de compatibilidade](docs/godot-compat.md): diagnóstico com `--doctor`, `--devices` e `--report`, resolução adaptativa, InputMap como barramento de entrada da S31, Panel, ProgressBar e quadros de Sprite2D no perfil 2D, efeitos de áudio curtos e XespV também na ampliação 4×.
 
-Para [física 2D e 3D](docs/godot-physics.md), use os nós do Godot. A exportação para a S31 seleciona Box2D, Bullet ou ambos e mantém a frequência do projeto. O [DualLab](tests/fixtures/mixed_physics/project.godot) usa um sinal 2D para mover uma porta 3D. A cobertura dos nós e dos scripts ainda é parcial.
+A árvore nativa aceita projetos 2D e usa Bullet em cenas 3D. Se uma cena exigir Box2D, a exportação para a S31 sinaliza a incompatibilidade. Confira a [cobertura da API](docs/godot-native-app.md).
 
 [Simplifique um esqueleto da Quaternius e converta animações para a C3D](docs/rigging.md) no editor do Godot ou pela linha de comando.
 
@@ -84,6 +84,10 @@ O [recurso de sinais](platforms/godot/addons/c3d_fixed/cue_track.gd)
 permite editar sequências de pulsos e pausas por canal.
 
 Abra os [exemplos do Godot](examples/godot) no Godot 4.8. Em **Projeto → Ferramentas**, confira a prévia da C3D, compile para a Guition S31 ou instale no microSD. A cena Pátio demonstra instâncias GLB com textura, AnimationPlayer, colisões e um subconjunto de GDScript compilado para código nativo. Leve a esfera ao alvo para ver como [sinais e um Timer](examples/godot/README.md#programar-os-objetos) criam um anel temporário e controlam o rotor. Fique no marcador por três segundos para ir ao [Cais](examples/godot/cais.tscn). O pacote inclui uma câmera que segue o piloto, um segundo personagem em patrulha, HUD e efeitos sonoros.
+
+### Integrações antigas de câmera fixa
+
+Os adaptadores ES5 abaixo continuam disponíveis para projetos que mantêm um empacotador próprio e para testes no PC. O exportador da C3D para a S31 gera apenas APP1.
 
 Em cenas de câmera fixa, o [plugin C3D Fixed](platforms/godot/addons/c3d_fixed)
 desenha dois anéis no piso ao selecionar um [alvo](platforms/godot/addons/c3d_fixed/target.gd)
@@ -166,9 +170,9 @@ fonte de destino.
 ## Compilar para o CelerOS
 
 Com o compilador RISC-V do ESP-IDF instalado e uma cópia do CelerOS, execute
-`bash platforms/celeros/build.sh /caminho/do/CelerOS`. O script gera e verifica **`build/Orbit/`**. A placa precisa do [perfil experimental CLRN](https://github.com/Celer-Brasil/CelerOS/blob/main/boards/guition-s31/README.md#experimental-clrn-loader-from-microsd-or-littlefs). Use apenas código, pacotes e cartões confiáveis em bancada. O código nativo roda com privilégios. O firmware padrão desativa o carregador.
+`bash platforms/celeros/build.sh /caminho/do/CelerOS`. O script gera e verifica **`build/Orbit-APP1/`**. A placa precisa do [perfil experimental CLRN](https://github.com/Celer-Brasil/CelerOS/blob/main/boards/guition-s31/README.md#experimental-clrn-loader-from-microsd-or-littlefs). Use apenas código, pacotes e cartões confiáveis em bancada. O código nativo roda com privilégios. O firmware padrão desativa o carregador.
 
-Veja o [app Orbit](examples/orbit/main.js), a [entrada C++](engine.cpp), a [API JavaScript](c3d.js) e o [guia de contribuição](CONTRIBUTING.md).
+Veja o [app Orbit](examples/orbit/main.cpp), a [entrada C++](engine.cpp) e o [guia de contribuição](CONTRIBUTING.md).
 
 ## Licença
 

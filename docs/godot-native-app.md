@@ -1,6 +1,6 @@
 # GDScript e árvore 2D e 3D em C++ na Guition S31
 
-O perfil experimental **APP1** gera um aplicativo RISC-V a partir do projeto Godot. O pacote contém `app.json`, `main.clrn` e as licenças aplicáveis. A S31 executa a lógica, os nós, os sinais, as colisões de áreas e o desenho dentro do módulo. O sistema continua oferecendo Duktape aos aplicativos JavaScript.
+A C3D exporta jogos para a S31 exclusivamente em **APP1**. O pacote contém `app.json`, `main.clrn`, as licenças aplicáveis e, quando configurados, os recursos do microSD. O módulo RISC-V executa a lógica, os nós, os sinais e o desenho sem criar um heap Duktape. Outros aplicativos do CelerOS podem continuar usando JavaScript.
 
 Para cenas 3D que usam os [addons do VaelGo](godot-addons.md), o exportador também oferece APP1 com o controlador 3D do C3D. Ele seleciona esse caminho automaticamente para as cenas compatíveis, inclusive árvores procedurais isoladas. A compilação desses componentes dispensa o GDNC. As instruções a seguir tratam da árvore de cenas compilada pelo GDNC e da física Bullet.
 
@@ -11,12 +11,18 @@ Use o [ambiente da C3D](godot-projects.md), Godot 4.8, G++ com C++17, a toolchai
 ```sh
 export GDNC=/caminho/absoluto/para/gdnc
 export CELEROS_ROOT="$(realpath ../CelerOS)"
-.venv/bin/python platforms/godot/export.py caminho/do/jogo --native-app --check
-.venv/bin/python platforms/godot/export.py caminho/do/jogo --native-app --preview
-.venv/bin/python platforms/godot/export.py caminho/do/jogo --native-app --zip build/jogo.zip
+.venv/bin/python platforms/godot/export.py caminho/do/jogo --check
+.venv/bin/python platforms/godot/export.py caminho/do/jogo --preview
+.venv/bin/python platforms/godot/export.py caminho/do/jogo --zip build/jogo.zip
 ```
 
-Para indicar o compilador em uma chamada, use `--gdnc /caminho/para/gdnc` no lugar de `--native-app`. Com `--all build/saidas`, a opção afeta só o ZIP do CelerOS. No editor, atualize [addons/c3d](../examples/godot/addons/c3d) e marque `c3d/native_app` no preset **CelerOS S31** ou **Jogo em C++ (APP1)** no diálogo de exportação em lote. Use **Ferramentas** para indicar o GDNC local e **Salvar opções** para ativar o perfil também na prévia e na instalação pelo addon. Outra opção é definir `C3D_NATIVE_APP=1`. O relatório mostra o tamanho da imagem e o bloco contínuo necessário para carregar o módulo, incluindo os dados zerados e o alinhamento. Outros componentes do sistema também precisam de memória. O prefixo do aplicativo muda de G para N, mantendo separadas as instalações.
+Use `--gdnc /caminho/para/gdnc` ou defina `GDNC`. No editor, atualize [addons/c3d](../examples/godot/addons/c3d) e configure o compilador em **Ferramentas**. O preset **CelerOS S31**, a prévia, a verificação e a instalação usam APP1. PC e Android usam os templates do Godot.
+
+### Migração de projetos
+
+A CLI ainda aceita `--native-app` em scripts existentes. Os valores antigos `default` e `physics2d` de `runtime` em `c3d.export.json` passam a usar APP1. O editor grava `app1` ao salvar. A variável `C3D_NATIVE_APP=0` não reativa JavaScript. Remova `--physics-2d script`. Se o projeto precisar de Box2D ou usar uma API sem tradução, a compilação falha e preserva o ZIP anterior.
+
+Os jogos com árvore de nós usam o prefixo `N` na pasta do aplicativo. Uma instalação antiga com prefixo `G` pode continuar no cartão. O empacotador verifica o ponto de entrada, o cabeçalho CLRN/APP1 e a ausência de arquivos de script antes de gerar o ZIP ou instalar o aplicativo.
 
 Use apenas projetos e módulos confiáveis. A importação pode executar código no PC e o perfil CLRN de bancada permite código privilegiado na placa. A opção está desligada no firmware padrão. Na raiz do CelerOS, com o ambiente do ESP-IDF ativado, este foi o perfil testado.
 
@@ -30,13 +36,13 @@ Após instalar o firmware compatível, confira a placa com `python3 ../CelerOS/t
 
 ```sh
 .venv/bin/python platforms/godot/export.py build/compat/physics/2d/pong \
-  --native-app --zip build/pong.zip \
+  --zip build/pong.zip \
   --touch left_move_up,left_move_down:right_move_up,right_move_down
 ```
 
 ## Modo compacto para 3D
 
-No painel de exportação do projeto, selecione **Jogo em C++ (APP1)** e **Modo compacto**. O editor grava `"compact_runtime": true` em `c3d.export.json` e conserva as opções de instâncias e reciclagem. No terminal, `C3D_APP_COMPACT=1` ativa o mesmo perfil e `C3D_APP_COMPACT=0` força o padrão.
+No painel de exportação do projeto, selecione **Modo compacto**. O editor grava `"compact_runtime": true` em `c3d.export.json` e conserva as opções de instâncias e reciclagem. No terminal, `C3D_APP_COMPACT=1` ativa o mesmo perfil e `C3D_APP_COMPACT=0` força o padrão.
 
 A otimização durante a ligação (LTO) inclui o C++ do jogo, o rasterizador e o Bullet. A compilação leva mais tempo. A verificação do limite de 4.096 bytes de pilha da função de penetração EPA usa o relatório final do GCC, pois a função pode ser incorporada pelo chamador.
 
@@ -67,7 +73,7 @@ O perfil padrão usa 12 MiB (12.582.912 bytes). O Hub 0.15.17 anuncia os limites
 O nível de API 70 sozinho não identifica o carregador. Para firmware anterior, use `C3D_S31_IMAGE_KIB=1024` ou `512`. Esses dois perfis limitam o pacote a 1 MiB e o bloco de memória a 4 MiB. Exemplo de exportação para a primeira versão do carregador:
 
 ```sh
-C3D_S31_IMAGE_KIB=512 .venv/bin/python platforms/godot/export.py JOGO --native-app --zip jogo.zip
+C3D_S31_IMAGE_KIB=512 .venv/bin/python platforms/godot/export.py JOGO --zip jogo.zip
 ```
 
 A folga indicada pelo exportador considera os limites do formato, mantendo o mesmo número de relocações e a mesma BSS. A alocação depende do maior bloco de PSRAM livre após a inicialização do sistema. O framebuffer, os serviços e a memória temporária também consomem PSRAM. Consulte o log `[Native]` se a alocação falhar.
@@ -125,7 +131,7 @@ O GDScript pode trocar `environment.sky.sky_material` com `preload` de materiais
 
 ### Orçamento de triângulos
 
-No painel de exportação em lote, selecione **Jogo em C++ (APP1)** e ajuste **Triângulos**. Marque **Limitar após recorte** para definir uma reserva independente. O teste `.venv/bin/python tests/godot_batch.py --geometry` abre o editor e confere a leitura e a gravação desses campos.
+No painel de exportação em lote, selecione a S31 e ajuste **Triângulos**. Marque **Limitar após recorte** para definir uma reserva independente. O teste `.venv/bin/python tests/godot_batch.py --geometry` abre o editor e confere a leitura e a gravação desses campos.
 
 Em `c3d.export.json`, a opção `triangle_budget` define o limite de triângulos simultâneos antes da projeção. Aceita valores pares entre 5.000 (padrão) e 12.000. O exportador preserva os colisores ao simplificar a malha visual. Em terrenos grandes, estima a sobreposição dos setores para escolher a distância de desenho. O total de faces do mapa pode superar esse limite.
 

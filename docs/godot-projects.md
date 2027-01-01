@@ -2,8 +2,8 @@
 
 No Godot 4.8, copie [addons/c3d](../examples/godot/addons/c3d) para o diretório `addons` do projeto, ative o plugin C3D e salve as cenas. Abra **Projeto → Ferramentas → C3D - Exportar para PC, Android e CelerOS**.
 
-1. Em **Ferramentas**, indique a pasta da C3D e, para APP1, o executável do GDNC. Os caminhos ficam nas configurações locais do editor. As variáveis `C3D_ROOT` e `GDNC` têm prioridade quando definidas.
-2. Escolha os destinos e uma pasta fora do jogo. Para a S31, **Jogo em C++ (APP1)** mostra os limites de nós e de memória do Bullet, a escala do quadro 3D, a pintura rápida, a medição de tempos e o [modo compacto](godot-native-app.md#modo-compacto-para-3d). O campo de ações de toque vale para S31 e Android.
+1. Em **Ferramentas**, indique a pasta da C3D e o executável do GDNC. Os caminhos ficam nas configurações locais do editor. As variáveis `C3D_ROOT` e `GDNC` têm prioridade quando definidas.
+2. Escolha os destinos e uma pasta fora do jogo. Ao selecionar a S31, o painel mostra os limites de nós e de memória do Bullet, a escala do quadro 3D, a pintura rápida, a medição de tempos e o [modo compacto](godot-native-app.md#modo-compacto-para-3d). O campo de ações de toque vale para S31 e Android.
 3. Use **Salvar opções** para compartilhar o perfil em `c3d.export.json`, ao lado de `project.godot`. Veja o [exemplo do PinPal](../tests/fixtures/pinpal/c3d.export.json). O arquivo não contém caminhos de ferramentas, a porta da placa ou a pasta de saída.
 4. Clique em **Exportar selecionados**. O diálogo usa as opções visíveis mesmo antes de salvar e confirma a substituição de arquivos existentes. Mantenha o editor aberto. É possível ocultar e reabrir a janela durante a exportação.
 
@@ -30,7 +30,7 @@ Veja o [perfil dos addons compartilhados](godot-addons.md) e a [flora procedural
 
 ## Verificar e instalar na S31
 
-Para compilar a lógica e a árvore 2D ou 3D com Bullet em C++ com GDNC, veja [aplicativos nativos APP1 na S31](godot-native-app.md). Desde 2026-12-31 é o perfil padrão dos jogos na Loja e o ES5 é a alternativa. Ative-o com `--native-app` ou salve `"runtime": "app1"` no perfil do projeto.
+O [exportador APP1](godot-native-app.md) compila a lógica e a árvore de nós em C++ para a S31. Atualize a cópia do addon no projeto para remover os seletores antigos do editor.
 
 O [guia de interface](godot-ui.md) mostra temas herdados e controles por toque. O [teste de RigidBody Character 3D](godot-rigidbody.md) mede a criação de corpos durante a partida.
 
@@ -46,7 +46,7 @@ Use USB ou um IP pareado, com o SDK do CelerOS em `../CelerOS` ou `CELEROS_ROOT`
 
 No perfil 2D, depois que o Godot carrega as cenas, `--check` reúne no mesmo relatório os nós incompatíveis e os erros de tradução dos scripts encontrados. O diagnóstico indica a cena e o nó ou o arquivo e a função. A verificação interrompe a geração do pacote se encontrar incompatibilidades. No perfil 3D, o `--check` também compila o módulo da S31 quando o SDK e a cadeia RISC-V estão instalados e compara a imagem com o limite do carregador.
 
-`--doctor` confere as sete ferramentas do caminho de exportação e diz o que instalar, e, em um grupo à parte, o que `--android` e `--all` pedem: JDK, SDK do Android, keystore de depuração e modelos de exportação do Godot; desde a quarta rodada, também o GDNC, que só o `--native-app` pede e precisa ser da mesma versão do editor. `--devices` lista as S31 ao alcance do `celerctl`. `--report ARQUIVO.json` grava os erros, os avisos, as perdas na S31, as otimizações que a exportação aplicou sozinha e o tamanho da imagem; com `--all`, o destino CelerOS grava o próprio relatório. No diálogo de instalação do editor, a porta da única S31 ao alcance é preenchida sem travar o editor.
+`--doctor` confere o GDNC, a versão do Godot e as ferramentas de compilação. Os requisitos de Android aparecem em um grupo separado. Use `--devices` para listar placas e `--report ARQUIVO.json` para registrar avisos e resultados da exportação.
 
 Em cenas 3D de câmera livre, a S31 ajusta a escala de 2× até 6× pelo custo medido de cada quadro. Ajuste ou desative com `"adaptive"` em `c3d.export.json`. As [vinte melhorias de compatibilidade](godot-compat.md) descrevem cada item, o que a placa faz sozinha e o que ficou de fora.
 
@@ -65,26 +65,12 @@ Passe `--touch` à CLI para mapear ações do InputMap nas margens do jogo na S3
 
 Veja [PinPal Bowling](godot-bowling.md) para exportar e testar um jogo completo com menu, câmera móvel, colisões, raios e placar. O [teste de Cubio](godot-cubio.md) compara o movimento do personagem, a câmera e duas plataformas no Godot e na C3D e gera os quatro pacotes.
 
-Para corpos rígidos, o exportador escolhe Box2D e Bullet automaticamente e usa a frequência do projeto. A opção de física 2D nativa abaixo é independente dessa seleção. Consulte [física no C3D](godot-physics.md) para os exemplos, recursos cobertos, medições e limites da cena mista.
-
-### Física 2D nativa na S31
-
-No diálogo de exportação, marque **S31 · Física 2D nativa**. O campo de toque ao lado aceita a mesma lista de ações de `--touch`. Para o jogo de plataformas, use `move_left,move_right:jump`. A seleção de física afeta apenas o ZIP do CelerOS. No terminal, use o mesmo parâmetro para verificar, exportar ou instalar.
-
-```sh
-.venv/bin/python platforms/godot/export.py caminho/2d/kinematic_character --all build/jogos \
-    --physics-2d native --touch move_left,move_right:jump
-```
-
-A opção experimental compila [physics2d.cpp](../platforms/godot/physics2d.cpp) com o SDK do CelerOS e a cadeia de compilação RISC-V do S31. O módulo `world.bin` registra as formas uma vez, mantém as posições e calcula contatos, plataformas e movimento. Scripts, sinais e animações continuam no Duktape. A ponte transmite números em Q16.16 e seno e cosseno em Q2.30. No teste o módulo ocupou 5.736 bytes no cartão, 31.776 bytes de dados estáticos e 4 KiB de área de trabalho. A prévia em Node usa a implementação JS mesmo ao gerar um ZIP nativo.
-
-Use uma cena sem autoload, com raiz Node ou Node2D sem transformação e corpos como filhos diretos. O limite é de 30 corpos e áreas no total, 256 formas e oito deslizamentos por passo. Mantenha posições e velocidades no intervalo de −32.768 até menos de 32.768. Formas fixas podem acompanhar corpos animados. O filtro conservador rejeita, entre outros exemplos, alterações diretas de posição, mudanças na hierarquia, acessos por índice e parâmetros de física dinâmicos. Para esses projetos, use `--physics-2d script` ou deixe a opção desmarcada. A instalação pelo exportador confere a identidade e o conteúdo do módulo anterior antes de permitir sua remoção ao voltar para JS.
+O APP1 usa Bullet para física 3D e respeita a frequência do projeto. As cenas que exigem Box2D ainda não são exportáveis. Use `--check` para identificar os recursos que faltam antes de instalar.
 
 ## O que chega ao ESP32
 
-- **3D com Bullet** usa uma árvore ES5 no Duktape e módulos nativos para física e desenho. Com `--native-app`, o [perfil APP1](godot-native-app.md) compila também scripts e árvore em C++, como no [PinPal Bowling](godot-bowling.md).
-- **3D sem Bullet** segue o [perfil nativo CLRN](../examples/godot/README.md#programar-os-objetos), com malhas, animações e um subconjunto de GDScript compilado em C++: desde a terceira rodada, enums, constantes de classe, globais do Godot, `match`, `in` e mais funções matemáticas. Confira os limites de geometria, física, materiais e memória no guia.
-- **2D** usa um [extrator do Godot](../platforms/godot/scene2d.gd), um [tradutor de GDScript](../platforms/godot/script2d.py) e uma [árvore de nós ES5](../platforms/godot/tree2d.js) no Duktape do CelerOS. Requer PSRAM, API 62 ou superior e microSD. O perfil padrão dispensa o módulo CLRN e, sem física 2D, pinta só a região antiga e a nova de cada sprite movido por script. A física 2D nativa é opcional. A seleção aceita raiz CanvasItem ou Node com CanvasItem e sem Node3D.
+- **2D e 3D com árvore de nós** usam [GDNC e C++](godot-native-app.md). A exportação recusa APIs incompatíveis sem recorrer ao Duktape.
+- **Cenas 3D com controlador da C3D** incorporam o controlador e os modelos em um único aplicativo APP1.
 - **PC e Android** executam o projeto com o runtime do Godot, sujeito aos recursos do template de cada plataforma. A conversão para ESP32 cobre uma parte da API. O resultado de `--check` inclui compilação, lint quando o SDK está disponível e execução da primeira tela no Node para o perfil 2D. Não garante equivalência de todos os caminhos do jogo.
 
 | Área 2D | Cobertura atual | Limites conhecidos |
@@ -139,7 +125,9 @@ O exportador inclui o leitor de entrada quando os scripts usam Input, InputMap o
 
 As medições da tabela antecedem a otimização de interface e são leituras pontuais de `celerctl top` em janelas de 1.022 ms para Snake e 1.191 ms para Campo Minado, CelerOS 1.22.0, API 70, CPU a 320 MHz e tela de 1024 × 600. As interações físicas usaram toques injetados pelo celerctl. Os sete arquivos de cada pacote foram relidos da placa e comparados com a compilação local. A execução do jogo é local no ESP32.
 
-## Perfil de desempenho do runtime 2D
+## Histórico de desempenho do runtime 2D em ES5
+
+As medições abaixo são da implementação anterior. Para conferir o perfil atual, veja os [testes APP1](godot-native-app.md).
 
 Ensaios com os projetos originais no Guition S31 a 320 MHz, CelerOS 1.22.0, API 70. O ensaio fixo aquece por seis quadros e mede 48, sem toques. Cada quadro avança 1/15 s de jogo. São quatro passos de 60 Hz no Pong e oito de 120 Hz nas plataformas. Os valores são milissegundos por quadro, com média e percentil 95. As linhas finais comparam o mesmo desenho e a mesma animação.
 
