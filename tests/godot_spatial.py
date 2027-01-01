@@ -26,6 +26,20 @@ from tests.godot_archipel_profile import compare_frames, read_shots  # noqa: E40
 
 
 class SpatialTest(unittest.TestCase):
+    def test_exported_properties_keep_their_godot_types(self):
+        project = object.__new__(aot.Project)
+        project.scenes = {"res://game.tscn": 2}
+        project.gradients = {}
+        scene = {"packed_scene": "res://game.tscn"}
+        self.assertEqual(project.exported_literal(scene), "resource(2)")
+        self.assertEqual(project.exported_literal({"abgr": 0xffffffff}), "rgba8(4294967295u)")
+        gradient = {"gradient": [[0, 0], [1, 0xffffffff]], "constant": False}
+        self.assertEqual(project.exported_literal(gradient), "V{GRADIENT,0}")
+        # The same key in a real GDScript Dictionary must remain a key.
+        self.assertTrue(project.literal(scene, lists=True).startswith("literalList(DICT,"))
+        self.assertEqual(project.exported_literal([1, 2]), "literalList(ARRAY,{integer(1),integer(2)})")
+        self.assertEqual(project.exported_literal("@Vector2(1, 2)"), 'text("@Vector2(1, 2)")')
+
     def test_ram2_blocks_keep_the_frame_and_legacy_layout(self):
         header = bytearray(128)
         struct.pack_into("<II", header, 56, 518064, 4328976)

@@ -700,6 +700,13 @@ class Project:
             return f"vec({float(v[0])}f,{float(v[1])}f)"
         raise ValueError("Literal incompatível: " + str(v))
 
+    def exported_literal(self, value):
+        # scene2d.gd encodes PackedScene, Gradient and Color as tagged objects.
+        # Only GDNC constants use dictionary literals and @Type(...) strings.
+        if isinstance(value, list):
+            return "literalList(ARRAY,{" + ",".join(self.literal(item) for item in value) + "})"
+        return self.literal(value)
+
     def functions_cpp(self):
         self.max_call_width = 1
         impl = []
@@ -803,7 +810,7 @@ class Project:
                     self.extras.append(f"append({field},{self.literal(item)});")
             else:
                 self.extras.append(
-                    f"write(node(a[{i}]),{self.prop(key)},{self.literal(value, lists=True)});"
+                    f"write(node(a[{i}]),{self.prop(key)},{self.exported_literal(value)});"
                 )
         for key, value in n.get("tree_parameters", {}).items():
             self.extras.append(f"nodes[a[{i}]].v[{self.prop(key)}]={self.literal(value)};")
