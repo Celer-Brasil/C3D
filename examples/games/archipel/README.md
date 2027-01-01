@@ -27,7 +27,7 @@ a da S31 e a do Android; no PC ela fica oculta e o jogo usa o teclado.
 ```sh
 # Perfil APP1 (padrão), em C++ nativo: Loja e microSD (pasta NArchipel no ZIP)
 export GDNC=/caminho/para/gdnc
-.venv/bin/python platforms/godot/export.py examples/archipel --native-app --zip build/archipel-app1.zip
+.venv/bin/python platforms/godot/export.py examples/games/archipel --native-app --zip build/archipel-app1.zip
 
 # Ou pelo empacotador da Loja, que também tenta o perfil ES5 (ver abaixo)
 .venv/bin/python examples/store.py archipel --apps-dir build/store/apps

@@ -4,12 +4,12 @@ Os seis projetos que serviram de teste à engine viraram jogos completos em `exa
 
 | Jogo | Origem e licença | Controles na S31 |
 | --- | --- | --- |
-| [Maré Alta](../examples/mare-alta/README.md) | menu de tema da própria C3D, GPL v3 | dois lemes de toque, botão de pausa |
-| [Pong](../examples/pong/README.md) | demonstração oficial do Godot, MIT | arrastar o dedo sobre cada raquete |
-| [Campo Minado Godot](../examples/campo-minado/README.md) | Minesweeper de Awfyboy, MIT | tocar abre, segurar ou alternar bandeira |
-| [Snake Godot](../examples/snake/README.md) | godot-snake-game de MCMLXXXV, CC0 | dois botões, virar à esquerda ou à direita |
-| [Archipel](../examples/archipel/README.md) | Platformer 3D do Godot, MIT | joystick e botões de salto |
-| [PinPal Bowling](../examples/pinpal/README.md) | Bowling-Game de Dechode, MIT | deslocar, mirar e lançar |
+| [Maré Alta](../examples/games/mare-alta/README.md) | menu de tema da própria C3D, GPL v3 | dois lemes de toque, botão de pausa |
+| [Pong](../examples/games/pong/README.md) | demonstração oficial do Godot, MIT | arrastar o dedo sobre cada raquete |
+| [Campo Minado Godot](../examples/games/campo-minado/README.md) | Minesweeper de Awfyboy, MIT | tocar abre, segurar ou alternar bandeira |
+| [Snake Godot](../examples/games/snake/README.md) | godot-snake-game de MCMLXXXV, CC0 | dois botões, virar à esquerda ou à direita |
+| [Archipel](../examples/games/archipel/README.md) | Platformer 3D do Godot, MIT | joystick e botões de salto |
+| [PinPal Bowling](../examples/games/pinpal/README.md) | Bowling-Game de Dechode, MIT | deslocar, mirar e lançar |
 
 A Loja já tinha um "Campo Minado" e um "Snake" antigos em ES5, e o Hub recusa nome de exibição repetido. Por isso os dois ports trazem "Godot" no nome.
 
@@ -93,8 +93,8 @@ Nos dois perfis nativos o runtime troca buffers com o firmware (`acquireFb`, `CE
 ## Capturar telas no PC
 
 ```sh
-~/.local/bin/godot --headless --path examples/mare-alta --import
-xvfb-run -a -s '-screen 0 1024x600x24' ~/.local/bin/godot --path examples/mare-alta --resolution 1024x600 \
+~/.local/bin/godot --headless --path examples/games/mare-alta --import
+xvfb-run -a -s '-screen 0 1024x600x24' ~/.local/bin/godot --path examples/games/mare-alta --resolution 1024x600 \
   --fixed-fps 60 -s "$PWD/examples/shots.gd" -- build/shots/mare-alta '5:::menu' '2:_on_sail_pressed::jogo' '180:::navio'
 ```
 

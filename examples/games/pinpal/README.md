@@ -53,7 +53,7 @@ desenhado para 1600 × 900):
 .venv/bin/python examples/store.py pinpal --apps-dir build/store/apps
 
 # Só o APP1 (padrão), em C++ nativo: Loja e microSD
-GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/pinpal --zip build/pinpal-app1.zip
+GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/pinpal --zip build/pinpal-app1.zip
 ```
 
 O `c3d.export.json` guarda o perfil completo (`runtime: app1`, escala 2, toque,

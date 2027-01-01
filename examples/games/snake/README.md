@@ -37,7 +37,7 @@ começa com **Prepare-se**: dois segundos parados, nos quais já se pode virar.
 .venv/bin/python examples/store.py snake
 
 # Perfil APP1 (padrão), em C++ nativo: Loja e microSD
-GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/snake --zip build/snake.zip
+GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/snake --zip build/snake.zip
 ```
 
 O projeto passa nos dois perfis: `c3d.export.json` guarda `"runtime": "app1"` e o

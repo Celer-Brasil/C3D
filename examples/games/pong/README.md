@@ -34,7 +34,7 @@ A partir da raiz da C3D:
 
 # Só o APP1 (C++ nativo, Loja e microSD); GDNC é obrigatório
 export GDNC=/caminho/para/gdnc
-.venv/bin/python platforms/godot/export.py examples/pong --native-app --zip build/pong.zip
+.venv/bin/python platforms/godot/export.py examples/games/pong --native-app --zip build/pong.zip
 ```
 
 `c3d.export.json` guarda `"runtime": "app1"` e o empacotador remove a opção

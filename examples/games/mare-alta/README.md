@@ -4,9 +4,9 @@ Zarpe da enseada e navegue **doze milhas até a Ilha do Farol**. O menu que era
 exemplo de tema da C3D (`tests/fixtures/theme`) virou um jogo curto de
 navegação, feito para a tela de 1024 × 600 da Guition S31.
 
-![Menu da Maré Alta na S31](../../docs/images/mare-alta-menu.png)
+![Menu da Maré Alta na S31](../../../docs/images/mare-alta-menu.png)
 
-![Navegando entre as rochas na S31](../../docs/images/mare-alta-jogo.png)
+![Navegando entre as rochas na S31](../../../docs/images/mare-alta-jogo.png)
 
 ## Como jogar
 
@@ -24,7 +24,7 @@ A viagem dura cerca de um minuto. A melhor travessia fica guardada no aparelho.
 .venv/bin/python examples/store.py mare-alta
 
 # Perfil APP1 (padrão), em C++ nativo: Loja e microSD
-GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/mare-alta --zip build/mare-alta.zip
+GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/mare-alta --zip build/mare-alta.zip
 ```
 
 O projeto passa nos dois perfis: `c3d.export.json` guarda `"runtime": "app1"` e o

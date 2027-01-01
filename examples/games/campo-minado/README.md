@@ -34,7 +34,7 @@ export GDNC=/caminho/do/gdnc
 .venv/bin/python examples/store.py campo-minado --apps-dir build/store/apps
 
 # Só o APP1, em C++ nativo
-.venv/bin/python platforms/godot/export.py examples/campo-minado --native-app --zip build/campo-minado.zip
+.venv/bin/python platforms/godot/export.py examples/games/campo-minado --native-app --zip build/campo-minado.zip
 ```
 
 `c3d.export.json` guarda `"runtime": "app1"` e o empacotador remove a opção para gerar o
@@ -43,8 +43,8 @@ pacote da Loja. O projeto passa nos dois perfis com 0 erros e no lint da Loja.
 ## Screenshots
 
 ```sh
-~/.local/bin/godot --headless --path examples/campo-minado --import
-xvfb-run -a -s '-screen 0 1024x600x24' ~/.local/bin/godot --path examples/campo-minado \
+~/.local/bin/godot --headless --path examples/games/campo-minado --import
+xvfb-run -a -s '-screen 0 1024x600x24' ~/.local/bin/godot --path examples/games/campo-minado \
   --resolution 1024x600 --fixed-fps 60 -s examples/shots.gd -- build/shots/campo-minado \
   '5:::facil' '2:_abrir_id:40:facil-aberto' '2:_on_hard_pressed::dificil' \
   '2:_abrir_id:255:dificil-aberto' '2:_modo_bandeira:true:modo-bandeira' \
