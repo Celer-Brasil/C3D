@@ -118,13 +118,18 @@ class DoctorTest(unittest.TestCase):
         """GDNC é obrigatório para GDScript. O grupo Android é informativo."""
         tools = [("JDK", True, "ok", ""), ("Templates Android", False, "ausente", "instale os modelos")]
         out = io.StringIO()
-        with mock.patch("platforms.godot.build.sdk_path", return_value="/sdk"), \
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict("os.environ", PATH=tmp, C3D_NODE="node"), \
+                mock.patch("platforms.godot.build.sdk_path", return_value="/sdk"), \
                 mock.patch("platforms.godot.build.toolchain", return_value="riscv32-esp-elf-gcc"), \
                 mock.patch("platforms.godot.device.devices", return_value=[]), \
                 mock.patch("platforms.godot.device.executable", return_value="celerctl"), \
                 mock.patch.object(export, "android_tools", return_value=tools) as android, \
                 mock.patch.object(export, "gdnc_tool", return_value=("GDNC", False, "ausente", "instale o GDNC")) as gdnc, \
                 contextlib.redirect_stdout(out):
+            executable(Path(tmp) / "godot", f"echo {VERSION}")
+            executable(Path(tmp) / "node", "echo v22.0.0")
+            executable(Path(tmp) / "c++", "exit 0")
             ready = export.doctor("godot", Path("/bin/gdnc"))
         text = out.getvalue()
         self.assertFalse(ready, text)
@@ -134,7 +139,7 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(gdnc.call_args.args, (Path("/bin/gdnc"), android.call_args.args[0]))
         self.assertIn("FALTA  Templates Android    ausente", text)
         self.assertIn("-> instale os modelos", text)
-        self.assertTrue(android.call_args.args[0].startswith("4."))
+        self.assertEqual(android.call_args.args[0], VERSION)
 
 
 if __name__ == "__main__":
