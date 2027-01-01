@@ -181,6 +181,8 @@ shape = SubResource("zone")
 if __name__ == "__main__":
     check_hull_scan()
     check_hull_triangle()
+    if sys.argv[1:] == ["--hulls"]:
+        sys.exit(0)
     check("rigid2d", ["box2d"])
     check("rigid3d", ["bullet"])
     check("mixed_physics", ["box2d", "bullet"])

@@ -109,7 +109,6 @@ def test_character(work):
             sys.executable,
             ROOT / "platforms/godot/export.py",
             project,
-            "--native-app",
             "--zip",
             work / "app.zip",
         ],

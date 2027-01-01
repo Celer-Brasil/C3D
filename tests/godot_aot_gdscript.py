@@ -115,7 +115,7 @@ def export(project, out=None):
     if out:
         env["C3D_AOT_INSPECT"] = str(out)
     return subprocess.run(
-        [sys.executable, ROOT / "platforms/godot/export.py", str(project), "--native-app", "--check"],
+        [sys.executable, ROOT / "platforms/godot/export.py", str(project), "--check"],
         env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300,
     )
 

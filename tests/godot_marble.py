@@ -110,7 +110,7 @@ def main():
     dest = work / "packages"
     dest.mkdir()
     target = ["--all", dest, "--android-renderer", "mobile"] if args.all else ["--zip", dest / "game.zip"]
-    subprocess.run([sys.executable, ROOT / "platforms/godot/export.py", game, "--native-app",
+    subprocess.run([sys.executable, ROOT / "platforms/godot/export.py", game,
                     "--godot", engine, "--touch", TOUCH, *target], env=env, cwd=ROOT, check=True)
     with zipfile.ZipFile(dest / "game.zip") as package:
         files = set(package.namelist())
