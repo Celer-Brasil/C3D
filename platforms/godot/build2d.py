@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import hashlib
 import io
 import json
 import math
@@ -19,18 +18,18 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 if __package__:
-    from . import rules, script2d, device, native2d, aot
+    from . import device, aot
     from . import report as compat_report
     from .dynamics import build_native
-    from .archive import archive
-    from .noderun import node, run_node
+    from .archive import archive, validate_app1
+    from .noderun import node
 else:
     sys.path.insert(0, str(ROOT))
-    from platforms.godot import rules, script2d, device, native2d, aot
+    from platforms.godot import device, aot
     from platforms.godot import report as compat_report
     from platforms.godot.dynamics import build_native
-    from platforms.godot.archive import archive
-    from platforms.godot.noderun import node, run_node
+    from platforms.godot.archive import archive, validate_app1
+    from platforms.godot.noderun import node
 
 
 def rgb565(html):
@@ -767,170 +766,6 @@ def atlas(data, app, sources=""):
         sheet.save(path, optimize=True)
 
 
-def compact_module(data, digits=6):
-    """O require() da S31 recusa módulo acima de 256 KB. Os números saem com
-    seis dígitos significativos (1 µm no metro) e cada lista numérica grande
-    repetida, como a malha de colisão de cinco pistas iguais, vira uma
-    variável só, citada pelo nome."""
-    shared, index = [], {}
-
-    def numeric(v):
-        return (isinstance(v, list) and len(v) >= 64 and v and isinstance(v[0], list)
-                and all(isinstance(x, list) and len(x) == len(v[0]) and
-                        all(isinstance(e, (int, float)) and not isinstance(e, bool) for e in x) for x in v))
-
-    def narrow(v):
-        if isinstance(v, float):
-            return float(f"{v:.{digits}g}") if math.isfinite(v) else v
-        if isinstance(v, list):
-            v = [narrow(x) for x in v]
-            if numeric(v):
-                key = tuple(tuple(x) for x in v)
-                if key not in index:
-                    index[key] = len(shared)
-                    shared.append(v)
-                return "\x00s" + str(index[key])
-            return v
-        if isinstance(v, dict):
-            return {k: narrow(x) for k, x in v.items()}
-        return v
-
-    text = json.dumps(narrow(data), separators=(",", ":"))
-    for i in range(len(shared)):
-        text = text.replace('"\\u0000s%d"' % i, "S%d" % i)
-    head = "".join("var S%d=%s;" % (i, json.dumps(v, separators=(",", ":"))) for i, v in enumerate(shared))
-    return head + "module.exports=" + text + ";\n"
-
-
-def preview(app, data, ms, dest):
-    with tempfile.TemporaryDirectory() as tmp:
-        for f in ("tree.js", "draw.js", "scenes.js"):
-            shutil.copy2(app / f, tmp)
-        if data.get("engines"):
-            build_native.build(data["engines"], Path(tmp) / "world.node", host=True)
-        script = Path(tmp) / "preview.js"
-        shutil.copy2(HERE / "preview2d.js", script)
-        generated = run_node([script, ms], timeout=30)
-        if generated is None:
-            raise ValueError("A previa 2D nao respondeu.")
-        generated.check_returncode()
-        proc = generated
-    commands = json.loads(proc.stdout)
-    if data.get("bullet"):
-        from platforms.godot import build as raster
-        raster.preview(app, app.parent / "spatial.png", 0, commands.pop()["poses"])
-        frame = Image.open(app.parent / "spatial.png").convert("RGB")
-    else:
-        frame = Image.new("RGB", (1024, 600))
-    sheet = Image.open(app / "atlas.png").convert("RGB")
-    draw = ImageDraw.Draw(frame)
-
-    def shape(box, color, radius, alpha=255):
-        # System.setAlpha mistura na tela; a prévia compõe uma camada RGBA.
-        nonlocal frame, draw
-        if alpha >= 255:
-            if radius > 0:
-                draw.rounded_rectangle(box, radius=radius, fill=rgb(color))
-            else:
-                draw.rectangle(box, fill=rgb(color))
-            return
-        layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
-        painter = ImageDraw.Draw(layer)
-        if radius > 0:
-            painter.rounded_rectangle(box, radius=radius, fill=rgb(color) + (alpha,))
-        else:
-            painter.rectangle(box, fill=rgb(color) + (alpha,))
-        frame = Image.alpha_composite(frame.convert("RGBA"), layer).convert("RGB")
-        draw = ImageDraw.Draw(frame)
-
-    for kind, *p in commands:
-        if kind in ("rect", "round"):
-            # Com escala fracionária (toque em 1024 × 600) uma borda de 1 px vira
-            # 0,78 px: arredondar as bordas para o retângulo nunca ficar negativo.
-            x, y, w, h = p[:4]
-            if w <= 0 or h <= 0:
-                continue
-            x, y = round(x), round(y)
-            box = (x, y, max(x, round(x + w) - 1), max(y, round(y + h) - 1))
-        if kind == "rect":
-            shape(box, p[4], 0, p[5] if len(p) > 5 else 255)
-        elif kind == "round":
-            shape(box, p[5], min(p[4], min(w, h) // 2), p[6] if len(p) > 6 else 255)
-        elif kind == "image":
-            sx, sy, w, h, x, y = map(int, p)
-            crop = sheet.crop((sx, sy, sx + w, sy + h))
-            key = Image.new("RGB", crop.size, rgb(data["key"]))
-            mask = ImageChops.difference(crop, key).convert("L").point(lambda c: 255 if c else 0)
-            frame.paste(crop, (x, y), mask)
-        elif kind == "text":
-            s, x, y, c, size, datum = p
-            anchor = "lmr"[datum % 4] + "tmb"[datum // 4]
-            draw.text((x, y), s, fill=rgb(c), font=ImageFont.truetype("DejaVuSans.ttf", size), anchor=anchor)
-    if dest:
-        frame.save(dest)
-        print("C3D 2D:", dest)
-
-
-def sound_effects(data, app):
-    """Efeitos curtos do perfil ES5: WAV PCM 16 bits de ate 250 ms, sem loop, pitch
-    ou barramento, viram sfxN.wav tocados por System.playWav depois do quadro. Os
-    demais continuam mudos como antes, mas o build diz quais sao e por que."""
-    from platforms.godot.bundle import sounds
-
-    entries = {entry["id"]: entry for entry in data.get("sounds", {}).values()}
-    files, clips, players, muted = {}, [], [], []
-
-    def visit(node):
-        sound = node.get("sound")
-        if node.get("type") == "AudioStreamPlayer" and sound:
-            entry = entries[sound["id"]]
-            pcm = base64.b64decode(entry["pcm"]) if entry.get("pcm") else b""
-            rate, channels = int(entry.get("rate", 0)), int(entry.get("channels", 0))
-            reason = ""
-            if not pcm:
-                reason = "formato de áudio sem suporte"
-            elif entry.get("loop"):
-                reason = "loop"
-            elif sound.get("pitch", 1.0) != 1.0 or sound.get("bus", 0):
-                reason = "pitch ou barramento"
-            elif not 8000 <= rate <= 48000 or channels not in (1, 2) or len(pcm) % (2 * channels):
-                reason = "PCM 16 bits inválido"
-            elif len(pcm) > rate * channels / 2:
-                reason = "mais de 250 ms"
-            if reason:
-                muted.append(f"{node['path']}: {reason}")
-            else:
-                players.append(sound)
-                clips.append(dict(path=node["path"], pcm=entry["pcm"], rate=rate, channels=channels,
-                                  gain=10 ** (sound.get("volume", 0) / 20)))
-        for child in node.get("children", []):
-            visit(child)
-
-    for root in [*data["scenes"].values(), *data.get("constructors", {}).values()]:
-        visit(root)
-    for line in muted:
-        print(f"C3D AVISO: {line}. O nó fica mudo no perfil 2D ES5 da S31.")
-    if muted:
-        compat_report.note("\n".join(f"{line}. O nó fica mudo no perfil 2D ES5 da S31." for line in muted))
-    if clips:
-        for sound, name in zip(players, sounds(clips, app, files)):
-            sound["file"] = name
-        print(f"C3D: {len(clips)} efeitos de áudio curtos para a S31")
-
-
-# Propriedades que o perfil ES5 resolve no atlas, na exportacao. Mudancas em
-# em execucao nao redesenham: o script compila e o aviso diz o porque.
-BAKED_PROPS = re.compile(
-    r"\b(?:set_stretch_mode|stretch_mode|set_expand_mode|expand_mode|set_flip_[hv]|flip_[hv]|"
-    r"set_tint_(?:under|progress|over)|tint_(?:under|progress|over)|nine_patch_stretch|"
-    r"set_patch_margin|set_[hv]_axis_stretch_mode|axis_stretch_(?:horizontal|vertical)|patch_margin_\w+|draw_center|"
-    r"set_texture|set_region_rect|region_rect|set_expand_mode)\b")
-
-
-def baked_changes(data):
-    return sorted({m for src in data["scripts"].values() for m in BAKED_PROPS.findall(src)})
-
-
 def progress_fill(styles, under):
     """O estilo de preenchimento do ProgressBar, já opaco e achatado sobre o fundo da
     própria barra. No Godot ele sempre cobre esse fundo, então a cor é exata e
@@ -948,79 +783,44 @@ def progress_fill(styles, under):
 
 
 def build(data, args):
-    native_app = getattr(args, "native_app", False) or os.environ.get("C3D_NATIVE_APP") == "1"
     if "C3D_TOUCH" in os.environ:
         data["touch"] = touch_controls(data, os.environ["C3D_TOUCH"], chords=True)
         data["bus"] = False
-    name = "G" + re.sub("[^a-zA-Z0-9]", "", data["name"])[:23]
-    if native_app:
-        data["app1"] = True
-        if data.get("bullet") and "C3D_APP_MAX_STEPS" in os.environ:
-            steps = int(os.environ["C3D_APP_MAX_STEPS"])
-            if not 1 <= steps <= 32:
-                raise ValueError("C3D_APP_MAX_STEPS deve estar entre 1 e 32")
-            data["clock"]["steps"] = steps
-        name = "N" + name[1:]
+    name = "N" + re.sub("[^a-zA-Z0-9]", "", data["name"])[:23]
+    data["app1"] = True
+    if data.get("bullet") and "C3D_APP_MAX_STEPS" in os.environ:
+        steps = int(os.environ["C3D_APP_MAX_STEPS"])
+        if not 1 <= steps <= 32:
+            raise ValueError("C3D_APP_MAX_STEPS deve estar entre 1 e 32")
+        data["clock"]["steps"] = steps
     manifest = dict(
         name=name,
         packageName="local.c3d." + name.lower(),
         version="0.1.0",
-        api=62,
+        api=70,
+        main="main.clrn",
         type="Game",
         category="Games",
         author="C3D",
-        description="Dois dedos no centro para sair." if native_app or data.get("touch") else "Dois dedos para sair.",
+        description="Dois dedos no centro para sair.",
         boards=["guition-s31"],
-        requires=["psram"],
-        permissions=["input"] if data.get("bus") else [],
+        requires=["psram", "native"],
+        permissions=[],
         topbar=False,
     )
     report = f"{len(data['scenes'])} cenas, {len(data['scripts'])} scripts, {len(data['globals'])} autoloads"
-    sources = ""
     if data.get("bullet"):
         data["box2d"] = bool(data.get("uses_2d"))
-    engines = [e for e in ("box2d","bullet") if data.get(e)]
-    if engines:
-        data["engines"] = engines
-    if engines or os.environ.get("C3D_PHYSICS_2D") == "native":
+        data["engines"] = ["bullet"]
         data["native2d"] = True
-        manifest["requires"].append("native")
-    if native_app:
-        manifest.update(main="main.clrn", api=70, permissions=[], requires=["psram", "native"])
-        if data.get("box2d") or data.get("vehicles"):
-            raise ValueError("APP1 ainda não suporta Box2D ou veículos")
-    else:
-        baked = baked_changes(data)
-        sources = "\n".join(data["scripts"].values())
-        code = script2d.compile_all(data)
-        tree = (HERE / "tree2d.js").read_text().replace("// GENERATED", rules.RUNTIME + "\n" + code)
-        if baked:
-            message = ("O perfil 2D ES5 resolve " + ", ".join(baked)
-                       + " na exportação. Mudanças em execução são guardadas, mas não redesenham.")
-            print("C3D AVISO:", message)
-            compat_report.note(message)
+    if data.get("box2d"):
+        raise ValueError("APP1 ainda não suporta cenas que precisam do Box2D.")
     output = ROOT / "build/godot"
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         app = Path(tmp) / name
         app.mkdir()
-        atlas(data, app, sources)
-        if data.get("bullet") and not native_app:
-            from platforms.godot import build as raster
-            from platforms.godot.dynamics.lod import bake_palettes, fit, pack_shapes
-            scene = data.pop("renderer")
-            fit(scene, raster.world.TRIANGLES)
-            bake_palettes(scene)
-            data["shape_streams"] = pack_shapes(data["scenes"])
-            if os.environ.get("C3D_PROFILE") == "1":
-                data["profile"]=True
-            if len(data["scenes"])>1 or any(c.get("script") for c in scene["cameras"]):
-                scene["moving_camera"]=True
-            data["mesh_visibility"]=len(scene["objects"])<=32 and bool(scene.get("moving_camera"))
-            scene.update(name=name, game=True, canvas=(*data["atlas"],data["key"]))
-            shutil.copyfile(HERE / "dynamics/canvas.h", app.parent / "canvas.h")
-            (app.parent / "behaviors.inc").write_text(raster.package(scene, app))
-            raster.compile_renderer(app, app.parent)
+        atlas(data, app)
         for license_name in ("LICENSE", "LICENSE.md", "LICENSE.txt"):
             source = Path(args.project) / license_name
             if source.is_file() and not source.is_symlink():
@@ -1029,39 +829,20 @@ def build(data, args):
                 )
                 break
         (app / "app.json").write_text(json.dumps(manifest, indent=2))
-        if not native_app:
-            sound_effects(data, app)
         sdk = Path(os.environ.get("CELEROS_ROOT", ROOT.parent / "CelerOS"))
-        if native_app:
-            preview_path = output / ("G" + name[1:] + ".png") if args.preview else None
-            aot.compile_app(data, app, sdk, args, preview_path)
-        else:
-            (app / "tree.js").write_text(tree)
-            shutil.copy2(HERE / "main2d.js", app / "main.js")
-            shutil.copy2(HERE / "draw2d.js", app / "draw.js")
-            if data.get("native2d"):
-                if engines:
-                    build_native.build(engines, app / "world.bin", vehicles=data.get("vehicles",False), deform=data.get("deform",False))
-                    data["licenses"] = {e: (build_native.dependency(e) / build_native.DEPS[e][3]).read_text()
-                                        for e in engines}
-                else:
-                    native2d.check_scene(data)
-                    native2d.compile_core(app, sdk)
-                data["world_sha256"] = hashlib.sha256((app / "world.bin").read_bytes()).hexdigest()
-            (app / "scenes.js").write_text(compact_module(data))
+        preview_path = output / ("G" + name[1:] + ".png") if args.preview else None
+        aot.compile_app(data, app, sdk, args, preview_path)
+        validate_app1(app)
         build_native.report_package(app)
         # O verificador so le o pacote temporario. Uma queda ou trava do Node
         # repete sem JIT; um erro de validacao nunca e repetido nem suprimido.
         lint = sdk / "tools/app_lint/lint.js"
         if lint.is_file():
             node([lint, app], timeout=30)
-        if not native_app:
-            preview(app, data, args.ms, output / (name + ".png") if args.preview else None)
-        if engines:
-            names = {"box2d": "Box2D", "bullet": "Bullet"}
+        if data.get("bullet"):
             clock = data["clock"]
             print("C3D S31 OK ·", report)
-            print("Física ·", " + ".join(names[e] for e in engines),
+            print("Física · Bullet",
                   f"· {clock['ticks']} Hz · até {clock['steps']} passos por quadro")
         else:
             print("C3D 2D OK:", report)
@@ -1094,7 +875,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project")
     parser.add_argument("scene")
-    parser.add_argument("--native-app", action="store_true")
+    parser.add_argument("--native-app", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--gdnc")
     parser.add_argument("--godot", required=True)
     parser.add_argument("--ms", type=int, default=0)
@@ -1121,7 +902,7 @@ def main():
                 "--",
                 args.scene,
                 path,
-                *(["--native-app"] if args.native_app or os.environ.get("C3D_NATIVE_APP") == "1" else []),
+                "--native-app",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

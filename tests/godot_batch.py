@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None, geometry=False):
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "Events"
-        fixture = "mixed_physics" if dynamics else "canvas"
+        fixture = "arm3d" if dynamics else "canvas"
         shutil.copytree(profile or native_app or physics or ROOT / "tests/fixtures" / fixture, project,
                         ignore=shutil.ignore_patterns(".godot", ".git"))
         addons = project / "addons"
@@ -104,20 +104,18 @@ def test_editor(out, physics=None, dynamics=False, native_app=None, profile=None
             if not profile:
                 return
         if dynamics:
-            assert "Física · Box2D + Bullet · 60 Hz" in proc.stdout
+            assert "Física · Bullet · 60 Hz" in proc.stdout
             with zipfile.ZipFile(out / "Events.zip") as z:
-                assert z.read("GDualLab/world.bin")[124:128] == b"JOB1"
-                assert z.read("GDualLab/c3d.bin").startswith(b"CLRN")
+                assert z.read("NArmLab/main.clrn")[112:116] == b"APP1"
+                assert not any(p.endswith((".js", ".gd")) for p in z.namelist())
             return
         for suffix, magic in [("exe", b"MZ"), ("x86_64", b"\x7fELF")]:
             with (out / ("Events." + suffix)).open("rb") as binary:
                 assert binary.read(len(magic)) == magic
         with zipfile.ZipFile(out / "Events.zip") as z:
-            if physics:
-                assert z.read("GKinematicCharacter2D/world.bin").startswith(b"CLRN")
-                assert b'"touch":[["move_left"' in z.read("GKinematicCharacter2D/scenes.js")
-            elif not profile:
-                assert "GC3DEvents/main.js" in z.namelist()
+            images = [p for p in z.namelist() if p.endswith("/main.clrn")]
+            assert len(images) == 1 and z.read(images[0])[112:116] == b"APP1"
+            assert not any(p.endswith((".js", ".gd")) for p in z.namelist())
         with zipfile.ZipFile(out / "Events.apk") as z:
             assert "AndroidManifest.xml" in z.namelist()
 

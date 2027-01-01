@@ -133,30 +133,27 @@ class CompatTest(unittest.TestCase):
     @unittest.skipUnless(toolchain_ready(), "SDK CelerOS ou toolchain RISC-V ausente")
     def test_package_carries_bus_adaptive_and_permission(self):
         target = Path(self.tmp.name) / "game.zip"
-        proc = self.run_export("--zip", target)
+        report = Path(self.tmp.name) / "report.json"
+        proc = self.run_export("--zip", target, "--report", report)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         with zipfile.ZipFile(target) as bundle:
             manifest = json.loads(bundle.read("CompatLab/app.json"))
-            catalog = json.loads(bundle.read("CompatLab/models.js").decode()[len("module.exports="):-2])
-            main = bundle.read("CompatLab/main.js").decode()
-        self.assertIn("input", manifest["permissions"])
-        self.assertEqual(catalog["levels"][0]["bus"]["pad"], True)
-        self.assertEqual(sorted(catalog["levels"][0]["bus"]["left"]), [4, 80])
-        self.assertEqual(catalog["adaptive"], {"max_scale": 6, "budget_ms": 18.0, "recover_ms": 15.5})
-        # O runtime le o barramento e so pede o adaptive quando o pacote traz os limites.
-        self.assertIn("Input.poll()", main)
-        self.assertIn("g.adaptiveScale(", main)
-        self.assertLess(main.index("if (!g.frame(dt))"), main.index("S.playWav("))
+            self.assertEqual(manifest["main"], "main.clrn")
+            self.assertEqual(bundle.read("CompatLab/main.clrn")[112:116], b"APP1")
+            self.assertFalse(any(p.endswith((".gd", ".js")) for p in bundle.namelist()))
+        # This orbit scene defines an InputMap but has no controller.
+        self.assertNotIn("input", manifest["permissions"])
+        self.assertEqual(json.loads(report.read_text())["adaptive"],
+                         {"max_scale": 6, "budget_ms": 18.0, "recover_ms": 15.5})
 
     @unittest.skipUnless(toolchain_ready(), "SDK CelerOS ou toolchain RISC-V ausente")
     def test_adaptive_off_in_options(self):
         (self.project / "c3d.export.json").write_text(json.dumps(dict(version=1, adaptive=False)))
         target = Path(self.tmp.name) / "game.zip"
-        proc = self.run_export("--zip", target)
+        report = Path(self.tmp.name) / "report.json"
+        proc = self.run_export("--zip", target, "--report", report)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        with zipfile.ZipFile(target) as bundle:
-            catalog = json.loads(bundle.read("CompatLab/models.js").decode()[len("module.exports="):-2])
-        self.assertIs(catalog["adaptive"], False)
+        self.assertIs(json.loads(report.read_text())["adaptive"], False)
         self.assertNotIn("Resolução adaptativa", proc.stdout)
 
     @unittest.skipUnless(toolchain_ready(), "SDK CelerOS ou toolchain RISC-V ausente")
@@ -174,7 +171,7 @@ class CompatTest(unittest.TestCase):
         self.assertIsInstance(data["image_bytes"], int)
         self.assertGreater(data["image_bytes"], 0)
         self.assertEqual(data["stats"]["triangles"], 12)
-        self.assertIn("C3D: módulo S31 compilado", proc.stdout)
+        self.assertEqual(data["profile"], "APP1")
         self.assertIn("C3D AVISOS: 1 perdas", proc.stdout)
 
     def test_preview_paints_the_project_clear_color(self):

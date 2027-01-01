@@ -35,7 +35,13 @@ class ExportOptionsTest(unittest.TestCase):
         }))
         env = {"C3D_PROFILE": "1"}
         options.configure(env, data)
-        self.assertEqual(env, {"C3D_PROFILE": "1", "C3D_PHYSICS_2D": "native"})
+        self.assertEqual(env, {"C3D_PROFILE": "1", "C3D_NATIVE_APP": "1"})
+
+    def test_legacy_profiles_cannot_enable_a_script_runtime(self):
+        for profile in ({}, {"runtime": "default"}, {"runtime": "physics2d"}, {"runtime": "app1"}):
+            env = {"C3D_NATIVE_APP": "0", "C3D_PHYSICS_2D": "script"}
+            options.configure(env, profile)
+            self.assertEqual(env, {"C3D_NATIVE_APP": "1"})
 
     def test_compact_runtime_is_opt_in(self):
         data = options.load(".", '{"version":1,"runtime":"app1","compact_runtime":true}')
@@ -65,7 +71,7 @@ class ExportOptionsTest(unittest.TestCase):
         data = options.load(".", '{"version":1,"triangle_budget":12000,"raster_triangles":6600}')
         env = {}
         options.configure(env, data)
-        self.assertEqual(env, {"C3D_APP_TRIANGLES": "12000", "C3D_APP_RASTER_TRIANGLES": "6600"})
+        self.assertEqual(env, {"C3D_NATIVE_APP": "1", "C3D_APP_TRIANGLES": "12000", "C3D_APP_RASTER_TRIANGLES": "6600"})
         limits = options.load(".", '{"version":1,"triangle_budget":16000,"raster_triangles":16000}')
         self.assertEqual(limits["triangle_budget"], limits["raster_triangles"])
 

@@ -33,8 +33,42 @@ c3d/scene=""
 """
 
 
+def imported_project(project, work, shared=None):
+    """Mirror an already imported project for read-only SceneTree export.
+
+    Never start the editor/importer on linked resources. The UID and script
+    caches are private to this invocation, as is user://.
+    """
+    cache = project / ".godot"
+    if not (cache / "imported").is_dir() or not (cache / "global_script_class_cache.cfg").is_file():
+        raise ValueError("Execute godot --headless --import no projeto antes de --imported.")
+    (work / "addons").mkdir(parents=True)
+    (work / ".godot").mkdir()
+    for item in project.iterdir():
+        if item.name == "project.godot":
+            shutil.copyfile(item, work / item.name)
+        elif not item.name.startswith(".") and item.name not in ("addons", "build", "export", export_options.FILENAME):
+            (work / item.name).symlink_to(item)
+    for item in cache.iterdir():
+        dest = work / ".godot" / item.name
+        if item.name == "imported":
+            dest.symlink_to(item)
+        elif item.is_file():
+            shutil.copyfile(item, dest)
+    if (project / "addons").is_dir():
+        for item in (project / "addons").iterdir():
+            if item.name == "c3d":
+                continue
+            if shared and item.name.startswith("godot_"):
+                original = Path(shared).resolve() / item.name.replace("_", "-") / "addons" / item.name
+                if original.is_dir():
+                    item = original
+            (work / "addons" / item.name).symlink_to(item)
+    shutil.copytree(ADDON, work / "addons/c3d")
+
+
 def export(project, destination=None, godot="godot", check=False, deploy=None, touch=None, physics_2d=None,
-           options=None, report=None):
+           options=None, report=None, imported=False):
     project = Path(project).resolve()
     if not (project / "project.godot").is_file():
         raise ValueError("Informe a pasta que contem project.godot.")
@@ -48,17 +82,23 @@ def export(project, destination=None, godot="godot", check=False, deploy=None, t
         # O addon e o Python fundem erros, avisos, runtime e otimizacoes neste JSON.
         env["C3D_REPORT"] = str(Path(report).resolve())
     export_options.configure(env, export_options.load(project) if options is None else options)
-    if physics_2d == "script" and env.get("C3D_NATIVE_APP") == "1":
-        raise ValueError("APP1 não aceita --physics-2d script")
-    if physics_2d:
-        env["C3D_PHYSICS_2D"] = physics_2d
+    if physics_2d not in (None, "native"):
+        raise ValueError("O suporte a física JS foi encerrado. A S31 usa APP1.")
     if touch is not None:
         env["C3D_TOUCH"] = touch
     with tempfile.TemporaryDirectory(prefix="c3d-") as tmp:
         work = Path(tmp) / "project"
         if work.is_relative_to(project):
             raise ValueError("Escolha TMPDIR fora do projeto")
-        shutil.copytree(project, work, ignore=shutil.ignore_patterns(".git", ".godot", ".venv"))
+        if imported:
+            imported_project(project, work, env.get("GODOT_ADDONS"))
+            env["XDG_DATA_HOME"] = str(work.parent / "user")
+            args = (["--zip", destination] if destination else ["--deploy", deploy] if deploy
+                    else ["--check" if check else "--preview"])
+            subprocess.run([godot, "--headless", "--path", work, "-s", "addons/c3d/cli.gd", "--", *args],
+                           env=env, check=True, timeout=600)
+            return
+        shutil.copytree(project, work, ignore=shutil.ignore_patterns(".git", ".godot", ".venv", ".build"))
         # The child inherits the resolved profile, including unsaved editor
         # choices. Do not apply the saved version a second time.
         (work / export_options.FILENAME).unlink(missing_ok=True)
@@ -153,12 +193,12 @@ def android_tools(godot_version, env=None, home=None):
 
 
 def gdnc_tool(gdnc, godot_version, env=None, home=None):
-    """O compilador GDNC, que so o --native-app (APP1) precisa. Procura na ordem
+    """Compilador GDNC para GDScript em APP1. Procura na ordem
     --gdnc, a variavel GDNC, o PATH e a pasta do instalador. Devolve
     (nome, pronto, detalhe, dica), como android_tools."""
     env = os.environ if env is None else env
     home = Path.home() if home is None else Path(home)
-    hint = "So para o --native-app: instale o GDNC da mesma versao do Godot e ponha o gdnc no PATH ou defina GDNC."
+    hint = "Para GDScript no APP1, instale o GDNC da mesma versao do Godot e ponha o gdnc no PATH ou defina GDNC."
     found = [Path(gdnc)] if gdnc else []
     found += [Path(env["GDNC"])] if env.get("GDNC") else []
     on_path = shutil.which("gdnc", path=env.get("PATH"))
@@ -222,6 +262,7 @@ def doctor(godot="godot", gdnc=None):
     check("celerctl", ports is not None, board, "Somente para instalar pela USB ou Wi-Fi: pyserial no Python do celerctl.")
     compiler = shutil.which("c++")
     check("Compilador C++", compiler, compiler or "c++ ausente", "Instale g++ 11 ou mais novo para a prévia e o --check.")
+    check(*gdnc_tool(gdnc, editor_version))
     print(f"C3D DOCTOR: {sum(checks)}/{len(checks)} ferramentas prontas")
     # O destino Android de --android e --all passa pelo exportador do Godot: precisa
     # de mais quatro itens. Eles nao impedem os outros destinos.
@@ -229,10 +270,6 @@ def doctor(godot="godot", gdnc=None):
     for name, ok, detail, hint in tools:
         print(f"{'OK    ' if ok else 'FALTA '} {name:<20} {detail}" + (f"\n{'':<27}-> {hint}" if hint else ""))
     print(f"C3D DOCTOR: Android para --android e --all: {sum(ok for _, ok, _, _ in tools)}/{len(tools)} itens prontos")
-    # O GDNC so entra no --native-app (APP1), que e o unico caminho que o exige.
-    name, ok, detail, hint = gdnc_tool(gdnc, editor_version)
-    print(f"{'OK    ' if ok else 'FALTA '} {name:<20} {detail}" + (f"\n{'':<27}-> {hint}" if hint else ""))
-    print(f"C3D DOCTOR: APP1 (--native-app): {'1/1' if ok else '0/1'} item pronto")
     return all(checks)
 
 
@@ -244,12 +281,10 @@ def main(args, parser, PLATFORMS, native):
     if args.all or selected == "android":
         args.android_renderer = args.android_renderer or options.get("android_renderer") or None
     android_touch = args.touch if args.touch is not None else options.get("touch") or None
-    if args.native_app or args.gdnc:
-        if selected or args.physics_2d == "script":
-            parser.error("--native-app requer um destino CelerOS sem física JS")
-        os.environ["C3D_NATIVE_APP"] = "1"
-        if args.gdnc:
-            os.environ["GDNC"] = shutil.which(str(args.gdnc)) or str(args.gdnc.resolve())
+    if selected and (args.native_app or args.gdnc):
+        parser.error("--gdnc e --native-app requerem um destino CelerOS")
+    if args.gdnc:
+        os.environ["GDNC"] = shutil.which(str(args.gdnc)) or str(args.gdnc.resolve())
     if selected and args.physics_2d:
         parser.error("--physics-2d requer uma exportação CelerOS")
     if selected and selected != "android" and args.touch is not None:
@@ -292,22 +327,23 @@ def main(args, parser, PLATFORMS, native):
         native(args.project, getattr(args, selected), selected, args.godot, args.android_renderer, android_touch)
     else:
         export(args.project, args.zip, args.godot, args.check, args.deploy, args.touch, args.physics_2d, options,
-               args.report)
+               args.report, args.imported)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--imported", action="store_true", help="S31 com os recursos já importados pelo Godot")
     parser.add_argument("project", type=Path, nargs="?", help="pasta com project.godot")
     parser.add_argument(
         "--touch",
         metavar="ESQUERDA:DIREITA",
-        help="Ações do InputMap separadas por vírgula para cada lado da tela. Use + para ações simultâneas em APP1, ES5 e Android.",
+        help="Ações do InputMap separadas por vírgula para cada lado da tela. Use + para ações simultâneas em APP1 e Android.",
     )
     parser.add_argument(
-        "--physics-2d", choices=("script", "native"), help="Física do CelerOS 2D, em JS ou CLRN experimental"
+        "--physics-2d", choices=("native",), help=argparse.SUPPRESS
     )
-    parser.add_argument("--native-app", action="store_true", help="Compilar scripts e árvore 2D ou 3D com Bullet para APP1 (S31)")
-    parser.add_argument("--gdnc", type=Path, help="Executável do compilador GDNC, ativa --native-app")
+    parser.add_argument("--native-app", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--gdnc", type=Path, help="Compilador de GDScript para a S31 (APP1)")
     parser.add_argument("--godot", default="godot")
     parser.add_argument("--options-json", help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path, metavar="JSON",
@@ -348,4 +384,6 @@ if __name__ == "__main__":
                              "--linux, --windows ou --android")
             main(args, parser, PLATFORMS, native)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        sys.exit(f"C3D: {error}")
+        # Um relatório com várias linhas (as recusas do APP1, por exemplo) mantém
+        # o prefixo em cada uma.
+        sys.exit("\n".join("C3D: " + line if line else line for line in str(error).splitlines()))

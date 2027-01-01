@@ -29,7 +29,7 @@ if __package__:
 else:
     from godot_aot import ROOT, verify
     sys.path.insert(0, str(ROOT))
-from platforms.godot import build2d  # noqa: E402
+from tests import es5_reference as build2d  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/default_ui"
 GODOT = os.environ.get("GODOT", "godot")

@@ -123,7 +123,7 @@ def hud_code(items):
         lines.append("if (" + visible + ") {")
         # Um fundo opaco permanente ja apaga o elemento a cada composicao.
         toggle = any(items[k].get("toggle") for k in parents)
-        covered = any(l <= x and t <= y and r >= right and b >= bottom for l, t, r, b in opaque)
+        covered = any(left <= x and t <= y and r >= right and b >= bottom for left, t, r, b in opaque)
         if not covered and not item.get("moving") and (item.get("numeric") or item.get("options") or toggle):
             lines.append(f"hud.mark({x}, {y}, {right}, {bottom});")
         if item.get("moving"):
@@ -199,7 +199,11 @@ def warm_level(levels):
 
 
 def native(levels, commands, large=False, triangle_capacity=5000):
+    from platforms.godot import grade, puppet
     warm = warm_level(levels)
+    conversations = [f"(s.scripts.level=={i} && s.scripts.level{i}.page)"
+                     for i, level in enumerate(levels) if level[0].dialogue]
+    rigid = all(level[0].retain_rigid for level in levels)
     declarations, draw, step = [], [], []
     shared = levels[0][0].shared
     # O cache e opcional. Malhas adicionais usam iluminacao dinamica.
@@ -210,12 +214,17 @@ def native(levels, commands, large=False, triangle_capacity=5000):
         extra = ["float lagX, lagY;"] if program.deadzone else []
         declarations.extend(["struct {", *program.fields, *extra, f"}} level{i};"])
         case = f"case {i}: {{ [[maybe_unused]] auto& vars = s.scripts.level{i};"
-        draw.extend([case, *hud_code(hud), "break; }"])
+        draw.append(case)
+        if program.precipitation:
+            draw.append("gdPrecipitation(hud,vars.climate,vars.tick30);")
+        draw.extend([*hud_code(hud), *program.draw, "break; }"])
         table = ",".join(str(int(v)) for v in commands[i])
-        step.extend([case, "if (!s.scripts.ready) {",
+        step.extend([case, program.terrain, "if (!s.scripts.ready) {",
                      f"static const int32_t commands[] = {{{table}}};",
                      "for (unsigned k=0; k<sizeof(commands)/sizeof(commands[0]); k+=2)",
                      "    if (!core_set(scratch, commands[k], commands[k+1])) return 0;"])
+        if program.sky_gain != 1:
+            step.append(f"s.ambient=s.ambient*{program.sky_gain}f;")
         if program.deadzone:
             step.append("vars.lagX = vars.lagY = 0;")
         if program.atmosphere:
@@ -244,10 +253,15 @@ def native(levels, commands, large=False, triangle_capacity=5000):
         if i == warm:
             step.extend(["if (ms == -1) return primeLayer(scratch, axes);",
                          "s.layerReady = s.sway.ready = s.scripts.cached;"])
+        # Model commands are in place. Initialise gameplay before motion,
+        # so Puppets capture starting health on every scene entry.
+        step.extend(program.addon_init)
         step.append("}")
         if follow is not None:
             step.append(f"const Vec before = s.object[{int(follow)}].pos;")
         step.extend(program.steps)
+        if program.day_cycle and cache[1]:
+            step.append(f"if (skyChanged) cacheStatic(s, {cache[0]}ull);")
         if follow is not None:
             step.append(f"Vec delta = s.object[{int(follow)}].pos - before;")
             if program.deadzone:
@@ -270,7 +284,9 @@ def native(levels, commands, large=False, triangle_capacity=5000):
     return "\n".join([
         "#ifdef C3D_DECLARE_STATE", "#define C3D_SCRIPT_STATE C3DScriptState",
         *([f"#define C3D_MAX_TRIANGLES {triangle_capacity}"] if large else []),
-        *(["#define C3D_STATIC_GEOMETRY"] if all(scene[0].static_geometry for scene in levels) else []),
+        *(["#define C3D_BIOME"] if any(scene[0].biome for scene in levels) else []),
+        *(["#define C3D_STATIC_GEOMETRY"] if rigid or all(scene[0].static_geometry for scene in levels) else []),
+        *(["#define C3D_RETAIN_RIGID"] if rigid else []),
         *(["#define C3D_STATIC_LAYER"] if any(scene[3][2] for scene in levels) else []),
         *([f"#define C3D_LIGHT_CACHE_VERTS {capacity}"] if capacity else []),
         *(["#define C3D_SWAY"] if any(scene[0].sway for scene in levels) else []),
@@ -281,7 +297,15 @@ def native(levels, commands, large=False, triangle_capacity=5000):
         "#define C3D_RETAIN_HUD",
         "struct C3DScriptState { bool ready; int level, next, refresh;",
         *(["bool cached;"] if warm is not None else []), *shared, *declarations, "};",
+        *([
+            "#define C3D_PANEL_MASK gdPanelMask",
+            "template<class State> static inline uint64_t gdPanelMask(const State& s,int strip) {",
+            "if (!s.scripts.ready || !(" + " || ".join(conversations) + ")) return 0;",
+            "return GDOverlay<State>::covered(s,strip,38,258,986,585); }",
+        ] if conversations else []),
         *particle_code(levels),
+        *puppet.code(levels),
+        *grade.code(levels),
         "#ifdef C3D_CANVAS_OFFSET", '#include "canvas.h"', "#endif",
         "#define C3D_OVERLAY gdOverlay",
         "template<class State> static inline void gdOverlay(State& s, CelerScreen& screen) {",
@@ -304,6 +328,14 @@ def native(levels, commands, large=False, triangle_capacity=5000):
         "    });",
         "}",
         "if (ms <= -2) return gdCanvas.set(scratch,ms,axes);", "#endif",
+        "#ifdef C3D_PROFILE_TICKS",
+        "if (ms == -3) {",
+        "    if (!s.scripts.ready) return 0;",
+        "    switch (s.scripts.level) {",
+        *(f"    case {i}: return s.scripts.level{i}.tick30;" for i, level in enumerate(levels) if level[0].biome),
+        "    default: return 0; }",
+        "}",
+        "#endif",
         "const bool boot = !s.scripts.ready;",
         "if (boot) { s.scripts.level = s.scripts.next = 0; }",
         *([f"if (boot && ms == -1) s.scripts.level = {warm};"] if warm is not None else []),

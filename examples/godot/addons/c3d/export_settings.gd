@@ -186,10 +186,10 @@ func read_options() -> Dictionary:
 	return data
 
 
-func options(runtime: String, touch: String, renderer: int) -> Dictionary:
+func options(touch: String, renderer: int) -> Dictionary:
 	var data0: Dictionary = Exporter.project_options()
 	var result := {
-		"version": 1, "runtime": runtime, "touch": touch, "android_renderer": RENDERERS[renderer],
+		"version": 1, "runtime": "app1", "touch": touch, "android_renderer": RENDERERS[renderer],
 		"nodes": int(nodes.value), "bullet_kib": int(bullet.value), "scale": SCALES[resolution.selected],
 		"fast_paint": fast.button_pressed, "profile": profile.button_pressed,
 	}

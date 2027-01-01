@@ -115,7 +115,7 @@ class GdncToolTest(unittest.TestCase):
 
 class DoctorTest(unittest.TestCase):
     def test_doctor_prints_both_groups(self):
-        """As sete ferramentas decidem a saida; os grupos Android e APP1 so informam."""
+        """GDNC é obrigatório para GDScript. O grupo Android é informativo."""
         tools = [("JDK", True, "ok", ""), ("Templates Android", False, "ausente", "instale os modelos")]
         out = io.StringIO()
         with mock.patch("platforms.godot.build.sdk_path", return_value="/sdk"), \
@@ -127,10 +127,10 @@ class DoctorTest(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             ready = export.doctor("godot", Path("/bin/gdnc"))
         text = out.getvalue()
-        self.assertTrue(ready, text)
-        self.assertIn("C3D DOCTOR: 7/7 ferramentas prontas", text)
+        self.assertFalse(ready, text)
+        self.assertIn("C3D DOCTOR: 7/8 ferramentas prontas", text)
         self.assertIn("C3D DOCTOR: Android para --android e --all: 1/2 itens prontos", text)
-        self.assertIn("C3D DOCTOR: APP1 (--native-app): 0/1 item pronto", text)
+        self.assertIn("FALTA  GDNC", text)
         self.assertEqual(gdnc.call_args.args, (Path("/bin/gdnc"), android.call_args.args[0]))
         self.assertIn("FALTA  Templates Android    ausente", text)
         self.assertIn("-> instale os modelos", text)

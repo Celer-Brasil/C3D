@@ -54,7 +54,6 @@ func run() -> void:
 			get_tree().quit(1)
 			return
 	if stage == "save":
-		ui.native_app.button_pressed = true
 		if not compact:
 			ui.touch.text = "move_left,move_right:turn_left,turn_right,launch"
 		ui.renderer.select(1)
@@ -72,7 +71,7 @@ func run() -> void:
 		get_tree().quit()
 		return
 	if stage == "restore":
-		if not ui.native_app.button_pressed or ui.settings.bullet.value != (bullet_kib) or ui.settings.nodes.value != (556 if compact else 160) or ui.settings.path("C3D_ROOT").is_empty():
+		if ui._profile().runtime != "app1" or ui.settings.bullet.value != (bullet_kib) or ui.settings.nodes.value != (556 if compact else 160) or ui.settings.path("C3D_ROOT").is_empty():
 			push_error("Perfil não restaurado: " + ui.report.text)
 			get_tree().quit(1)
 			return
@@ -100,34 +99,25 @@ func run() -> void:
 	assert(ui.child.is_empty() and "fora do projeto" in ui.report.text)
 	ui.picker.dir_selected.emit(out)
 	ui.targets[0].button_pressed = false
-	assert(ui.native_app.disabled and ui.native_physics.disabled and ui.touch.editable)
+	assert(ui.touch.editable)
 	ui.targets[3].button_pressed = false
-	assert(ui.native_app.disabled and ui.native_physics.disabled and not ui.touch.editable)
+	assert(not ui.touch.editable)
 	ui.targets[3].button_pressed = true
 	ui.targets[0].button_pressed = true
-	assert(not ui.native_physics.disabled and ui.touch.editable)
-	assert(not ui.native_app.disabled and not ui.native_app.button_pressed)
-	ui.native_app.button_pressed = true
-	assert(ui.native_physics.disabled)
-	ui.native_app.button_pressed = false
-	assert(not ui.native_physics.disabled)
+	assert(ui.touch.editable and ui._profile().runtime == "app1")
 	var dynamics := OS.has_environment("C3D_BATCH_DYNAMICS")
 	var native_app := OS.has_environment("C3D_BATCH_APP")
 	if native_app or dynamics:
 		if native_app:
-			ui.native_app.button_pressed = true
 			ui.touch.text = "move_left,move_right:turn_left,turn_right,launch"
-		assert(not ui.native_physics.button_pressed)
 		for i in range(1, ui.targets.size()):
 			ui.targets[i].button_pressed = false
 	elif OS.has_environment("C3D_BATCH_PHYSICS"):
-		ui.native_physics.button_pressed = true
-		assert(ui.native_app.disabled)
 		ui.touch.text = "move_left,move_right:jump"
 	ui.renderer.select(1)
 	ui.export_button.pressed.emit()
 	assert(not ui.child.is_empty() and ui.export_button.disabled)
-	assert(ui.native_app.disabled and ui.native_physics.disabled and not ui.touch.editable)
+	assert(not ui.touch.editable)
 	while not ui.child.is_empty():
 		await get_tree().process_frame
 	print("BATCH REPORT ", ui.report.text)

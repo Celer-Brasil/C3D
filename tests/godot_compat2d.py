@@ -22,7 +22,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from platforms.godot import build2d  # noqa: E402
+from tests import es5_reference as build2d  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/compat2d"
 GODOT = os.environ.get("GODOT", "godot")

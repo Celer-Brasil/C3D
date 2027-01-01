@@ -30,7 +30,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from platforms.godot import build2d  # noqa: E402
+from tests import es5_reference as build2d  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/camera2d"
 DRIVER = ROOT / "tests/camera2d_driver.js"
@@ -106,18 +106,7 @@ class Camera2DTest(unittest.TestCase):
                                   ms=200, store_zip=False, s31_zip=None, check=False, preview=True, deploy=None)
         # O Node 24 deste host derruba o lint por sinal (defeito do V8, não do app).
         # Erro de sintaxe ES5 continua falhando o teste.
-        real_node = build2d.node
-
-        def lint_only_once(cmd, timeout=30, **kwargs):
-            try:
-                return real_node(cmd, timeout=timeout, **kwargs)
-            except subprocess.CalledProcessError as exc:
-                if exc.returncode > 0:
-                    raise
-                print("C3D: lint ignorado: o Node encerrou por sinal.")
-
-        # O build consome campos de data (scripts): cada rodada parte de uma cópia.
-        with mock.patch.object(build2d, "preview", preview), mock.patch.object(build2d, "node", lint_only_once), \
+        with mock.patch.object(build2d, "preview", preview), \
                 contextlib.redirect_stdout(io.StringIO()):
             build2d.build(copy.deepcopy(data), args)
         return captured

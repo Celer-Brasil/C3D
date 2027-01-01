@@ -80,10 +80,10 @@ def load(project, override=None):
 
 def configure(env, data):
     """Apply defaults only to the CelerOS build, preserving explicit CI overrides."""
-    if data.get("runtime") == "app1":
-        env.setdefault("C3D_NATIVE_APP", "1")
-    elif data.get("runtime") == "physics2d":
-        env.setdefault("C3D_PHYSICS_2D", "native")
+    # Profiles written before APP1 may say "default" or "physics2d".
+    # A stale environment must never turn a project into a script package.
+    env["C3D_NATIVE_APP"] = "1"
+    env.pop("C3D_PHYSICS_2D", None)
     if data.get("touch"):
         env.setdefault("C3D_TOUCH", data["touch"])
     for key, variable in TUNING.items():

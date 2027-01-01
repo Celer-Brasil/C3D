@@ -2,6 +2,8 @@
 
 O perfil experimental **APP1** gera um aplicativo RISC-V a partir do projeto Godot. O pacote contém `app.json`, `main.clrn` e as licenças aplicáveis. A S31 executa a lógica, os nós, os sinais, as colisões de áreas e o desenho dentro do módulo. O sistema continua oferecendo Duktape aos aplicativos JavaScript.
 
+Para cenas 3D que usam os [addons do VaelGo](godot-addons.md), o exportador também oferece APP1 com o controlador 3D do C3D. Ele seleciona esse caminho automaticamente para as cenas compatíveis, inclusive árvores procedurais isoladas. A compilação desses componentes dispensa o GDNC. As instruções a seguir tratam da árvore de cenas compilada pelo GDNC e da física Bullet.
+
 ## Exportar
 
 Use o [ambiente da C3D](godot-projects.md), Godot 4.8, G++ com C++17, a toolchain RISC-V do CelerOS e o executável do [GDNC](https://github.com/anomaleigh/gdnc) com o singleton `GDNCCompiler`. A versão testada foi 1.0.0-rc6.6, baseada em Godot 4.8.stable.6b1d9928d. A representação intermediária textual depende da versão do compilador. O GDNC só é necessário na máquina de desenvolvimento.
@@ -156,6 +158,12 @@ O APP1 2D não liga a libm. [math.h](../platforms/godot/aot/math.h) traz as fun�
 
 Em tela de toque, `is_hovered()` de um botão é sempre falso, como um `BaseButton` sob `InputEventScreenTouch` no Godot, e `get_draw_mode()` nunca volta aos modos de hover depois de soltar.
 
+### Texto, contêineres e JSON
+
+[ir.py](../platforms/godot/aot/ir.py) lista todas as recusas de uma exportação num relatório só, no formato `arquivo:Llinha função operação: motivo`, antes de produzir C++. O que o próprio analisador do Godot recusa para antes disso.
+
+Os métodos de `String` vivem em [text.h](../platforms/godot/aot/text.h) (`substr`, `find`, `rfind`, `replace`, `split`, `join`, `to_int`, `to_float`, `strip_edges`, `format`...), os de `Array` e `Dictionary` em [lists.h](../platforms/godot/aot/lists.h) (`map`, `reduce`, `sort`, `sort_custom`, `find`, `has`, `keys`, `values`, `merge`, `erase`...) e o `JSON` em [json.h](../platforms/godot/aot/json.h) (`parse_string`, `stringify`, `parse`/`get_data`); cada cabeçalho só entra na imagem quando o projeto chama algo dele. `d["k"] = v`, `[1] + [2]`, `for k in d`, `str()` e `typeof()` seguem o Godot 4.8, medidos pelo [teste de paridade](../tests/godot_aot_gdscript.py) com 144 linhas do mesmo script no Godot headless e no C++ do PC. Limites: 111 bytes por texto e 512 textos, float em vez de double, 8 bits por canal de `Color`, `Vector3` só no perfil 3D. Os detalhes estão na [quinta rodada](godot-compat.md#quinta-rodada-o-gdscript-do-dia-a-dia-no-app1).
+
 ## Cena 3D com Bullet
 
 Quando todas as cenas, autoloads e tipos instanciáveis contêm apenas nós sem interface 2D, o compilador omite a passagem de layout e desenho de Control. O toque dos botões virtuais, as partículas e os Label3D continuam ativos. Um Control sob um nó 3D já é suficiente para manter a passagem completa. O replay de Patrol verifica esse caso e o de Sentinel verifica a versão sem controles 2D.
@@ -291,7 +299,7 @@ Para comparar com o Godot, execute `.venv/bin/python tests/godot_pause.py` e a s
 ## Escopo e limites
 
 - Implementa um subconjunto de GDScript e de CanvasItem. Inclui sinais, timers, instâncias, troca de cena, propriedades, arrays, lambdas com até uma captura, texto, sprites, controles e trilhas simples de modulação. Operações de IR e nós desconhecidos interrompem a exportação. A precisão numérica, o layout e a API de recursos têm diferenças em relação ao Godot.
-- Usa inteiros e reais de 32 bits, até cinco parâmetros e 96 propriedades distintas. Em 2D há espaço para 1.200 nós e 1.536 conexões. Na S31 com o carregador atualizado, a imagem e a memória estática juntas têm limite de 12 MiB. O armazenamento comum de strings aceita até 111 bytes por texto. O armazenamento atende ao caso de um arquivo de recorde por pacote com uma chave e um inteiro em JSON.
+- Usa inteiros e reais de 32 bits, até cinco parâmetros e 96 propriedades distintas. Em 2D há espaço para 1.200 nós e 1.536 conexões. Na S31 com o carregador atualizado, a imagem e a memória estática juntas têm limite de 12 MiB. O armazenamento comum de strings aceita até 111 bytes por texto, o que limita cada texto de um documento JSON e o resultado de `JSON.stringify`. O armazenamento atende ao caso de um arquivo de recorde por pacote com uma chave e um inteiro em JSON.
 - O perfil incorpora [physics2d.cpp](../platforms/godot/physics2d.cpp) para até 30 áreas simultâneas com formas simples, camadas, máscaras e sinais de entrada e saída. Corpos dinâmicos Box2D, juntas e mundos mistos continuam fora de APP1. Veja [os demais perfis de física](godot-physics.md). Selecionar APP1 em uma cena incompatível não ativa automaticamente JavaScript.
 
 ## Reproduzir os testes
@@ -301,6 +309,9 @@ Use os checkouts locais nas revisões de [godot_projects.py](../tests/godot_proj
 ```sh
 .venv/bin/python tests/godot_aot.py --local build/compat
 .venv/bin/python tests/godot_aot_math.py
+.venv/bin/python tests/godot_aot_text.py
+.venv/bin/python tests/godot_aot_lists.py
+.venv/bin/python tests/godot_aot_gdscript.py
 ```
 
 O teste inclui o [menu Maré Alta](godot-ui.md), exporta cada ZIP pela CLI, verifica o conteúdo e o cabeçalho APP1, compila a unidade gerada com AddressSanitizer e UndefinedBehaviorSanitizer e reproduz entradas no PC. Não acessa a placa.

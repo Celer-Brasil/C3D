@@ -85,7 +85,7 @@ func _strips(boxes: Array[Array], axis: int) -> Array[Array]:
 	return result
 
 
-func finish() -> void:
+func finish(hero: Dictionary = {}) -> void:
 	if actors.is_empty() and not areas.is_empty():
 		errors.append("Area3D requer um CharacterBody3D.")
 	for area in areas:
@@ -111,6 +111,15 @@ func finish() -> void:
 			errors.append("Os personagens devem compartilhar os mesmos obstaculos estaticos.")
 		first = false
 		solids = boxes
+	# The standalone Puppet hero has no CharacterBody3D in the source tree.
+	if actors.is_empty() and not hero.is_empty():
+		for wall in walls:
+			var box: AABB = wall.bounds
+			if not (int(hero.mask) & int(wall.layer)):
+				continue
+			if not wall.get("terrain",false) and (box.end.y <= hero.floor+.0001 or box.position.y >= hero.floor+1.8):
+				continue
+			solids.append([-box.end.z,-box.end.x,-box.position.z,-box.position.x])
 	if solids.size() > 96:
 		solids = _strips(_strips(solids, 0), 1)
 	if solids.size() > 96:

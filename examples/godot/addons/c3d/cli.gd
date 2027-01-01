@@ -22,6 +22,15 @@ func _initialize() -> void:
 	if preview:
 		args.remove_at(args.find("--preview"))
 	var port := ""
+	var destination := ""
+	var zip := args.find("--zip")
+	if zip >= 0:
+		if zip+1 == args.size() or not args[zip+1].ends_with(".zip") or check or preview or args.has("--deploy"):
+			quit(2)
+			return
+		destination = args[zip+1]
+		args.remove_at(zip+1)
+		args.remove_at(zip)
 	var ms := 0
 	var option := "--ms" if preview else "--deploy"
 	var idx := args.find(option)
@@ -51,6 +60,6 @@ func _initialize() -> void:
 		push_error("C3D: cena ou dependencias indisponiveis. Execute godot --headless --import no projeto.")
 		quit(1)
 		return
-	var ok := Exporter.new().build(root, preview, port, ms, "", false, check)
+	var ok := Exporter.new().build(root, preview, port, ms, destination, false, check)
 	root.free()
 	quit(0 if ok else 1)

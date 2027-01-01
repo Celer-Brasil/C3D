@@ -71,7 +71,7 @@ func _exit_tree() -> void:
 		detector = null
 
 
-func _build_archive(path: String, destination: String, store: bool, native_app := false) -> bool:
+func _build_archive(path: String, destination: String, store: bool) -> bool:
 	if not ResourceLoader.exists(path,"PackedScene"):
 		return false
 	var monitor := Exporter.ErrorMonitor.new()
@@ -81,7 +81,7 @@ func _build_archive(path: String, destination: String, store: bool, native_app :
 	OS.remove_logger(monitor)
 	if not root:
 		return false
-	var ok := not monitor.failed and Exporter.new().build(root,false,"",0,destination,store,false,native_app)
+	var ok := not monitor.failed and Exporter.new().build(root,false,"",0,destination,store)
 	root.free()
 	return ok
 
@@ -145,7 +145,7 @@ func _deploy() -> void:
 	dialog.ok_button_text = "Instalar e executar"
 	var fields := VBoxContainer.new()
 	var label := Label.new()
-	var app := Exporter.app_name(root, Exporter.uses_app1(Exporter.project_options()))
+	var app := Exporter.new().deployment_name(root)
 	label.text = "Guition S31. Substitui /sd/apps/%s e encerra o app atual.\nInforme a porta USB ou o IP pareado." % app
 	var port := LineEdit.new()
 	port.placeholder_text = "/dev/ttyACM0 ou IP pareado"
@@ -162,7 +162,7 @@ func _deploy() -> void:
 	dialog.confirmed.connect(func() -> void:
 		var target := port.text.strip_edges()
 		dialog.queue_free()
-		if target.is_empty() or not is_instance_valid(root) or root != EditorInterface.get_edited_scene_root() or app != Exporter.app_name(root, Exporter.uses_app1(Exporter.project_options())):
+		if target.is_empty() or not is_instance_valid(root) or root != EditorInterface.get_edited_scene_root() or app != Exporter.new().deployment_name(root):
 			push_error("C3D: confira a cena e a porta da S31.")
 			return
 		Exporter.new().build(root, false, target)

@@ -985,7 +985,7 @@ func _read(node: Node, scene: Node, nodes: Array) -> Dictionary:
 	if node is Label or node is Button:
 		item.text = node.text
 		item.uppercase = node is Label and node.uppercase
-	if node.get_script() is GDScript:
+	if node.get_script() is GDScript and not item.get("addon", false):
 		item.script = _script(node.get_script())
 		item.props = {}
 		for p in node.get_property_list():

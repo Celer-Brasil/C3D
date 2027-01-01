@@ -17,6 +17,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tests.es5_reference import compact_module
 from platforms.godot import build2d  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -57,7 +58,7 @@ class CompactModuleTest(unittest.TestCase):
         faces = [[0.5872399806976318, -0.054284900426864624, 9.149999618530273]] * 64
         data = {"a": {"shape": {"faces": faces}}, "b": {"shape": {"faces": list(faces)}},
                 "c": [1, 2, 3], "t": "Créditos", "n": None}
-        text = build2d.compact_module(data)
+        text = compact_module(data)
         self.assertEqual(text.count("var S"), 1)
         self.assertEqual(text.count(":S0}"), 2)
         self.assertLess(len(text), len(json.dumps(data, separators=(",", ":"))) / 2)
@@ -71,7 +72,7 @@ class CompactModuleTest(unittest.TestCase):
 
     def test_module_loads_in_node(self):
         data = {"faces": [[0.123456789, 1.0, 2.0]] * 70, "copy": [[0.123456789, 1.0, 2.0]] * 70}
-        text = build2d.compact_module(data)
+        text = compact_module(data)
         script = ("const d = require(process.argv[1]);"
                   "console.log(JSON.stringify([d.faces.length, d.copy === d.faces, d.faces[0][0]]));")
         with tempfile.TemporaryDirectory() as tmp:

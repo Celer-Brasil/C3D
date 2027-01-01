@@ -8,8 +8,6 @@ const SUFFIXES := [".zip", ".x86_64", ".exe", ".apk"]
 var folder := LineEdit.new()
 var choose := Button.new()
 var renderer := OptionButton.new()
-var native_app := CheckBox.new()
-var native_physics := CheckBox.new()
 var touch := LineEdit.new()
 var settings := preload("export_settings.gd").new()
 var save := Button.new()
@@ -64,16 +62,12 @@ func _ready() -> void:
 		options.add_child(option)
 	var s31 := HBoxContainer.new()
 	panel.add_child(s31)
-	native_physics.text = "S31 · Física 2D nativa"
-	native_physics.tooltip_text = "Opcional para cenas 2D sem corpos rígidos. Requer SDK CelerOS, uma cena com formas fixas e sem autoload."
-	s31.add_child(native_physics)
-	native_app.text = "Jogo em C++ (APP1)"
-	native_app.tooltip_text = "Compila os scripts e a árvore com GDNC para a S31. Requer o SDK CelerOS. Aceita um subconjunto 2D e 3D com Bullet."
-	s31.add_child(native_app)
-	for option in [native_app, native_physics]:
-		option.toggled.connect(func(_enabled: bool): _options(false))
+	var label := Label.new()
+	label.text = "S31 · APP1"
+	label.tooltip_text = "O GDNC compila o GDScript e a C3D gera a árvore nativa em C++."
+	s31.add_child(label)
 	touch.placeholder_text = "Ações de toque opcionais · move_left,move_right:jump"
-	touch.tooltip_text = "Ações do InputMap para S31 e Android. Separe os lados por dois-pontos e os botões por vírgulas. Use + para ações simultâneas em APP1, ES5 e Android."
+	touch.tooltip_text = "Ações do InputMap para S31 e Android. Separe os lados por dois-pontos e os botões por vírgulas. Use + para ações simultâneas em APP1 e Android."
 	touch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s31.add_child(touch)
 	panel.add_child(settings)
@@ -115,16 +109,13 @@ func _ready() -> void:
 		save.disabled = true
 		export_button.disabled = true
 		return
-	native_app.button_pressed = data.get("runtime") == "app1"
-	native_physics.button_pressed = data.get("runtime") == "physics2d"
 	touch.text = data.get("touch", "")
 	renderer.select(settings.RENDERERS.find(data.get("android_renderer", "")))
 	_options(false)
 
 
 func _profile() -> Dictionary:
-	var runtime := "app1" if native_app.button_pressed else ("physics2d" if native_physics.button_pressed else "default")
-	return settings.options(runtime, touch.text.strip_edges(), renderer.selected)
+	return settings.options(touch.text.strip_edges(), renderer.selected)
 
 
 func _save() -> void:
@@ -183,11 +174,8 @@ func _prepare() -> void:
 
 
 func _options(busy: bool) -> void:
-	var locked: bool = busy or not targets[0].button_pressed
-	native_app.disabled = locked or native_physics.button_pressed
-	native_physics.disabled = locked or native_app.button_pressed
 	touch.editable = not busy and (targets[0].button_pressed or targets[3].button_pressed)
-	settings.lock(busy, targets[0].button_pressed and native_app.button_pressed)
+	settings.lock(busy, targets[0].button_pressed)
 	renderer.disabled = busy or not targets[3].button_pressed
 
 
@@ -218,7 +206,7 @@ func _next() -> void:
 		var args := PackedStringArray([cli, project, "--godot", OS.get_executable_path(), FLAGS[current], _output(current)])
 		if FLAGS[current] in ["--zip", "--android"]:
 			args.append_array(["--options-json", JSON.stringify(_profile())])
-		if FLAGS[current] == "--zip" and native_app.button_pressed and settings.path("GDNC"):
+		if FLAGS[current] == "--zip" and settings.path("GDNC"):
 			args.append_array(["--gdnc", settings.path("GDNC")])
 		child = OS.execute_with_pipe(python, args, false)
 		if not child.is_empty():

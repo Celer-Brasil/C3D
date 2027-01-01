@@ -283,7 +283,7 @@ Continuam no desenho integral: `position.x` de um sprite com filho desenhável, 
 
 ### APP1: matemática do 2D, `load()` e o hover sob toque
 
-O perfil APP1 2D não liga a libm: a cadeia da S31 compila com `-nostdlib`, e as funções transcendentais só existiam no 3D, por `dynamics/port.cpp`. Por isso `maxf`, `minf`, `clampf`, `absf`, `sqrt`, `sin`, `cos`, `atan2`, `pow`, `lerpf`, `deg_to_rad` e as demais faltavam no 2D, e o `--check` recusava o script. Agora [math.h](../platforms/godot/aot/math.h) traz rotinas próprias, as mesmas séries de seno, cosseno e arcotangente do 3D e exponencial, logaritmo e potência por bits e polinômios, ligadas ao código só quando algum método é usado: cerca de 6 KB de imagem no pior caso. São 52 funções, as de escalar e as de `Vector2` (`length`, `distance_to`, `direction_to`, `dot`, `cross`, `angle_to`, `rotated`, `move_toward`, `lerp_angle`...), e as 72 amostras do teste batem com o Godot 4.8 com desvio máximo de 1 ULP. `abs`, `sign`, `floor`, `round` e `snapped` preservam `int` como no Godot. `length`, `min` e `lerp` também são métodos de `String`, `Array` e `Color`: com um desses receptores a exportação continua recusando, agora dizendo o tipo.
+O perfil APP1 2D não liga a libm: a cadeia da S31 compila com `-nostdlib`, e as funções transcendentais só existiam no 3D, por `dynamics/port.cpp`. Por isso `maxf`, `minf`, `clampf`, `absf`, `sqrt`, `sin`, `cos`, `atan2`, `pow`, `lerpf`, `deg_to_rad` e as demais faltavam no 2D, e o `--check` recusava o script. Agora [math.h](../platforms/godot/aot/math.h) traz rotinas próprias, as mesmas séries de seno, cosseno e arcotangente do 3D e exponencial, logaritmo e potência por bits e polinômios, ligadas ao código só quando algum método é usado: cerca de 6 KB de imagem no pior caso. São 52 funções, as de escalar e as de `Vector2` (`length`, `distance_to`, `direction_to`, `dot`, `cross`, `angle_to`, `rotated`, `move_toward`, `lerp_angle`...), e as 72 amostras do teste batem com o Godot 4.8 com desvio máximo de 1 ULP. `abs`, `sign`, `floor`, `round` e `snapped` preservam `int` como no Godot. `length`, `min` e `lerp` também são métodos de `String`, `Array` e `Color`; esses três receptores entraram na quinta rodada.
 
 `load()` em runtime não tem de onde carregar no APP1 e devolvia a própria string; atribuída a um `stream`, encerrava o app com `fail(104)`, sem dizer por quê. Agora um literal de recurso que a cena já referencia dobra como o `preload` (som, cena, textura), e qualquer outro caso, caminho variável ou recurso fora do pacote, para a exportação com a instrução: `load() só aceita caminho literal de um recurso que a cena já referencia; use preload ou o stream da cena`. Vale para o 2D e para o 3D.
 
@@ -298,7 +298,56 @@ O `--doctor` confere também o GDNC, que só o `--native-app` (APP1) pede. Procu
 - **Nada foi medido na placa.** O desenho parcial, o ProgressBar, a matemática do APP1 e o hover foram conferidos no Godot headless, no Node e no C++ do PC.
 - **Jogo com física 2D e HUD.** Com `physics2d`, o parcial existente se desliga ao encontrar um controle no primeiro quadro e redesenha a tela inteira a cada quadro, sem o repouso do modo retido. O extrator também grava `physics2d` para qualquer `TileMapLayer`, mesmo sem física.
 - **Um `float` sem tipo declarado** no ES5 vale pelo valor: `9 / n` com `n = 2.0` dá `4` (descrito acima).
-- **APP1**: `randi()` e `randomize()` continuam fora; literais `INF` e `NAN` são recusados com mensagem críptica; `Vector2i` só é aceito como receptor.
+- **APP1**: `randi()`, `randomize()`, `INF`, `NAN` e `Vector2i` como emissor ficaram para a quinta rodada, que os fechou.
+
+## Quinta rodada: o GDScript do dia a dia no APP1
+
+O APP1, com o GDScript compilado pelo GDNC em C++ nativo, é o padrão dos jogos Godot na S31 desde 2026-12-31, e o perfil ES5 passou a ser alternativa. Esta rodada foi toda para o pipeline do APP1. Começou com uma sonda de 130 construções que um jogo usa (`tests/fixtures/gdscript_app1`): texto, arrays e dicionários, enum e constantes, `match`, `is` e `as`, singletons, chamadas dinâmicas, laços, sinais, `JSON`. O mesmo script roda no Godot 4.8 headless e no C++ gerado, e cada linha sai por `str()`. Na primeira execução a exportação parava na primeira recusa; ao todo eram 50. Agora as 144 linhas coincidem com o Godot, com as diferenças de plataforma anotadas abaixo.
+
+### Todas as recusas de uma vez
+
+O emissor registra cada recusa por função e por linha e segue até o fim; o gerador reúne tudo num relatório só, antes de produzir qualquer C++. Antes cada `--check` mostrava um erro e o próximo só aparecia depois de corrigir o anterior. O formato é `arquivo:Llinha função operação: motivo`, com o dicionário da operação para achar a expressão:
+
+```
+res://main.gd:L5 _ready call_builtin_type {'target': 'temp[8]:Vector3', 'type': 'Vector3', 'method': 'cross', ...}: Vector3 requer o perfil APP1 3D
+res://main.gd:L10 _ready get_named {'name': 'max_fps', 'source': 'const[26]=<Engine>:Engine'}: Engine.max_fps não está disponível no APP1
+```
+
+As mensagens que antes vinham do analisador JSON do emissor (`Expecting value: line 1 column 1`) ganharam texto próprio: `Vector3 requer o perfil APP1 3D`, `Engine.<nome> não está disponível no APP1`, `Window.<nome> não está disponível no APP1 (tela inteira)`, `enum sem a chave <nome>`, `constante Array/Dictionary só aceita números, textos, booleanos, null, Vector2/Color e outros Arrays/Dicionários literais`. O que o próprio analisador do Godot recusa, como um método que não existe, continua parando antes do C3D.
+
+### String, Array e Dictionary
+
+Dois cabeçalhos novos, ligados à imagem só quando o projeto chama algum método deles (`WITH_TEXT`, `WITH_LISTS`), medidos contra o Godot 4.8 pelo mesmo caminho do C++ gerado no PC:
+
+- [text.h](../platforms/godot/aot/text.h): `length`, `is_empty`, `substr`, `begins_with`, `ends_with`, `contains`, `find`, `rfind`, `count`, `replace`, `to_upper`, `to_lower`, `strip_edges`, `lstrip`, `rstrip`, `to_int`, `to_float`, `pad_zeros`, `repeat`, `reverse`, `split`, `join`, `get_slice`, `get_slice_count`, `is_valid_int`, `is_valid_float` e `format`. `find` e `rfind` dobram um `from` negativo como no 4.8; `to_int` e `to_float` repetem as peculiaridades do Godot (`"1e3"` dá 13, `"--5"` dá 5, `"inf"` dá 0.0); `format` aceita `{0}`, `{nome}`, `{_}` e `{}`. As 190 amostras do [teste](../tests/godot_aot_text.py) batem com o oráculo.
+- [lists.h](../platforms/godot/aot/lists.h): `map`, `reduce`, `sort`, `sort_custom`, `find`, `rfind`, `has`, `max`, `min`, `back`, `front`, `pop_front`, `pop_at`, `insert`, `remove_at`, `fill`, `reverse`, `pick_random`, `keys`, `values`, `find_key`, `get_or_add`, `merge`, `has_all` e `erase`, com `sort` estável por inserção, `max`/`min` devolvendo nulo numa mistura de famílias e `find`/`has`/chaves comparando o tipo junto (`[2].has(2.0)` é falso), tudo como no Godot 4.8. 94 amostras no [teste](../tests/godot_aot_lists.py); o cabeçalho custa cerca de 4,7 KB de flash no 2D, medido só no tamanho da imagem.
+
+As operações sobre contêineres que o GDScript usa sem método também entraram: `d["k"] = v` troca ou acrescenta o par (antes gravava o identificador do texto como índice e matava o app com erro 7), `x[k]` e `x.nome` com o receptor sem tipo consultam um Dictionary ou leem a propriedade, `[1] + [2]` concatena e `{a} + {b}` mescla, `for k in d` itera as chaves (passava pelos valores também), `erase` em Dictionary tira o par inteiro (antes removia só o valor), `in` e as chaves comparam o tipo junto, e `Color.lerp`. A propriedade `names: Array[String] = []` de uma cena deixa de quebrar a exportação no 2D.
+
+`str()` passou a seguir o formato do Godot: `(1.0, 2.0)`, `(1, 2)` para `Vector2i`, `[1, 2.0, "a"]`, `{ "k": 1 }` e `{  }` vazio, `<null>`, `true`, e float sem zeros à direita e com `.0` nos inteiros (`2.5`, `150.0`, `0.0000001`, `2000000000000000000000.0`). Antes um float saía como a parte inteira, um `Vector2` como `0` e um dicionário como o identificador da lista. `%s` formata qualquer valor por esse caminho.
+
+O operador `%` ganhou o que o Godot 4.8 tem, medido caso a caso no editor: as conversões `d`, `s`, `f`, `x`, `X`, `o`, `c` e `%%`, as flags `-` (à esquerda), `0` (zeros) e `+` (sinal), a largura e a precisão. `%5d` preenche com espaços e `%05d` com zeros; antes toda largura entrava com zeros. `%d` aceita `int` e `float` (truncado) e recusa texto e bool; `%e`, `%g`, `%b` e `%v` não existem. Um erro de formato, de tipo, de argumento faltando ou sobrando devolve o formato original e segue, como no Godot, em vez de derrubar o quadro com `fail(14)`. `typeof()` devolve os números de `Variant.Type` do Godot (`TYPE_ARRAY` é 28, `TYPE_DICTIONARY` 27, `TYPE_FLOAT` 3) em vez dos internos; por tabela `TYPE_STRING` já batia, e `match` com padrão de array (`[1, ..]`) ou de dicionário (`{"a": var x}`) depende desses números para funcionar.
+
+### Enum, constantes, singletons e objetos
+
+`State.IDLE` entra na imagem como a constante que é, sem dicionário em runtime; `typeof(State)`, `State.keys()` e `State.values()` constroem a lista. Uma `const` Array ou Dictionary com números, textos, booleanos, `null`, `Vector2`, `Vector2i`, `Color`, `Rect2` e outros contêineres vira uma lista no heap a cada avaliação. Singletons: `Engine.physics_ticks_per_second` lê os ticks do projeto e `Engine.time_scale` é 1.0, `Time.get_ticks_msec()` e `get_ticks_usec()` saem do relógio do app (com precisão de milissegundos), `Engine.is_editor_hint()` é falso e `OS.has_feature()` só responde verdadeiro para `"celeros"` e `"s31"`.
+
+De `Object` e `Node`: `set(nome, valor)`, `get(nome)`, `has_method(nome)`, `call(nome, ...)`, `call_deferred(nome, ...)` e `find_child("Padr*o")` com `*` e `?`, tudo com o nome constante. `Callable.call()` serve para lambdas e para métodos amarrados, `sinal.connect(lambda)` guarda a lambda como raiz do coletor (antes só aceitava método amarrado e falhava com erro 28), `range()` serve como valor, `randomize()` semeia pelo relógio, `randi()` devolve o aleatório de 31 bits do runtime, `INF` e `NAN` são aceitos como literais e `get_window().size` é o tamanho da tela.
+
+O primeiro tick do APP1 roda `_ready` e `_process` juntos, e o Godot esvazia a fila de adiados entre um e outro. `set_deferred` e `call_deferred` feitos em `_ready` agora valem antes do primeiro `_process`, como lá.
+
+### JSON
+
+[json.h](../platforms/godot/aot/json.h), ligado só quando o projeto usa `JSON`: `parse_string` lê objetos, arrays, aninhamentos, escapes e `\u` (inclusive pares substitutos) e devolve todo número como `float`, nulo em texto inválido, como no Godot; `stringify` grava chaves ordenadas por padrão, o recuo pedido, as escapes, números e `Vector2`/`Color` como texto (`"(1.0, 2.0)"`); `JSON.new().parse()` devolve o erro (0 ou 43) e `get_data()` os dados. Antes só um `{"chave": inteiro}` passava. O recorde do Snake e do Maré Alta continua igual.
+
+### O que ficou de fora nesta rodada
+
+- **Nada foi medido na placa.** O novo passou pelo `--check`, que compila o módulo para a S31 e roda o C++ no PC; o tamanho de `text.h`, `lists.h` e `json.h` na imagem da S31 não foi medido.
+- **`Vector3` no perfil 2D** continua recusado com a mensagem clara; o valor 2D não tem a terceira coordenada.
+- **Texto e precisão.** `%v` (vetores) e o flag de espaço (`% d`, que travou o Godot headless nesta medição) ficaram de fora do `%`. Cada texto continua com até 111 bytes e 512 na piscina; `str()` de um float mostra até seis casas (o Godot, em double, até 14 dígitos); `Color` guarda 8 bits por canal, então `Color(0, 0, 1).lerp(..., 0.5).b` dá 128/255; letras fora de A–Z não mudam em `to_upper`/`to_lower` e `length` conta bytes.
+- **JSON**: o resultado de `stringify` é um texto da piscina (111 bytes), um dicionário com mais de 64 entradas sai sem ordenar, e `get_error_line`/`get_error_message` não existem.
+- **Singletons**: `Engine` só com as duas propriedades e `Window` só com `size`; `Engine.time_scale` é sempre 1.0. `OS.has_feature` é fixo.
+- **Ainda fora do APP1**: `str_to_var`/`var_to_str`, `Rect2.grow`, `Packed*Array` como receptor, `String.similarity`/`md5_*`/`sha*`, reflexão (`get_property_list`, `get_method_list`, `set_indexed`), `FileAccess` binário, `await` em laços.
 
 ## Testes
 
@@ -312,6 +361,9 @@ O `--doctor` confere também o GDNC, que só o `--native-app` (APP1) pede. Procu
 .venv/bin/python tests/godot_gdscript_parity.py
 .venv/bin/python tests/godot_partial2d.py
 GDNC=caminho/do/gdnc .venv/bin/python tests/godot_aot_math.py
+GDNC=caminho/do/gdnc .venv/bin/python tests/godot_aot_text.py
+GDNC=caminho/do/gdnc .venv/bin/python tests/godot_aot_lists.py
+GDNC=caminho/do/gdnc .venv/bin/python tests/godot_aot_gdscript.py
 ```
 
 - `godot_node.py` usa um Node falso que cai, trava, recusa ou nunca responde. Confere a ordem das tentativas (normal, `--single-threaded`, `--single-threaded --jitless`), a espera dobrada, a passagem direto ao modo estável depois da primeira queda, a ausência de repetição para um erro de script e o limite de tentativas.
@@ -322,8 +374,9 @@ GDNC=caminho/do/gdnc .venv/bin/python tests/godot_aot_math.py
 - `godot_camera2d.py` exporta as dez cenas da fixture [camera2d](../tests/fixtures/camera2d): região maior, igual e menor que a tela, um eixo estreito, limites invertidos, âncora fixa, sem limites, desabilitada, com offset, com `limit_smoothed` e com arrasto automático (que dá erro). Roda cada uma no Node nos dois modos de desenho e compara o centro desenhado com o `get_screen_center_position()` do Godot a cada quadro.
 
 - `godot_partial2d.py` exporta as três cenas da fixture [partial2d](../tests/fixtures/partial2d) no Godot e roda o app no Node sobre três telas sintéticas com framebuffer persistente: o desenho integral, o retido com `copySprite` e o retido com `setClip`/`pushSprite`. Compara os três pixel a pixel por 130 quadros e confere os pixels de cada fase do roteiro, com `position = Vector2(...)` e com `position.x += ...`. Sem Godot, testa o tradutor e os casos que caem no desenho integral.
-- `godot_aot_math.py` compila com o GDNC e o g++ no PC os caminhos reais do APP1 2D e compara 72 valores com o Godot 4.8; confere também o `load()` no emissor. Sem `GDNC`, pula o que depende do compilador.
+- `godot_aot_math.py` compila com o GDNC e o g++ no PC os caminhos reais do APP1 2D e compara 72 valores com o Godot 4.8; confere também o `load()` no emissor e que um método só de `Vector2` num valor dinâmico que não é `Vector2` é pego pelo `--check`. Sem `GDNC`, pula o que depende do compilador.
+- `godot_aot_text.py`, `godot_aot_lists.py` e `godot_aot_gdscript.py` seguem o mesmo caminho (GDNC, g++, oráculo no Godot headless): 190 valores de String, 94 de Array e Dictionary e as 144 linhas da fixture [gdscript_app1](../tests/fixtures/gdscript_app1), com `OS.has_feature` conferido contra a S31. `GdscriptRefusalsTest` exporta um script com sete recusas, uma por linha, e exige as sete no mesmo relatório.
 
 - `godot_gdscript_parity.py` roda o mesmo script no Godot headless e num binário C++ compilado no host e compara os valores de enums, constantes, `match`, `in` e das funções novas do tradutor 3D. Confere também as tabelas de globais e de membros de classe contra o editor, o que pega uma mudança de versão do Godot. Sem o Godot, usa a lista fixa lida do 4.8.
 
-No CTest, os testes se chamam `godot_node`, `godot_doctor`, `godot_compat`, `godot_compat2d`, `godot_parity2d`, `godot_camera2d`, `godot_gdscript_parity`, `godot_partial2d` e `godot_aot_math` e rodam junto com os demais testes do Godot. O assar do `NinePatchRect`, as lambdas de corpo, com a captura por valor, a divisão inteira, o `match` de vários padrões, os literais em várias linhas e a cor achatada do preenchimento do `ProgressBar` estão em `godot_canvas.py`, offline; a fixture [parity2d](../tests/fixtures/parity2d) compara os valores da divisão com o Godot.
+No CTest, os testes se chamam `godot_node`, `godot_doctor`, `godot_compat`, `godot_compat2d`, `godot_parity2d`, `godot_camera2d`, `godot_gdscript_parity`, `godot_partial2d`, `godot_aot_math`, `godot_aot_text`, `godot_aot_lists` e `godot_aot_gdscript` e rodam junto com os demais testes do Godot. O assar do `NinePatchRect`, as lambdas de corpo, com a captura por valor, a divisão inteira, o `match` de vários padrões, os literais em várias linhas e a cor achatada do preenchimento do `ProgressBar` estão em `godot_canvas.py`, offline; a fixture [parity2d](../tests/fixtures/parity2d) compara os valores da divisão com o Godot.

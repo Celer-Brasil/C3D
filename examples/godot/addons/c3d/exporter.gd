@@ -12,6 +12,7 @@ class ErrorMonitor extends Logger:
 
 
 const Spatial = preload("spatial.gd")
+const Limbo := preload("limbo.gd")
 const OPTIONS_FILE := "res://c3d.export.json"
 const SkinExport = preload("skin.gd")
 var skins: Dictionary = {}
@@ -24,6 +25,9 @@ var static_triangles := 0
 var controllers: Array[Dictionary] = []
 var regions: Array[Dictionary] = []
 var scenery: Array[Dictionary] = []
+var gameplay := preload("gameplay.gd").new()
+var bridge := preload("addon_bridge.gd").new()
+var procedural: Array[Dictionary] = []
 var groups: Array[Dictionary] = []
 var meshes: Array[MeshInstance3D] = []
 var transforms: Array[Transform3D] = []
@@ -112,6 +116,10 @@ func _mesh(node: MeshInstance3D, world: Transform3D, path: String, tint := Color
 		errors.append(path + ": use uma malha sem blend shapes e com escala nao nula.")
 		return
 	var skin: SkinExport
+	var puppet := bridge.PuppetExport.sibling(node)
+	if puppet:
+		bridge.rig_meshes[path] = {"puppet":puppet.get_instance_id(),"mesh":node,"world":world}
+	var deferred_skin: bool = node.get_meta("c3d_rest_pose",false) or puppet!=null
 	var surfaces: Array[Dictionary] = []
 	for i in mesh.get_surface_count():
 		if mesh is ArrayMesh and mesh.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES:
@@ -150,7 +158,7 @@ func _mesh(node: MeshInstance3D, world: Transform3D, path: String, tint := Color
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var points: Array[Array] = []
 		var surface := {"points": points, "double": double_sided}
-		if arrays[Mesh.ARRAY_BONES] != null:
+		if arrays[Mesh.ARRAY_BONES] != null and not deferred_skin:
 			if instanced or arrays[Mesh.ARRAY_WEIGHTS] == null:
 				errors.append(path + ": use uma malha individual com pesos.")
 				return
@@ -201,10 +209,18 @@ func _mesh(node: MeshInstance3D, world: Transform3D, path: String, tint := Color
 		if skin.mixed:
 			_warn("%s: %d vertices com varios pesos. Usando o osso dominante." % [path, skin.mixed])
 		skins[node] = skin
-	elif node.skin:
+	elif node.skin and not deferred_skin:
 		errors.append(path + ": Skin sem pesos.")
 		return
 	var item := {"path": path, "at": _xyz(world.origin), "surfaces": surfaces}
+	if node.has_meta("c3d_faces"):
+		if skin:
+			errors.append(path + ": c3d_faces requer malha rígida ou c3d_rest_pose")
+			return
+		item.face_target = clampi(int(node.get_meta("c3d_faces")),12,2048)
+		if node.has_meta("c3d_detail"):
+			var detail: Vector3 = node.get_meta("c3d_detail")
+			item.detail = _xyz(world.basis * detail)
 	if node.get_meta("c3d_sway", false):
 		if not node.get_script() or not node.visible:
 			errors.append(path + ": c3d_sway exige uma malha visivel com script.")
@@ -385,6 +401,25 @@ func _atmosphere(layer: CanvasLayer, path: String) -> void:
 		atmosphere[key] = str(fields.get(key, ""))
 
 
+# Opt-in dos addons @tool. Consumir só o script deste nó, mantendo os filhos autorados.
+func addon_object(node: Node3D, world: Transform3D, path: String) -> Dictionary:
+	return tree_object(node.call("_c3d_export"), world, path)
+
+
+func tree_object(data: Variant, world: Transform3D, path: String) -> Dictionary:
+	if not data is Dictionary or data.get("kind") != "flora.v1":
+		var reason: String = str(data.get("error", "receita desconhecida")) if data is Dictionary else "esperado Dictionary"
+		errors.append(path + ": _c3d_export: " + reason)
+		return {}
+	if not world.is_finite() or world.basis.determinant() <= 0.000001:
+		errors.append(path + ": use uma transformação finita sem espelhamento.")
+		return {}
+	if data.get("rate", 0) != 0:
+		_warn(path + ": crescimento contínuo indisponível na S31. Usando a idade inicial.")
+	data.axes = [_xyz(world.basis.x), _xyz(world.basis.y), _xyz(world.basis.z)]
+	return {"path": path, "at": _xyz(world.origin), "surfaces": [], "procedure": data}
+
+
 func _visit(node: Node, parent: Transform3D, path: String) -> void:
 	if node is CanvasLayer and node.has_meta("c3d_atmosphere"):
 		if node.visible:
@@ -395,7 +430,19 @@ func _visit(node: Node, parent: Transform3D, path: String) -> void:
 		if not node.visible:
 			return
 		world = node.transform if node.top_level else parent * node.transform
-	if node.get_script():
+	if node is Node3D and gameplay.script_path(node) == Limbo.CREATURE:
+		Limbo.collect(self,node,world,path)
+		return
+	if gameplay.collect(self, node, world, path):
+		for child in node.get_children():
+			_visit(child, world, path + "/" + str(child.name))
+		return
+	if node is Node3D and bridge.accepts(node):
+		procedural.append_array(bridge.collect(self, node, world, path))
+		for child in node.get_children():
+			_visit(child, world, path + "/" + str(child.name))
+		return
+	elif node.get_script():
 		if not node.get_script() is GDScript:
 			errors.append(path + ": use GDScript.")
 		elif node.get_class() in ["Node", "Node3D", "Area3D"]:
@@ -607,6 +654,14 @@ func _behaviors(root: Node) -> void:
 				objects[i].visual = str(mesh.name)
 			objects[i].merge({"radius": info.radius, "height": info.height,
 				"layer": actor.collision_layer, "mask": actor.collision_mask})
+		if owner_node.is_in_group(&"grass_tramplers"):
+			objects[i].trample = {
+				"radius":owner_node.get_meta("grass_radius",objects[i].get("radius",.45)),
+				"strength":owner_node.get_meta("grass_strength",.9),
+				"height":owner_node.get_meta("grass_max_height",1.)
+			}
+		if owner_node.is_in_group(&"villagers"):
+			objects[i].villager = true
 		if mesh.has_meta("c3d_buoyancy") and owner_node == mesh:
 			errors.append(objects[i].path + ": c3d_buoyancy exige CharacterBody3D.")
 		var script := owner_node.get_script() as GDScript
@@ -656,7 +711,7 @@ func _behaviors(root: Node) -> void:
 				if obj.has("clip") or obj.has("radius"):
 					errors.append(obj.path + ": Visibility Range requer malha fixa.")
 				regions.append(obj)
-			elif obj.has("script") or obj.has("clip") or obj.has("radius"):
+			elif obj.has("gameplay") or obj.has("face_target") or obj.has("motion") or obj.has("script") or obj.has("clip") or obj.has("radius"):
 				for actor in physics.actors:
 					if physics.actors[actor].slot == i:
 						physics.actors[actor].slot = active.size()
@@ -665,12 +720,13 @@ func _behaviors(root: Node) -> void:
 				scenery.append(obj)
 		objects = active
 	objects.append_array(emitters)
+	objects.append_array(procedural)
 	for camera in cameras:
 		if follow.has(camera.path):
 			var actor = follow[camera.path]
 			if physics.actors.has(actor):
 				camera.follow = physics.actors[actor].slot
-	physics.finish()
+	physics.finish(gameplay.data.get("hero",{}))
 	errors.append_array(physics.errors)
 	errors.append_array(presentation.errors)
 	errors.append_array(animation.errors)
@@ -715,11 +771,18 @@ func _actions() -> Dictionary:
 	return result
 
 
-func _autoloads() -> Array[Dictionary]:
+func _autoloads(root: Node) -> Array[Dictionary]:
+	var omit = root.get_meta("c3d_exclude_autoloads", [])
+	if not (omit is Array or omit is PackedStringArray):
+		errors.append("c3d_exclude_autoloads requer uma lista de nomes")
+		return []
 	var list: Array[Dictionary] = []
 	for prop in ProjectSettings.get_property_list():
 		var key := str(prop.name)
 		if not key.begins_with("autoload/"):
+			continue
+		if key.trim_prefix("autoload/") in omit:
+			_warn(key + ": excluído pelo perfil da cena")
 			continue
 		var path := str(ProjectSettings.get_setting(key))
 		if path.begins_with("*uid://"):
@@ -728,6 +791,8 @@ func _autoloads() -> Array[Dictionary]:
 			errors.append(key + ": use um singleton GDScript derivado de Node.")
 			continue
 		path = path.substr(1)
+		if gameplay.AUTO.get(key.trim_prefix("autoload/")) == path:
+			continue # Lowered on authored components, no singleton VM on the board.
 		var script := load(path) as GDScript
 		if not script or not script.has_source_code() or (not Engine.is_editor_hint() and not script.can_instantiate()):
 			errors.append(key + ": script indisponivel.")
@@ -738,7 +803,10 @@ func _autoloads() -> Array[Dictionary]:
 
 
 func extract(root: Node) -> Dictionary:
+	bridge.prepare(self, root)
 	_visit(root, Transform3D.IDENTITY, str(root.name))
+	bridge.finish(self)
+	gameplay.finish(self)
 	_behaviors(root)
 	_connections(root)
 	# Sem WorldEnvironment, o Godot pinta a clear color do projeto.
@@ -746,7 +814,7 @@ func extract(root: Node) -> Dictionary:
 		surroundings = {"background": _clear_color()}
 	return {"name": str(root.name), "file": root.scene_file_path, "objects": objects, "scenery": scenery,
 		"controllers": controllers, "ocean": ocean, "regions": regions, "actions": _actions(), "bus": actions_bus,
-		"events": {"atmosphere": atmosphere, "storm": storm, "autoloads": _autoloads(), "timers": timers, "areas": physics.areas, "links": links,
+		"gameplay": gameplay.data, "events": {"atmosphere": atmosphere, "storm": storm, "autoloads": _autoloads(root), "timers": timers, "areas": physics.areas, "links": links,
 			"hud": presentation.hud, "audio": presentation.audio},
 		"environment": surroundings, "lights": lights, "cameras": cameras, "textures": textures, "solids": physics.solids}
 
@@ -789,7 +857,7 @@ func _levels(root: Node) -> Array[Dictionary]:
 
 
 static func is_canvas(root: Node) -> bool:
-	# A árvore ES5 coordena sinais entre mundos. O rasterizador continua nativo.
+	# A árvore APP1 coordena os sinais entre mundos.
 	for kind in ["RigidBody3D", "Joint3D", "RayCast3D", "ShapeCast3D", "SpringArm3D", "SoftBody3D", "PhysicalBoneSimulator3D", "PhysicalBone3D", "AnimatableBody3D", "CollisionObject2D"]:
 		if root.is_class(kind) or not root.find_children("*",kind,true,false).is_empty():
 			return true
@@ -799,7 +867,13 @@ static func is_canvas(root: Node) -> bool:
 
 
 # Conservar nomes ja validos. A pasta da placa precisa ser ASCII e curta.
+static func _project_hook(root: Node) -> bool:
+	return not root.scene_file_path.is_empty() and root.scene_file_path == ProjectSettings.get_setting("application/run/main_scene", "") and FileAccess.file_exists("res://c3d.export.gd")
+
+
 static func app_name(root: Node, native := false) -> String:
+	if _project_hook(root):
+		return "N" + RegEx.create_from_string("[^A-Za-z0-9]").sub(str(ProjectSettings.get_setting("application/config/name","Game")),"",true).left(23)
 	if native or is_canvas(root):
 		var title := str(ProjectSettings.get_setting("application/config/name","Game"))
 		return ("N" if native else "G") + RegEx.create_from_string("[^A-Za-z0-9]").sub(title,"",true).left(23)
@@ -808,22 +882,6 @@ static func app_name(root: Node, native := false) -> String:
 		return original
 	var clean := RegEx.create_from_string("[^A-Za-z0-9]").sub(original, "", true)
 	return "G" + clean.left(15) + ("%08x" % original.hash())
-
-
-# Por que a cena vai para a arvore ES5 em vez do renderizador 3D: o usuario
-# adiciona um corpo rigido e o pipeline inteiro muda. Nomear o motivo.
-static func _canvas_reason(root: Node) -> String:
-	if root is CanvasItem:
-		return "a raiz e um CanvasItem"
-	if root.get_class() == "Node":
-		return "a raiz e um Node com filhos 2D"
-	for kind in ["RigidBody3D", "Joint3D", "RayCast3D", "ShapeCast3D", "SpringArm3D", "SoftBody3D", "PhysicalBoneSimulator3D", "PhysicalBone3D", "AnimatableBody3D", "CollisionObject2D"]:
-		if root.is_class(kind):
-			return "a raiz e um " + kind
-		var found := root.find_children("*", kind, true, false)
-		if not found.is_empty():
-			return "a cena contem " + kind
-	return "a forma da arvore"
 
 
 static func local_tool(variable: String) -> String:
@@ -866,13 +924,29 @@ static func project_options() -> Dictionary:
 	return {"error": "Confira o formato e a versão de c3d.export.json."}
 
 
-static func uses_app1(options: Dictionary) -> bool:
-	if OS.has_environment("C3D_NATIVE_APP"):
-		return OS.get_environment("C3D_NATIVE_APP") == "1"
-	return options.get("runtime") == "app1"
+# Keep the canvas/Bullet pipeline for mixed physics. A plain 3D scene
+# compiles its addon controllers and rasterizer into one APP1 entry.
+func _has_addons(node: Node) -> bool:
+	if (node is Node3D and bridge.accepts(node)) or gameplay.uses_addon(node) or gameplay.script_path(node) == Limbo.CREATURE:
+		return true
+	for child in node.get_children():
+		if _has_addons(child):
+			return true
+	return false
 
 
-func build(root: Node, preview: bool, port := "", milliseconds := 0, destination := "", store := false, check := false, native_app := false) -> bool:
+func _canvas_profile(root: Node, addons: bool) -> bool:
+	if is_canvas(root) or root is CanvasLayer:
+		return true
+	return not addons and (root is CharacterBody3D or not root.find_children("*","CharacterBody3D",true,false).is_empty())
+
+
+func deployment_name(root: Node) -> String:
+	var addons := _has_addons(root)
+	return app_name(root, _canvas_profile(root, addons))
+
+
+func build(root: Node, preview: bool, port := "", milliseconds := 0, destination := "", store := false, check := false) -> bool:
 	var options := project_options()
 	if options.has("error"):
 		report = options.error
@@ -881,17 +955,9 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 	var folder := local_tool("C3D_ROOT")
 	if folder.is_empty():
 		folder = ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
-	var app1 := native_app or uses_app1(options)
-	var canvas := is_canvas(root) or (app1 and root is CanvasLayer)
-	if app1 and (root is CharacterBody3D or not root.find_children("*","CharacterBody3D",true,false).is_empty()):
-		canvas = true
-	# Qual runtime da S31 recebe a cena, e por que, antes de qualquer erro.
-	if app1:
-		runtime = "APP1 nativo em C++"
-	elif canvas:
-		runtime = "arvore 2D/3D ES5 com fisica Box2D/Bullet: " + _canvas_reason(root)
-	else:
-		runtime = "3D C3D com camera livre e controlador nativo"
+	var hook := _project_hook(root)
+	var canvas := not hook and _canvas_profile(root, _has_addons(root))
+	runtime = "APP1 nativo em C++" if canvas else "APP1 nativo em C++ com controlador 3D C3D"
 	var builder := folder.path_join("platforms/godot/build2d.py" if canvas else "platforms/godot/build.py")
 	if not FileAccess.file_exists(builder):
 		push_error("C3D: defina C3D_ROOT com o caminho da C3D.")
@@ -899,15 +965,10 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 	var args := PackedStringArray([builder])
 	var report_path := OS.get_environment("C3D_REPORT")
 	var file: FileAccess
-	if app1:
-		if not canvas:
-			push_error("C3D: APP1 exige uma cena 2D ou uma cena 3D compatível com Bullet.")
-			return false
-		args.append("--native-app")
+	if canvas:
 		var gdnc := local_tool("GDNC")
 		if not gdnc.is_empty():
 			args.append_array(["--gdnc", gdnc])
-	if canvas:
 		if root.scene_file_path.is_empty() or (Engine.is_editor_hint() and EditorInterface.get_unsaved_scenes().size() > 0):
 			push_error("C3D: salve as cenas antes de exportar o layout 2D.")
 			return false
@@ -915,7 +976,17 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 	else:
 		var monitor := ErrorMonitor.new()
 		OS.add_logger(monitor)
-		var levels := _levels(root)
+		var levels: Array = []
+		if hook:
+			var script = load("res://c3d.export.gd")
+			var adapter = script.new() if script and script.can_instantiate() else null
+			var level = adapter.capture(root, self) if adapter and adapter.has_method("capture") else null
+			if level is Dictionary and level.has("objects"):
+				levels.append(level)
+			else:
+				errors.append("c3d.export.gd: capture precisa devolver uma cena C3D.")
+		else:
+			levels = _levels(root)
 		OS.remove_logger(monitor)
 		if monitor.failed:
 			errors.append("C3D: erro ao ler a cena. Confira o log.")
@@ -932,7 +1003,7 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 		var adaptive: Variant = options.get("adaptive", {})
 		if OS.has_environment("C3D_ADAPTIVE"):
 			adaptive = JSON.parse_string(OS.get_environment("C3D_ADAPTIVE"))
-		file.store_string(JSON.stringify({"name": app_name(root), "levels": levels, "game": game,
+		file.store_string(JSON.stringify({"name": app_name(root), "levels": levels, "game": game, "app1": true,
 			"adaptive": adaptive}, "", true, true))
 		file.flush()
 		args.append(file.get_path_absolute())
@@ -942,8 +1013,8 @@ func build(root: Node, preview: bool, port := "", milliseconds := 0, destination
 		args.append("--check")
 	elif preview:
 		args.append_array(["--preview", "--ms", str(milliseconds)])
-		var name_ := app_name(root, app1)
-		preview_path = folder.path_join("build/godot/%s.png" % ("G" + name_.substr(1) if app1 else name_))
+		var name_ := app_name(root, canvas)
+		preview_path = folder.path_join("build/godot/%s.png" % ("G" + name_.substr(1) if canvas else name_))
 	if not port.is_empty():
 		args.append_array(["--deploy", port])
 	if destination:

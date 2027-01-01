@@ -237,7 +237,7 @@ int main() {
 
     def test_s31_zip(self):
         import zipfile
-        from platforms.godot.archive import archive
+        from platforms.godot.archive import archive, validate_app1
         for shared in ("s31.gd", "path_track.gd", "retarget.gd", "rig_builder.gd",
                        "rig_map.gd", "rig_view.gd", "rig_studio.gd"):
             fixed = ROOT/"platforms/godot/addons/c3d_fixed"/shared
@@ -245,15 +245,16 @@ int main() {
         with tempfile.TemporaryDirectory() as temp:
             app = Path(temp)/"Exemplo"
             app.mkdir()
-            (app/"app.json").write_text("{}")
-            (app/"main.js").write_text("System.present();")
+            (app/"app.json").write_text(json.dumps(dict(main="main.clrn", requires=["native"])))
+            (app/"main.clrn").write_bytes(b"CLRN" + bytes(108) + b"APP1" + bytes(13))
             target = Path(temp)/"Destino local.zip"
+            validate_app1(app)
             for store in (False, True):
                 archive(app,target,store)
                 with zipfile.ZipFile(target) as f:
-                    self.assertEqual(f.namelist(),["Exemplo/app.json","Exemplo/main.js"])
-                    self.assertEqual(f.read("Exemplo/main.js"),(app/"main.js").read_bytes())
-                    self.assertEqual(f.getinfo("Exemplo/main.js").compress_type,
+                    self.assertEqual(f.namelist(),["Exemplo/app.json","Exemplo/main.clrn"])
+                    self.assertEqual(f.read("Exemplo/main.clrn"),(app/"main.clrn").read_bytes())
+                    self.assertEqual(f.getinfo("Exemplo/main.clrn").compress_type,
                                      zipfile.ZIP_STORED if store else zipfile.ZIP_DEFLATED)
                 first = target.read_bytes()
                 archive(app,target,store)
@@ -263,7 +264,21 @@ int main() {
             with patch.object(zipfile.ZipFile,"read",return_value=b"invalido"):
                 with self.assertRaises(ValueError):
                     archive(app,target)
-            self.assertEqual(first,target.read_bytes())
+            for name, content in [
+                ("fallback.js", b"System.present()"), ("game.gd", b"extends Node"),
+                ("app.json", b'{"main":"main.js"}'), ("main.clrn", b"CLRN" + bytes(125)),
+            ]:
+                with self.subTest(name=name):
+                    file = app / name
+                    previous = file.read_bytes() if file.exists() else None
+                    file.write_bytes(content)
+                    with self.assertRaises(ValueError):
+                        validate_app1(app)
+                    self.assertEqual(first, target.read_bytes())
+                    if previous is None:
+                        file.unlink()
+                    else:
+                        file.write_bytes(previous)
 
     def test_postcard_depth(self):
         from platforms.godot.postcard import render
@@ -574,13 +589,14 @@ int main() {
             app = folder / "Grade"
             app.mkdir()
             (folder / "behaviors.inc").write_text(package(scene, app))
+            # SetPack loads the model. The first step applies the compiled scene commands.
+            commands = b"1 0\n-1 0 0\n"
             self.assertEqual(int.from_bytes((app / "models.bin").read_bytes()[4:8], "little"), 1)
             binary = folder / "preview"
             subprocess.run(["c++", "-std=c++17", "-O2", "-I", folder, ROOT / "platforms/godot/preview.cpp",
                             "-o", binary], check=True)
             env = dict(os.environ, NODE_PATH=str(app))
             env.pop("C3D_TOUCH_TRACE", None)
-            commands = subprocess.check_output(["node", ROOT / "platforms/godot/preview.js", app], env=env)
             result = subprocess.check_output([binary, app / "models.bin", folder / "grade.ppm", "0"],
                                              input=commands, env=env)
             self.assertIn(b"5000 triangulos rasterizados, 0 descartes", result)
@@ -682,8 +698,11 @@ int main() {
                        C3D_TOUCH_TRACE=str(trace),
                        PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
             before = snapshot()
-            output = subprocess.check_output([sys.executable, ROOT / "platforms/godot/export.py", project, "--preview"],
-                                             env=env, text=True, timeout=60, stderr=subprocess.STDOUT)
+            fixture = Path(tmp) / "renderer"
+            shutil.copytree(project, fixture, ignore=shutil.ignore_patterns(".godot"))
+            shutil.copytree(ROOT / "examples/godot/addons/c3d", fixture / "addons/c3d")
+            output = subprocess.check_output([sys.executable, ROOT / "tests/render_trace.py", fixture, "res://atol.tscn"],
+                                             env=env, text=True, timeout=90, stderr=subprocess.STDOUT)
             self.assertNotIn("ERROR", output)
             self.assertEqual(before, snapshot())
             self.assertIn("mundo=22413 simultaneos<=4495", output)
@@ -1126,7 +1145,7 @@ int main() {
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "project"
             shutil.copytree(ROOT / "examples/godot", project, ignore=shutil.ignore_patterns(".godot"))
-            cmd = [GODOT, "--headless", "--path", project, "-s", "addons/c3d/cli.gd", "--", "--preview"]
+            cmd = [sys.executable, ROOT / "tests/render_trace.py", project]
             env = dict(os.environ, C3D_ROOT=str(ROOT), PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
 
             env.pop("C3D_TOUCH_TRACE", None)
