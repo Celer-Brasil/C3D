@@ -26,25 +26,38 @@ struct Camera {
 struct Band {
     const Geometry* lists; // fundo e frente
     Raster raster;
-    bool simd;
-    unsigned time = 0;
+    uint32_t* bounds;
+    int height;
+    bool simd, fromBottom;
 };
+static inline int claimStrip(uint32_t* bounds, bool fromBottom) {
+    uint32_t cur = __atomic_load_n(bounds, __ATOMIC_RELAXED);
+    for (;;) {
+        const uint32_t lo = cur & 0xffffu, hi = cur >> 16;
+        if (lo >= hi) return -1;
+        const uint32_t next = fromBottom ? ((hi - 1u) << 16) | lo : (hi << 16) | (lo + 1u);
+        if (__atomic_compare_exchange_n(bounds, &cur, next, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            return int(fromBottom ? hi - 1u : lo);
+    }
+}
 static void paintBand(void* arg) {
     Band& b = *static_cast<Band*>(arg);
-    const unsigned start = ticks();
     b.raster.vector = b.simd && hart() == 1;
     auto& r = b.raster;
     constexpr int strip = Geometry::strip;
-    const int top = r.top, bottom = r.bottom;
-    for (int s = top / strip; s * strip < bottom; ++s) {
-        r.top = max(top, s * strip);
-        r.bottom = min(bottom, (s+1) * strip);
+    const uint32_t fullMask = ~0u >> (32 - (unsigned(r.screen->w) >> 5));
+    for (;;) {
+        const int s = claimStrip(b.bounds, b.fromBottom);
+        if (s < 0) break;
+        r.top = s * strip;
+        r.bottom = min(b.height, (s + 1) * strip);
         if (r.rows) {
             for (int y = r.top; y < r.bottom; y++) r.begin(y);
             r.closed = 0;
             for (int half = 2; half--;) {
                 const auto& g = b.lists[half];
                 r.drawFront(g.prims,g.refs + g.first[s],g.first[s+1] - g.first[s]);
+                if (r.closed == fullMask) break;
             }
             for (int y = r.top; y < r.bottom; y++) r.flush(y);
         } else for (int half = 0; half < 2; ++half) {
@@ -52,7 +65,6 @@ static void paintBand(void* arg) {
             for (unsigned i = g.first[s]; i < g.first[s+1]; ++i) r.draw(g.prims[g.refs[i] >> 16]);
         }
     }
-    b.time = ticks() - start;
 }
 enum Profile { Direct, Fill, Copy, Single, Dual };
 struct Stats {
@@ -107,7 +119,6 @@ struct Renderer {
         if (key != balanced) {
             balanced = key;
             valid = 0;
-            split = h * (scene.ppa ? 30 : 45) / 100;
         }
         auto* lists = reinterpret_cast<Geometry*>(static_cast<uint8_t*>(scratch) + listOffset);
         // Projecao tambem em dois nucleos: o fundo de um lado, a frente do outro.
@@ -129,8 +140,10 @@ struct Renderer {
             return failure;
         }
         const unsigned built = ticks();
-        Band upper{lists,{&target,0,split,false},profile < 3};
-        Band lower{lists,{&target,split,h,false},profile < 3};
+        const unsigned stripCount = unsigned(h + Geometry::strip - 1) / Geometry::strip;
+        uint32_t bounds = stripCount << 16;
+        Band upper{lists,{&target,0,0,false},&bounds,h,profile < 3,false};
+        Band lower{lists,{&target,0,0,false},&bounds,h,profile < 3,true};
         // Um historico para cada buffer do painel, que alternam a cada quadro.
         // Cada buffer contem a imagem de duas apresentacoes atras. Nunca
         // guardamos o ponteiro de tela. DMA2D reutiliza a mesma scratch.
@@ -155,14 +168,8 @@ struct Renderer {
         Band* worker = hart() == 1 ? &upper : &lower;
         Band* owner = worker == &upper ? &lower : &upper;
         const bool dual = pair && io->forkFrame(io->ctx,paintBand,worker);
-        if (!dual) { owner->raster.top = 0; owner->raster.bottom = h; }
         paintBand(owner);
-        if (dual) {
-            io->joinFrame(io->ctx);
-            // Metade do desvio por quadro: acompanha a cena sem oscilar.
-            const int gap = int(upper.time - lower.time), sum = int(upper.time + lower.time);
-            split = max(h / 8, min(h * 7 / 8, split - gap / max(sum / h, 1) / 4));
-        }
+        if (dual) io->joinFrame(io->ctx);
         bool copied = false;
         if (dma) {
             CelerVideoOp op{CELER_VIDEO_COPY,0,0,uint16_t(w),uint16_t(h),128,
@@ -173,9 +180,11 @@ struct Renderer {
                 for (int i = 0; i < w; ++i)
                     screen->px[row * screen->stride + i] = target.px[row * w + i];
         }
+        const bool swapped = bool(screen->flags & CELER_SCREEN_SWAP);
+        if (swapped) screen->flags |= CELER_SCREEN_PIPELINE;
         return {lists[0].triangles + lists[1].triangles, ticks()-start, built-start,
                 dual, scene.ppa, copied, bool(upper.raster.vectors + lower.raster.vectors),
-                reuse, bool(screen->flags & CELER_SCREEN_SWAP),
+                reuse, swapped,
                 false, sram};
     }
 };

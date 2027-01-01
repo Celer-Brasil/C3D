@@ -74,6 +74,22 @@ int main(int argc, char** argv) {
     // Todas as fases de recorte, inclusive uma faixa de apenas um bloco.
     uint32_t pixels[176];
     for (int i = 0; i < 176; ++i) pixels[i] = i+1;
+    // Compare every aligned dirty span, including both cropped ends. Retained
+    // pixels outside the span and the guard words must survive the fast path.
+    alignas(16) uint32_t scratch[528+4];
+    std::fill_n(scratch,532,0xdeadbeef);
+    for (int first=0; first<176; first+=8) {
+        for (int end=first+8; end<=176; end+=8) {
+            std::vector<uint16_t> rows(1024*6,0xdead);
+            expandSixLine(pixels,rows.data(),1024,first,end,1024,16,scratch,false);
+            for (int x=0; x<1024; ++x) {
+                const int i=(x+16)/6;
+                for (int y=0; y<6; ++y)
+                    CHECK(rows[1024*y+x] == (i<first || i>=end ? 0xdead : swap(uint16_t(pixels[i]))));
+            }
+            for (int i=528;i<532;++i) CHECK(scratch[i]==0xdeadbeef);
+        }
+    }
     for (int width = 16; width <= 1024; width += 16) {
         const int internal = ((width+47)/48)*8;
         const int trim = (internal*6-width)/2;

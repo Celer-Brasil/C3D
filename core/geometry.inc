@@ -107,10 +107,14 @@ static void mesh(const State& s, Batch& b, int index, int half, int model
     const float halfW = float(s.w) * 0.5f, midY = middleY(s), zoom = s.zoom;
     const float depthK = kDepth * (s.bias ? 1.004f : 1.0f);
     Mat to{};
+#ifdef C3D_SHADERS
+    WaterEnv waterEnv;
+    if (!Cached && o.shader.id == Water) initWaterEnv(s, index, waterEnv);
+#endif
     for (uint32_t i = v0, last = ~0u; i < v1; ++i) {
 #ifdef C3D_SHADERS
         if (!Cached && o.shader.id) {
-            shaderVertex(s,b,index,i,v[i]);
+            shaderVertex(s,b,index,i,v[i],&waterEnv);
             const auto& p = b.point[i];
             b.outside[i] = p.deep < kNear ? 16 :
                 (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);

@@ -1,0 +1,15 @@
+{
+  "name": "EnxameLP",
+  "packageName": "local.c3d.enxamelp",
+  "version": "0.1.0",
+  "api": 70,
+  "type": "Game",
+  "category": "Games",
+  "author": "C3D",
+  "description": "Bancada de simulacao de enxames no S31. Saida automatica.",
+  "boards": ["guition-s31"],
+  "requires": ["psram", "native"],
+  "permissions": [],
+  "topbar": false,
+  "main": "main.clrn"
+}

@@ -59,7 +59,7 @@ static void pose(State& s, int index) {
     }
 #endif
     Pose p;
-    const bool moves = o.clip >= 0 && uint32_t(o.clip) < m.clips;
+    bool moves = o.clip >= 0 && uint32_t(o.clip) < m.clips;
     if (moves) {
         sample(s.pack, m, o.clip, o.time, o.mode, p);
         if (o.blend > 0 && o.oldClip >= 0) {
@@ -71,6 +71,13 @@ static void pose(State& s, int index) {
                 p.turn[i][j] = int16_t(p.turn[i][j] + int(float(int16_t(q.turn[i][j] - p.turn[i][j])) * k));
         }
     }
+#ifdef C3D_POSE_MODIFIER
+    if (const auto* modifier = C3D_POSE_MODIFIER(s,index)) {
+        if (!moves) p = {};
+        modifier->apply(p);
+        moves = true;
+    }
+#endif
     for (uint32_t i = 0; i < m.bones; ++i) {
         Vec at = {bone[i].x, bone[i].y, bone[i].z};
         if (moves && !i) at = at + Vec{float(p.root[0]), float(p.root[1]), float(p.root[2])} * (1.0f/2048.0f);

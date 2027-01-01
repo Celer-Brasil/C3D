@@ -358,6 +358,15 @@ struct State {
 #endif
 #ifdef C3D_STATIC_GEOMETRY
     bool projected;
+#ifdef C3D_RETAIN_RIGID
+    struct {
+        unsigned redraw;
+        ObjectMask visible;
+        Vec eye, target;
+        float focal;
+        struct { Vec pos; int yaw, pitch, roll, tint; float scale; } pose[kObjects];
+    } retained;
+#endif
 #endif
     uint32_t culled;
 #ifdef C3D_LOD
@@ -366,6 +375,9 @@ struct State {
 #ifdef C3D_SHADERS
     int8_t ripple[64*64];
     uint16_t water[kObjects][256];
+    const int8_t* fastRipple;
+    const uint16_t* fastWater;
+    int fastWaterSlot;
     Impact hits[4];
 #ifdef C3D_WATER_RANGE
     int waterTop[kObjects];
@@ -435,6 +447,11 @@ struct State {
 #ifdef C3D_RETAIN_HUD
     uint64_t cover[kStrips], overlay[2][kStrips];
     bool refreshHud;
+#ifdef C3D_RETAIN_SIX
+    // Final RGB565, before the HUD. Each panel buffer owns its previous frame.
+    uint32_t previousSix[2][100][88];
+    unsigned relight;
+#endif
 #endif
 #endif
     CelerScreen* screen;
@@ -446,7 +463,8 @@ struct State {
     int navWalls, navCorners;
     int16_t navWall[kSolids][4], navCorner[32][2];
 #endif
-    int w, h, cropY, shownCount, nextStrip;
+    int w, h, cropY, shownCount;
+    uint32_t nextStrip;
     ObjectMask visibleMask;
     bool slotVisible(int slot) const { return (visibleMask & (ObjectMask(1) << slot)) != 0; }
     uint8_t order[kObjects];

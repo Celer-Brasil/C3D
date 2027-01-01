@@ -69,9 +69,16 @@ constexpr float kDepth = 65535.0f * kNear;
 
 // Uma unidade de compilacao: a configuracao do app vale para todas as etapas.
 #include "core/state.inc"
+#ifdef C3D_FLORA_RAM
+#include "core/flora.inc"
+#endif
 #ifdef C3D_LZ4_BYTES
 #include "core/lz4.inc"
-constexpr uint32_t kFileAt = kArena + ((C3D_MODEL_BYTES+63u)&~63u);
+constexpr uint32_t kFileAt = kArena + ((C3D_MODEL_BYTES+63u)&~63u)
+#ifdef C3D_FLORA_RAM
+    + C3D_FLORA_RAM
+#endif
+    ;
 #else
 constexpr uint32_t kFileAt = kArena;
 #endif
@@ -243,6 +250,9 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
 #ifdef C3D_PIXEL_SCALE
         s.pixelScale = 1;
         s.trimX = 0;
+#ifdef C3D_RETAIN_SIX
+        s.relight = 0;
+#endif
 #endif
 #ifdef C3D_NAVIGATION
         s.navWalls = s.navCorners = 0;
@@ -270,6 +280,9 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         if (op == SetPack) {
             const auto* p = reinterpret_cast<const Pack*>(at);
             s.pack = (p->magic == kPackMagic || p->magic == kTextureMagic) ? p : nullptr;
+#ifdef C3D_FLORA_RAM
+            if (s.pack && !growFlora(const_cast<Pack*>(p))) s.pack = nullptr;
+#endif
             // Recusar o pacote inteiro em vez de cortar uma malha no meio.
             if constexpr (kVerts < 2048) {
                 if (s.pack) for (uint32_t i = 0; i < p->meshes; ++i)
@@ -641,7 +654,7 @@ static void prepareLayer(State& s, CelerIO* io, Work* work) {
         bin(s);
         for (int row = 0; row*kStrip < s.h; ++row) s.dirty[row] = ~0ull;
         s.layerWriting = true;
-        s.nextStrip = 0;
+        resetStrips(s, (s.h + kStrip - 1) / kStrip);
         Half even{&s,0,work}, odd{&s,1,work+1};
         const bool pair = io && io->forkFrame(io->ctx,paintHalf,&odd);
         paintHalf(&even);
@@ -743,6 +756,16 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     const bool kept = swapped ? (screen->flags & CELER_SCREEN_RETAINED) != 0 : !(screen->flags & 2);
     // valid conta quadros desta cena: cada buffer precisa de uma pintura cheia.
     bool full = !kept || s.valid < (swapped ? 2 : 1);
+#ifdef C3D_RETAIN_SIX
+    // A light change invalidates geometry and the sky, but not the RGB
+    // history of the physical buffers or the bounds of their HUD overlays.
+    const unsigned nextBuffer = 1u << (s.slot ^ int(swapped));
+    const bool relight = !full && (s.relight & nextBuffer);
+    s.relight &= ~nextBuffer;
+    full |= relight;
+#else
+    [[maybe_unused]] constexpr bool relight = false;
+#endif
 #ifdef C3D_OCEAN
     if (s.ocean.active) {
         auto& dark = s.ocean.dark[s.slot ^ int(swapped)];
@@ -785,16 +808,54 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     }
     const uint32_t posed = cycles();
     Work* work = s.work;
-    if constexpr (sizeof(s.work) <= 65536) {
+#ifdef C3D_SHADERS
+    struct alignas(64) FastWater {
+        int8_t ripple[64 * 64];
+        uint16_t pal[256];
+    };
+    constexpr uint32_t kWorkAligned = (sizeof(s.work) + 63u) & ~63u;
+    constexpr bool kFitWater = kWorkAligned + sizeof(FastWater) <= 65536u;
+    constexpr uint32_t kWorkBytes = kFitWater ? (kWorkAligned + sizeof(FastWater)) : sizeof(s.work);
+    s.fastWater = nullptr;
+    s.fastWaterSlot = -1;
+#else
+    constexpr uint32_t kWorkBytes = sizeof(s.work);
+#endif
+    if constexpr (kWorkBytes <= 65536u) {
         auto* ext = celer_video_ext(screen);
         if (ext && ext->work) {
-            void* ram = ext->work(ext->base.ctx, sizeof(s.work));
-            if (ram && uintptr_t(ram) % alignof(Work) == 0) work = static_cast<Work*>(ram);
+            void* ram = ext->work(ext->base.ctx, kWorkBytes);
+            if (ram && uintptr_t(ram) % alignof(Work) == 0) {
+                work = static_cast<Work*>(ram);
+#ifdef C3D_SHADERS
+                if constexpr (kFitWater) {
+                    auto* fw = reinterpret_cast<FastWater*>(static_cast<uint8_t*>(ram) + kWorkAligned);
+                    using Word = uint32_t __attribute__((may_alias));
+                    if (s.fastRipple != fw->ripple) {
+                        const auto* src = reinterpret_cast<const Word*>(s.ripple);
+                        auto* dst = reinterpret_cast<Word*>(fw->ripple);
+                        for (unsigned i = 0; i < sizeof(fw->ripple) / 4; ++i) dst[i] = src[i];
+                        s.fastRipple = fw->ripple;
+                    }
+                    for (int k = 0; k < s.shownCount; ++k) {
+                        const int idx = s.order[k];
+                        if (s.object[idx].shader.id == Water) {
+                            const auto* src = reinterpret_cast<const Word*>(s.water[idx]);
+                            auto* dst = reinterpret_cast<Word*>(fw->pal);
+                            for (unsigned i = 0; i < sizeof(fw->pal) / 4; ++i) dst[i] = src[i];
+                            s.fastWater = fw->pal;
+                            s.fastWaterSlot = idx;
+                            break;
+                        }
+                    }
+                }
+#endif
+            }
         }
     }
 
 #ifdef C3D_REFLECTIONS
-    reflectScene(s,forks ? io : nullptr);
+    reflectScene(s, forks ? io : nullptr, work);
 #endif
 #ifdef C3D_STATIC_LAYER
     prepareLayer(s, forks ? io : nullptr, work);
@@ -825,6 +886,28 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     if (!damage.full && damage.moved)
         for (const auto& b : s.batch) damage.include(b);
 #elif defined(C3D_STATIC_GEOMETRY)
+#ifdef C3D_RETAIN_RIGID
+    // A stationary conversation can advance the HUD without touching the
+    // 3D image. Compare after core_step, including script-driven transforms.
+    auto& prev = s.retained;
+    const auto same = [](Vec a,Vec b) { return a.x==b.x && a.y==b.y && a.z==b.z; };
+    bool moved = !s.projected || prev.visible!=s.visibleMask ||
+        !same(prev.eye,s.eye) || !same(prev.target,s.target) || prev.focal!=s.focal;
+    for (int i=0; i<kObjects; ++i) {
+        const auto& o = s.object[i];
+        if (o.mesh<0 || !s.slotVisible(i)) continue;
+        auto& p = prev.pose[i];
+        moved = moved || !same(p.pos,o.pos) || p.yaw!=o.yaw || p.pitch!=o.pitch ||
+            p.roll!=o.roll || p.tint!=o.tint || p.scale!=o.scale;
+        p = {o.pos,o.yaw,o.pitch,o.roll,o.tint,o.scale};
+    }
+    if (moved) {
+        prev.visible=s.visibleMask;
+        prev.eye=s.eye; prev.target=s.target; prev.focal=s.focal;
+        prev.redraw=3;
+        s.projected=false;
+    }
+#endif
     const bool reuse = s.projected && !full;
     s.projected = true;
 #else
@@ -870,6 +953,10 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
 #endif
     if (swapped) s.slot ^= 1;
     uint64_t* shown = s.shown[s.slot];
+#ifdef C3D_RETAIN_RIGID
+    const bool hudOnly = !full && !(prev.redraw & (1u<<s.slot));
+    prev.redraw &= ~(1u<<s.slot);
+#endif
 #ifdef C3D_POSE_DAMAGE
     // Packet records carry only changed poses. Redraw their old and new
     // bounds, including geometry behind them. Keep full geometry in the
@@ -902,7 +989,7 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     }
 #endif
 #ifdef C3D_RETAIN_HUD
-    s.refreshHud = full || (s.scripts.refresh & (1 << s.slot));
+    s.refreshHud = (full && !relight) || (s.scripts.refresh & (1 << s.slot));
     s.scripts.refresh &= ~(1 << s.slot);
 #endif
 #ifdef C3D_HALOS
@@ -936,7 +1023,10 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
 #ifdef C3D_RETAIN_HUD
         // Embaixo de paineis opacos a composicao restaura o HUD diretamente.
         // Manter a inicializacao de profundidade mesmo para esses blocos.
-        if (full) s.cover[i] = s.overlay[s.slot][i] = 0;
+#ifdef C3D_RETAIN_RIGID
+        if (hudOnly) s.dirty[i] = 0;
+#endif
+        if (full && !relight) s.cover[i] = s.overlay[s.slot][i] = 0;
         s.dirty[i] |= s.overlay[s.slot][i];
 #endif
 #ifdef C3D_ATMOSPHERE
@@ -966,7 +1056,7 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     if (!reuse) bin(s);
     const uint32_t ready = cycles();
     for (int i = 0; i < strips; ++i) s.paintedMask[i] = 0;
-    s.nextStrip = 0;
+    resetStrips(s, strips);
     Half even{&s, 0, work}, odd{&s, 1, work+1};
     const bool dual = forks && io->forkFrame(io->ctx, paintHalf, &odd);
     paintHalf(&even);
@@ -999,8 +1089,34 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     s.screen = nullptr;
     const uint32_t end = cycles();
     s.ticks[0] = posed - start; s.ticks[1] = ready - posed; s.ticks[2] = end - ready; s.ticks[3] = end - start;
-    if (swapped || (screen->flags & CELER_SCREEN_VIDEO)) celer_video_rows(output, 0, accelerated ? 0 : uint32_t(output->h));
-#if defined(C3D_CANVAS_OFFSET) && defined(CELER_SCREEN_PIPELINE)
+    if (swapped || (screen->flags & CELER_SCREEN_VIDEO)) {
+#if !defined(C3D_OVERLAY)
+        if (accelerated) {
+            celer_video_rows(output, 0, 0);
+        } else if (!scaled) {
+            int firstStrip = strips, lastStrip = -1;
+            for (int i = 0; i < strips; ++i) if (s.paintedMask[i]) {
+                if (firstStrip == strips) firstStrip = i;
+                lastStrip = i;
+            }
+            if (lastStrip < firstStrip) {
+                celer_video_rows(output, 0, 0);
+            } else {
+                const int scaleY =
+#ifdef C3D_PIXEL_SCALE
+                    s.pixelScale;
+#else
+                    1;
+#endif
+                const uint32_t firstRow = uint32_t(firstStrip * kStrip * scaleY);
+                const uint32_t endRow = uint32_t(min(int(output->h), (lastStrip + 1) * kStrip * scaleY));
+                celer_video_rows(output, firstRow, endRow > firstRow ? endRow - firstRow : 0u);
+            }
+        } else
+#endif
+        celer_video_rows(output, 0, accelerated ? 0 : uint32_t(output->h));
+    }
+#ifdef CELER_SCREEN_PIPELINE
     if (swapped) output->flags |= CELER_SCREEN_PIPELINE;
 #endif
     return 1u | (dual ? 2u : 0u) | (swapped ? 4u : 0u) | (full ? 8u : 0u) |
