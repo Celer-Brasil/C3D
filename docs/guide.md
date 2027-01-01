@@ -63,6 +63,24 @@ The alternate mesh must have fewer faces and retain the names and indices of the
 
 `C3D_MAX_VERTICES` defaults to 2048 per mesh. Orbit reserves 256 vertices per mesh and uses `C3D_MAX_TRIANGLES=2048`. The module rejects packs that exceed the vertex limit when opening them.
 
+## Fixed-camera lantern
+
+`C3D_LANTERN` lights the background in real time from a bone, with shadows cast by the room solids. It needs a background with a palette and depth. Light uses an 8 × 8 pixel grid and 32 palette levels.
+
+```js
+g.torch(hero, { bone: "head", power: 1, inner: 13, outer: 31, reach: 11,
+                ahead: 0.16, up: 0.14, pitch: -15, glow: 0.27, radius: 1.3 });
+g.torchFlash(0.8);     // short flash, 0 turns it off
+g.night(0.85, 0.625);  // darkness and lamp energy; null uses the raw palette
+```
+
+- `g.torch(null)` turns the lantern off. Angles are in degrees and distances in metres.
+- Only blocks whose light changed are redrawn. Changing `g.night` redraws the whole screen. Repeating a value is free.
+- Half of the grid is evaluated per frame while only the pose changes. `C3D_LANTERN_WAIT` (12) and `C3D_LANTERN_STEP` (36) set the queue length and the smallest step applied at once. The queue stops when `ms` is zero.
+- During a sudden turn the beam moves every `C3D_LANTERN_SWEEP` (3) frames instead of repainting the whole sweep each frame. It catches up as soon as the turn slows down.
+- `C3D_PIPELINE` returns to the app while SWP1 buffers are swapped. It needs firmware built with `CONFIG_CELEROS_NATIVE_JOBS`. Elsewhere the wait stays inside `nativeScreen`.
+- Halo height is relative to the root bone, not to the floor.
+
 ## Native shaders
 
 Define `C3D_SHADERS` before including `engine.cpp` or `host.h`. CelerOS runs both stages on the CPU. JavaScript selects a program and sends uniforms. The native module contains the compiled C++ code. [Orbit](../examples/orbit/core.cpp) also enables `C3D_SKY_HORIZON` to end the sky gradient at the free camera's horizon.

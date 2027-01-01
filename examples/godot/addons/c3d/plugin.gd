@@ -1,6 +1,9 @@
 @tool
 extends EditorPlugin
 
+const RIG_STUDIO := "C3D - Esqueleto e animações"
+var rig_studio: AcceptDialog
+
 var platform: EditorExportPlatformExtension
 const Exporter = preload("exporter.gd")
 const BUILD := "C3D - Compilar para CelerOS"
@@ -8,7 +11,23 @@ const PREVIEW := "C3D - Prévia no PC"
 const DEPLOY := "C3D - Compilar, instalar e executar"
 
 
+func _open_rig_studio() -> void:
+	if not rig_studio:
+		# A exportação headless também carrega o plugin sem as ferramentas de rig.
+		var path := get_script().resource_path.get_base_dir().path_join("rig_studio.gd") as String
+		if not ResourceLoader.exists(path):
+			push_error("C3D: ferramenta de esqueleto ausente em " + path)
+			return
+		var studio := load(path) as GDScript
+		if not studio or not studio.can_instantiate():
+			return
+		rig_studio = studio.new()
+		EditorInterface.get_base_control().add_child(rig_studio)
+	rig_studio.open_studio()
+
+
 func _enter_tree() -> void:
+	add_tool_menu_item(RIG_STUDIO, _open_rig_studio)
 	platform = preload("s31.gd").new()
 	platform.scene_builder = _build_archive
 	add_export_platform(platform)
@@ -18,6 +37,10 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	remove_tool_menu_item(RIG_STUDIO)
+	if rig_studio:
+		rig_studio.queue_free()
+		rig_studio = null
 	remove_export_platform(platform)
 	platform.scene_builder = Callable()
 	platform = null

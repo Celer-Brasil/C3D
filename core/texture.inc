@@ -15,6 +15,10 @@ static inline uint32_t modulate(uint32_t light, uint32_t sample) {
 
 // Interpolar entre amostras corrigidas a cada oito pixels. De perfil,
 // recalcular por pixel para nao extrapolar 1/z perto do plano de corte.
+#if defined(C3D_FAST_PAINT) && defined(__riscv) && defined(__GNUC__) && !defined(__clang__)
+// Keep perspective interpolation out of the solid span's register budget.
+__attribute__((noinline))
+#endif
 static void textureRow(const State& s, const Mapping& map, const Tri& t, uint32_t* px,
                        const uint32_t* at, int y, int x, int end) {
     const Texture& image = *map.image;
@@ -49,6 +53,13 @@ static void textureRow(const State& s, const Mapping& map, const Tri& t, uint32_
             uint32_t red = modulate<31>(r >> 8,rgb >> 11);
             uint32_t green = modulate<63>(g >> 8,rgb >> 5 & 63);
             uint32_t blue = modulate<31>(b >> 8,rgb & 31);
+#ifdef C3D_CLEARCOAT
+            const float h = map.coat.x + map.coat.y*(x-t.x) + map.coat.z*(y-t.y0);
+            const unsigned highlight = unsigned(clamp(h,0.0f,240.0f) * 256);
+            red += highlight;
+            green += highlight;
+            blue += highlight;
+#endif
             if (fog) {
                 red = (red*(256-fog) >> 8) + s.haze[0]*fog;
                 green = (green*(256-fog) >> 8) + s.haze[1]*fog;

@@ -79,16 +79,19 @@ def articulated(data):
     return mesh
 
 
-def packed_key(plates, resolution, optimize_565=False):
+def packed_key(plates, resolution, optimize_565=False, limit=None):
     """A chave cobre as matrizes, as duas imagens por vista e o codificador."""
     digest = hashlib.sha256(Path(packroom.__file__).read_bytes())
     digest.update(Path(__file__).read_bytes())
-    digest.update(json.dumps([resolution,plates,optimize_565,np.__version__,Image.__version__],sort_keys=True).encode())
+    digest.update(json.dumps([resolution,plates,optimize_565,limit,np.__version__,Image.__version__],sort_keys=True).encode())
     return digest.digest()
 
 
-def fixed_room(source, cache, target, resolution=(704, 528), *, plates=None, sign_z=None, packed=None, optimize_565=False):
-    """A matriz pertence ao fundo. Zonas, nomes, portas e colisoes vem da cena."""
+def fixed_room(source, cache, target, resolution=(704, 528), *, plates=None, sign_z=None, packed=None, optimize_565=False, limit=None):
+    """A matriz pertence ao fundo. Zonas, nomes, portas e colisoes vem da cena.
+
+    limit em bytes reduz a precisao da profundidade e o ruido da cor, por degraus,
+    so nas salas que o excedem."""
     if plates is None:
         views = [json.loads((cache / f"{i}.json").read_text()) for i in range(len(source["views"]))]
         room = None
@@ -115,7 +118,7 @@ def fixed_room(source, cache, target, resolution=(704, 528), *, plates=None, sig
         packed = None
     hit = False
     if packed is not None:
-        key = packed_key(plates,resolution,optimize_565)
+        key = packed_key(plates,resolution,optimize_565,limit)
         if packed.is_file():
             blob = packed.read_bytes()
             if len(blob)>64 and blob[:32]==key and hashlib.sha256(blob[64:]).digest()==blob[32:64]:
@@ -124,8 +127,13 @@ def fixed_room(source, cache, target, resolution=(704, 528), *, plates=None, sig
     if hit:
         info = {"views":[view_data(v) for v in views]}
     else:
-        info, _, _ = pack_room(cache, target, resolution, room=room, read_depth=depth,
-                               optimize_565=optimize_565)
+        for step, dither in ((1,1),(2,1),(4,1),(4,.8),(4,.6),(4,.5)):
+            info, size, _ = pack_room(cache, target, resolution, room=room, read_depth=depth,
+                                      optimize_565=optimize_565, depth_step=step, dither=dither)
+            if not limit or size <= limit:
+                break
+        else:
+            raise ValueError(f"{cache.name}: {size} bytes excedem os {limit} da sala")
         if packed is not None:
             packed.parent.mkdir(parents=True,exist_ok=True)
             body = target.read_bytes()

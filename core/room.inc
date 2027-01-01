@@ -56,5 +56,8 @@ static int openView(State& s, int index) {
     s.focal = v.focal;
     s.view = &v;
     s.fadeDone = -1;
+#ifdef C3D_LANTERN
+    s.lantern.fresh = s.lantern.stale = true;
+#endif
     return 1;
 }

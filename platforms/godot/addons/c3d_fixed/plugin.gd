@@ -1,6 +1,9 @@
 @tool
 extends EditorPlugin
 
+const RIG_STUDIO := "C3D - Esqueleto e animações"
+var rig_studio: AcceptDialog
+
 const DEVICE := "C3D - Executar na Guition S31"
 const BUILD := "C3D - Compilar para CelerOS"
 const BAKE := "C3D - Renderizar fundos desta sala"
@@ -15,11 +18,20 @@ var thread: Thread
 var encounters: EditorNode3DGizmoPlugin
 var targets: EditorNode3DGizmoPlugin
 var panels: EditorNode3DGizmoPlugin
+var cycles: EditorInspectorPlugin
 var sounds: EditorInspectorPlugin
 var platform: EditorExportPlatformExtension
 
 
+func _open_rig_studio() -> void:
+	if not rig_studio:
+		rig_studio = preload("rig_studio.gd").new()
+		EditorInterface.get_base_control().add_child(rig_studio)
+	rig_studio.open_studio()
+
+
 func _enter_tree() -> void:
+	add_tool_menu_item(RIG_STUDIO, _open_rig_studio)
 	if ProjectSettings.get_setting("c3d_fixed/s31_export",false):
 		platform = preload("s31.gd").new()
 		if ProjectSettings.has_setting("c3d_fixed/device_manifest"):
@@ -32,6 +44,8 @@ func _enter_tree() -> void:
 		add_export_platform(platform)
 	sounds = preload("sfx_inspector.gd").new()
 	add_inspector_plugin(sounds)
+	cycles = preload("cycle_inspector.gd").new()
+	add_inspector_plugin(cycles)
 	encounters = preload("encounter_gizmo.gd").new()
 	encounters.history = get_undo_redo()
 	add_node_3d_gizmo_plugin(encounters)
@@ -59,6 +73,10 @@ func _busy() -> bool:
 
 
 func _exit_tree() -> void:
+	remove_tool_menu_item(RIG_STUDIO)
+	if rig_studio:
+		rig_studio.queue_free()
+		rig_studio = null
 	if device:
 		remove_tool_menu_item(DEVICE)
 		platform.open_device = Callable()
@@ -68,6 +86,8 @@ func _exit_tree() -> void:
 		remove_export_platform(platform)
 		platform.ocupado = Callable()
 		platform = null
+	remove_inspector_plugin(cycles)
+	cycles = null
 	remove_inspector_plugin(sounds)
 	sounds = null
 	remove_node_3d_gizmo_plugin(encounters)

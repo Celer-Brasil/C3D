@@ -17,7 +17,8 @@ var SET = { reset: 0, pack: 1, room: 2, view: 3, skyTop: 4, skyBottom: 5, fade: 
     mesh: 32, xy: 33, z: 34, yaw: 35, pitch: 36, roll: 37, clip: 38, time: 39, speed: 40,
     shadow: 41, tint: 42, parent: 43, scale: 44, cacheLighting: 45, playback: 46, textures: 47,
     shader: 48, reflection: 56, ripple: 57, reflectionMesh: 58, lod: 59, fogFar: 60, cropY: 61, only: 62, solids: 63, solid: 64,
-    mipmaps: 68, visibleMask: 69 };
+    mipmaps: 68, visibleMask: 69, haloColor: 76, haloSize: 77,
+    torch: 78, torchBeam: 79, torchPlace: 80, torchGlow: 81, torchFlash: 82, night: 83 };
 var OBJECTS = 24, LIGHTS = 6;
 
 // Mesma ordem do blob. Validar tudo antes de substituir o programa ativo.
@@ -46,13 +47,23 @@ function open(cfg) {
     if (info.board !== "guition-s31" || !info.hasNative) throw new Error("Requer a Guition S31 com CLRN");
     // kb = motor (~2 MB) + modelos + maior cenario, num bloco so de PSRAM.
     var index = require(cfg.pack);
+    var slots = index.slots === 64 ? 64 : OBJECTS;
     var kb = cfg.kb || 3328;
     if (kb !== (kb | 0) || kb < 4 || kb > 6144) throw new Error("Reserva de PSRAM inválida");
     var h = S.nativeLoad(cfg.dir + "/" + (cfg.blob || "c3d.bin"), kb);
     if (h < 1) throw new Error("Sem memória para o motor 3D");
     function set(op, value, index) { return S.nativeCall(h, 0, op | (index || 0) << 8, Math.round(value)); }
     var arena = set(SET.reset, 0), used = [], g;
-    var size = arena > 0 && arena < kb * 1024 ? S.nativeLoadFile(h, arena, cfg.dir + "/" + cfg.pack + ".bin") : 0;
+    // Partes contiguas em PSRAM. O pacote so pode ser ativado depois da ultima.
+    var size = 0, parts = index.parts, part, bytes;
+    if (arena > 0 && arena < kb * 1024) {
+        for (part = 0; part < (parts ? parts.length : 1); ++part) {
+            bytes = S.nativeLoadFile(h, arena + size, cfg.dir + "/" + cfg.pack + (part || "") + ".bin");
+            if (bytes <= 0 || (parts && bytes !== parts[part])) { size = 0; break; }
+            size += bytes;
+            if (size >= kb * 1024 - arena) break;
+        }
+    }
     if (size <= 0 || size >= kb * 1024 - arena || !set(SET.pack, arena)) {
         S.nativeFree(h); throw new Error("Modelos ausentes, inválidos ou sem espaço");
     }
@@ -86,6 +97,23 @@ function open(cfg) {
                 S.nativeCall(h, 0, SET.xy | this.slot << 8, (Math.round(x * 256) & 65535) | Math.round(y * 256) << 16);
             }
             if (yaw !== undefined && yaw !== this.yaw) { this.yaw = yaw; set(SET.yaw, turn(yaw), this.slot); }
+            return this;
+        },
+        // Raio em pixels do quadro, altura em metros acima da raiz.
+        halo: function (rgb, radius, height) {
+            if (height === undefined) height = 0;
+            if (rgb !== (rgb|0) || rgb < 0 || rgb > 0xffffff || radius !== (radius|0) ||
+                radius < 0 || radius > 96 || !(height >= -32 && height <= 32) || used[this.slot] !== this)
+                throw new Error("Halo invalido");
+            var shape = radius | (Math.round(height*1000) << 16);
+            if (shape !== this.haloShape) {
+                if (!set(SET.haloSize,shape,this.slot)) throw new Error("Requer C3D_HALOS");
+                this.haloShape = shape;
+            }
+            if (rgb !== this.haloRGB) {
+                set(SET.haloColor,rgb,this.slot);
+                this.haloRGB = rgb;
+            }
             return this;
         },
         lift: function (z) { this.z = z; set(SET.z, z * 1000, this.slot); return this; },
@@ -300,6 +328,24 @@ function open(cfg) {
             set(SET.lightColor, color, i);
             set(SET.lightPower, value, i);
         },
+        // Lanterna presa a um osso sobre o fundo assado (C3D_LANTERN). Angulos em
+        // graus, alcance em metros. null apaga o facho e conserva a penumbra.
+        torch: function (thing, o) {
+            if (!thing) { set(SET.torch, -1); return; }
+            var tan = function (deg) { return Math.round(Math.tan(deg * RAD) * 128); };
+            if (!set(SET.torch, thing.slot | (o.bone ? thing.info.bones[o.bone] : 0) << 8) ||
+                !set(SET.torchBeam, (Math.round(o.power * 255) | tan(o.inner) << 8 | tan(o.outer) << 16) + Math.round(o.reach * 10) * 16777216 | 0))
+                throw new Error("Lanterna invalida ou c3d.bin sem C3D_LANTERN");
+            set(SET.torchPlace, (Math.round(o.ahead * 100) & 255) | (Math.round(o.up * 100) & 255) << 8 |
+                (Math.round(Math.tan(o.pitch * RAD) * 128) & 255) << 16);
+            set(SET.torchGlow, Math.round(o.glow * 255) | Math.round(o.radius * 20) << 8);
+        },
+        // Clarao a partir da lanterna, 0 a 1.
+        torchFlash: function (k) { set(SET.torchFlash, k * 255); },
+        // Penumbra do fundo e energia das luminarias, 0 a 1. null usa a paleta crua.
+        night: function (strength, energy) {
+            set(SET.night, strength === null ? -1 : Math.round(strength * 255) | Math.round((energy === undefined ? 1 : energy) * 255) << 8);
+        },
         fade: function (k) { set(SET.fade, k * 256); },
         // Mostrar so as primeiras `h` linhas do fundo, para abrir espaco a texto.
         crop: function (h) { g.h = h; },
@@ -319,7 +365,7 @@ function open(cfg) {
             if (!index.meshes[name]) throw new Error("Modelo ausente: " + name);
             var i = o.slot === undefined ? 0 : o.slot;
             while (used[i]) i++;
-            if (i >= OBJECTS) throw new Error("Limite de " + OBJECTS + " objetos");
+            if (i >= slots) throw new Error("Limite de " + slots + " objetos");
             var t = used[i] = new Thing(name, i);
             set(SET.mesh, t.info.id, i);
             t.move(o.x || 0, o.y || 0, o.yaw || 0);
@@ -329,7 +375,7 @@ function open(cfg) {
             if (o.clip) t.play(o.clip, { fade: 0 });
             return t;
         },
-        clear: function () { for (var i = 0; i < OBJECTS; i++) if (used[i]) used[i].remove(); },
+        clear: function () { for (var i = 0; i < slots; i++) if (used[i]) used[i].remove(); },
         // ---- colisao com os retangulos do cenario, no motor. Mundo de +-32 m.
         // Empurra um circulo para fora do que ele invadiu.
         slide: function (x, y, r) {

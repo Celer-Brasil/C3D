@@ -72,6 +72,11 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
 #ifdef C3D_SHADERS
         if (!Cached && o.shader.id) {
             shaderVertex(s,b,index,i,v[i]);
+#ifdef C3D_SWAY
+            const auto& p = b.point[i];
+            b.outside[i] = p.deep < kNear ? 16 :
+                (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);
+#endif
             continue;
         }
 #endif
@@ -82,10 +87,26 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
             to = {axis(j.x), axis(j.y), axis(j.z), toView(s, j.o)};
         }
         Projected& p = b.point[i];
+#ifndef C3D_FLAT_MATERIALS
+#ifdef C3D_GLOSS
+        b.shade[i].r = -1;
+#else
         if constexpr (!Cached) b.shade[i].r = -1;
+#endif
+#endif
         project(s, p, place(to, {float(v[i].x), float(v[i].y), float(v[i].z)}));
+#ifdef C3D_SWAY
+        // O mesmo vertice pertence a varias faces da ilha. Guardar os
+        // lados de fora uma vez, sem misturar coordenadas atras da camera.
+        b.outside[i] = p.deep < kNear ? 16 :
+            (p.x < 0) | ((p.x >= s.w)<<1) | ((p.y < 0)<<2) | ((p.y >= s.h)<<3);
+#endif
     }
     const int before = b.count;
+#ifdef C3D_FLAT_MATERIALS
+    uint32_t material = ~0u;
+    float uniform[3][3]{};
+#endif
     for (uint32_t i = f0; i < f1; ++i) {
         if (min(f[i].a, min(f[i].b, f[i].c)) < v0 || max(f[i].a, max(f[i].b, f[i].c)) >= v1) continue;
         uint16_t corner[3] = {f[i].a, f[i].b, f[i].c};
@@ -94,8 +115,14 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
         if (s.mirror.capturing) { corner[1] = f[i].c; corner[2] = f[i].b; }
 #endif
         const Projected* p[3] = {&b.point[corner[0]], &b.point[corner[1]], &b.point[corner[2]]};
+#ifdef C3D_SWAY
+        const int a=b.outside[corner[0]], d=b.outside[corner[1]], c=b.outside[corner[2]];
+        if (a & d & c) continue;
+        const int front = ((a | d | c) & 16) ? 1 : 3;
+#else
         const int front = (p[0]->deep >= kNear) + (p[1]->deep >= kNear) + (p[2]->deep >= kNear);
         if (!front) continue;
+#endif
         if (!(f[i].flags & FaceDouble)) {
             // Na tela o y desce: a frente tem area negativa. Recortados, pelo volume.
             if (front == 3) {
@@ -105,7 +132,7 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
                 if (dot(cross(unproject(s, *p[1]) - q, unproject(s, *p[2]) - q), q) <= 0) continue;
             }
         }
-        float lit[3][3];
+        [[maybe_unused]] float lit[3][3];
 #ifdef C3D_SHADERS
         if (!Cached && o.shader.id) {
             for (int j = 0; j < 3; ++j) {
@@ -113,6 +140,27 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
                 lit[j][0] = q.r; lit[j][1] = q.g; lit[j][2] = q.b;
             }
             clipTri(s,b,p,lit,ShaderKind+index);
+            continue;
+        }
+#endif
+#ifdef C3D_FLAT_MATERIALS
+        const uint32_t rgb = uint32_t(f[i].r)<<16 | uint32_t(f[i].g)<<8 | f[i].b8;
+        if (rgb != material) {
+            material = rgb;
+            if constexpr (Cached) {
+                for (int c = 0; c < 3; ++c) uniform[0][c] = o.baked[corner[0]].rgb[c];
+            } else light.color(s,f[i],nullptr,Shading{},uniform[0]);
+            for (int c = 0; c < 3; ++c) uniform[1][c] = uniform[2][c] = uniform[0][c];
+        }
+        clipTri(s,b,p,uniform,Solid);
+#else
+#ifdef C3D_SWAY
+        if (!Cached && s.fogFar <= 0 && (f[i].flags == FaceGlow || f[i].flags == (FaceGlow | FaceDouble))) {
+            // Cor por face em cenas Godot sem nevoa. Texturas e cores
+            // interpoladas continuam usando o caminho geral.
+            light.color(s,f[i],nullptr,Shading{},lit[0]);
+            for (int c=0; c<3; ++c) lit[1][c] = lit[2][c] = lit[0][c];
+            clipTri(s,b,p,lit,Uniform);
             continue;
         }
 #endif
@@ -128,6 +176,9 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
                 const UV a = coords[corner[j]];
                 uv.uv[j][0] = float(a.u) * (1.0f/2048);
                 uv.uv[j][1] = float(a.v) * (1.0f/2048);
+#ifdef C3D_CLEARCOAT
+                uv.uv[j][2] = 0;
+#endif
             }
             surface = &uv;
         }
@@ -135,7 +186,19 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
         for (int j = 0; j < 3; ++j) {
             const unsigned k = corner[j];
             if constexpr (Cached) {
-                for (int c = 0; c < 3; ++c) lit[j][c] = o.baked[k].rgb[c];
+                const auto &entry = o.baked[k];
+#ifdef C3D_GLOSS
+                if (entry.specular > 0) {
+                    // Each half owns its vertices. Reuse the final color across
+                    // adjacent triangles while the camera stays fixed this frame.
+                    auto& shade = b.shade[k];
+                    if (shade.r < 0)
+                        shadeGloss(s, *joint, v[k], entry, finishes[index], shade);
+                    lit[j][0] = shade.r; lit[j][1] = shade.g; lit[j][2] = shade.b;
+                    continue;
+                }
+#endif
+                for (int c = 0; c < 3; ++c) lit[j][c] = entry.rgb[c];
             } else {
                 auto& q = b.shade[k];
                 if (q.r < 0) {
@@ -151,9 +214,16 @@ static void mesh(const State& s, Batch& b, int index, int half, int model) {
                 }
                 const auto* rgb = vertexColors(base, m);
                 light.color(s,f[i],(f[i].flags & FaceVertexRGB) ? rgb+3*k : rgb,q,lit[j],surface != nullptr);
+#ifdef C3D_CLEARCOAT
+                if (!(f[i].flags & FaceGlow) && q.coat > 0) {
+                    if (surface) uv.uv[j][2] = q.coat;
+                    else for (float& c : lit[j]) c = lower(247.0f,c + q.coat);
+                }
+#endif
             }
         }
         clipTri(s, b, p, lit, Solid, surface);
+#endif
     }
     b.visible += b.count - before;
 #ifdef C3D_SHADERS
@@ -179,6 +249,10 @@ static void geometry(void* arg) {
     const auto& job = *static_cast<Share*>(arg);
     State& s = *job.s;
     Batch& b = s.batch[job.batch];
+#ifdef C3D_FOOTPRINTS
+    for (auto& box : b.bounds) box = {};
+    b.current = 0;
+#endif
     for (auto& v : b.dirty) v = 0;
     for (auto& v : b.first) v = 0;
     b.refs = 0;
@@ -202,13 +276,51 @@ static void geometry(void* arg) {
     if (shadows) for (int i = 0; i < kObjects; ++i) {
         const Object& o = s.object[i];
         if (o.mesh < 0 || o.shadow <= 0 || !s.slotVisible(i)) continue;
+#ifdef C3D_FOOTPRINTS
+        b.current = i;
+#endif
         shadow(s, b, o, {s.joint[i][0].o.x, s.joint[i][0].o.y, o.pos.z + 0.01f});
     }
+#ifdef C3D_SWAY
+    const int first = s.sway.regions;
+    if (first < kObjects) {
+        auto& prefix = s.sway.prefix[job.batch];
+        const int strips = (s.h + kStrip-1)/kStrip;
+        if (s.sway.stationary && prefix.valid) {
+            b.visible = b.count = prefix.count;
+            b.refs = prefix.refs;
+            for (int i=0; i<strips; ++i) {
+                b.dirty[i] = s.sway.retained ? 0 : prefix.dirty[i];
+                b.first[i] = prefix.first[i];
+            }
+        } else {
+            for (int i=0; i<s.shownCount; ++i)
+                if (s.order[i] >= first && job.models[i] >= 0)
+                    mesh<false>(s,b,s.order[i],job.batch,job.models[i]);
+            prefix.valid = !b.dropped;
+#ifdef C3D_TEXTURE_TRIS
+            prefix.valid = prefix.valid && !b.mapped && !b.fallback;
+#endif
+            prefix.count = b.count;
+            prefix.refs = b.refs;
+            for (int i=0; i<strips; ++i) {
+                prefix.dirty[i] = b.dirty[i];
+                prefix.first[i] = b.first[i];
+            }
+        }
+    }
+#endif
     for (int i = 0; i < s.shownCount; ++i) {
         const int index = s.order[i];
+#ifdef C3D_SWAY
+        if (index >= first) continue;
+#endif
         const Object& o = s.object[index];
         const int model = job.models[i];
         if (model < 0) continue;
+#ifdef C3D_FOOTPRINTS
+        b.current = index;
+#endif
         // As cores em cache seguem os indices da malha original.
         if (o.baked && model == o.mesh) mesh<true>(s,b,index,job.batch,model);
         else mesh<false>(s,b,index,job.batch,model);

@@ -16,6 +16,11 @@ function gdEq(a,b) {
     for(var i=0;i<a.length;i++) if(!gdEq(a[i],b[i])) return false;
     return true;
 }
+function gdCount(a,b) {
+    var count=0;
+    for(var i=0;i<a.length;i++) if(gdEq(a[i],b)) count++;
+    return count;
+}
 function gdFind(a,b) {
     for(var i=0;i<a.length;i++) if(gdEq(a[i],b)) return i;
     return -1;
@@ -27,15 +32,20 @@ function gdHas(a,b) {
 }
 function gdErase(a,b) { var i=gdFind(a,b); if(i>=0) a.splice(i,1); }
 function gdGet(a,k,b) { return Object.prototype.hasOwnProperty.call(a,k)?a[k]:b; }
-function gdAdd(a,b) { return Array.isArray(a)?[a[0]+b[0],a[1]+b[1]]:a+b; }
-function gdMul(a,b) { return Array.isArray(a)?[a[0]*b,a[1]*b]:a*b; }
+function gdAdd(a,b) { return Array.isArray(a)?(a.length===3?[a[0]+b[0],a[1]+b[1],a[2]+b[2]]:[a[0]+b[0],a[1]+b[1]]):a+b; }
+function gdMul(a,b) { return Array.isArray(a)?(a.length===3?[a[0]*b,a[1]*b,a[2]*b]:[a[0]*b,a[1]*b]):a*b; }
 function gdInside(x,y,w,h,p) { return p[0]>=x&&p[1]>=y&&p[0]<x+w&&p[1]<y+h; }
+function gdPosmod(x,n) {
+    if(!n) throw Error("posmod: divisor zero");
+    var r=x%n;
+    return r===0 ? 0 : (r<0)!==(n<0) ? r+n : r;
+}
 function gdInt(x) { return x<0?Math.ceil(x):Math.floor(x); }
 """
 OPS = {ast.Sub: "-", ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^",
        ast.LShift: "<<", ast.RShift: ">>", ast.Mod: "%", ast.Lt: "<", ast.Gt: ">",
        ast.LtE: "<=", ast.GtE: ">="}
-CALLS = {"str": ("String", 1), "int": ("gdInt", 1), "float": ("Number", 1),
+CALLS = {"posmod": ("gdPosmod", 2), "str": ("String", 1), "int": ("gdInt", 1), "float": ("Number", 1),
          "mini": ("Math.min", 2), "maxi": ("Math.max", 2), "absi": ("Math.abs", 1)}
 SCALAR_CALLS = {"is_finite": ("isFinite",1), "absf": ("Math.abs",1), "sin": ("Math.sin",1), "cos": ("Math.cos",1),
                 "atan2": ("Math.atan2",2), "sqrt": ("Math.sqrt",1), "ceili": ("Math.ceil",1),
@@ -108,8 +118,8 @@ class Method:
         if isinstance(node, ast.Attribute):
             if isinstance(node.value, ast.Name) and node.value.id == "Vector2i" and node.attr in VECTORS:
                 return json.dumps(VECTORS[node.attr])
-            if node.attr in ("x","y"):
-                return e(node.value) + ("[0]" if node.attr == "x" else "[1]")
+            if node.attr in ("x","y","z"):
+                return e(node.value) + "[" + str("xyz".index(node.attr)) + "]"
             if node.attr.isidentifier() and not node.attr.startswith("_"):
                 return e(node.value) + "." + node.attr
         if isinstance(node, ast.Subscript):
@@ -151,7 +161,7 @@ class Method:
                     return SCALAR_CALLS[f.id][0] + "(" + ",".join(args) + ")"
                 if f.id == "deg_to_rad" and len(args) == 1:
                     return "(" + args[0] + "*(Math.PI/180))"
-                if f.id == "clampf" and len(args) == 3:
+                if f.id in ("clampf","clampi") and len(args) == 3:
                     return f"Math.max({args[1]},Math.min({args[0]},{args[2]}))"
                 if f.id in CALLS and len(args) == CALLS[f.id][1]:
                     return CALLS[f.id][0] + "(" + ",".join(args) + ")"
@@ -181,6 +191,8 @@ class Method:
                     b = args[0]
                     return {"append":f"{a}.push({b})", "erase":f"gdErase({a},{b})",
                             "find":f"gdFind({a},{b})"}[f.attr]
+                if f.attr == "count" and len(args) == 1:
+                    return f"gdCount({a},{args[0]})"
                 if f.attr == "split" and len(args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and node.args[0].value:
                     return f"{a}.split({args[0]})"
                 if len(args) == 1 and f.attr == "get":

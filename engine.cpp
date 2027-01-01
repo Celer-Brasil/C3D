@@ -43,7 +43,19 @@ constexpr int kStrips = (kMaxH + kStrip - 1) / kStrip;
 #endif
 constexpr int kBgW = C3D_BG_WIDTH, kBgH = C3D_BG_HEIGHT;
 static_assert(kBgW > 0 && kBgW <= kMaxW && kBgH > 0 && kBgH <= kMaxH, "Fundo invalido");
-constexpr int kObjects = 24, kBones = 24, kLights = 6, kSolids = 96;
+#ifdef C3D_WIDE_BODIES
+constexpr int kObjects = 64;
+using ObjectMask = uint64_t;
+#else
+constexpr int kObjects = 24;
+using ObjectMask = uint32_t;
+#endif
+#ifdef C3D_LANTERN
+constexpr int kBones = 24, kLights = 7, kSolids = 96; // a ultima luz pertence a lanterna
+static_assert(kStrip == 8, "A lanterna usa celulas de oito linhas");
+#else
+constexpr int kBones = 24, kLights = 6, kSolids = 96;
+#endif
 #ifndef C3D_MAX_TRIANGLES
 #define C3D_MAX_TRIANGLES 4000
 #endif
@@ -58,6 +70,12 @@ constexpr float kDepth = 65535.0f * kNear;
 
 // Uma unidade de compilacao: a configuracao do app vale para todas as etapas.
 #include "core/state.inc"
+#ifdef C3D_LZ4_BYTES
+#include "core/lz4.inc"
+constexpr uint32_t kFileAt = kArena + ((C3D_MODEL_BYTES+63u)&~63u);
+#else
+constexpr uint32_t kFileAt = kArena;
+#endif
 static inline int tileWidth(const State& s) {
 #ifdef C3D_PIXEL_SCALE
     if (s.pixelScale > 1) return 8; // Ate 512 colunas nos 64 bits de cada faixa.
@@ -67,9 +85,28 @@ static inline int tileWidth(const State& s) {
     return kTile;
 }
 #include "core/room.inc"
+#if defined(C3D_FAST_PAINT) && !defined(C3D_COMPACT_GEOMETRY)
+#define C3D_TRIM_STRIPS
+#if defined(__riscv) && defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE_SIZE__)
+// Specialize vertex lighting, projection and mesh traversal on size builds.
+// The conversion to fixed point in addTri retains the original rounding.
+#define C3D_FAST_GEOMETRY
+#pragma GCC push_options
+#pragma GCC optimize("O2")
+#endif
+#endif
 #include "core/projection.inc"
+#ifdef C3D_ATMOSPHERE
+#include "core/atmosphere.inc"
+#endif
+#ifdef C3D_OCEAN
+#include "core/ocean.inc"
+#endif
 #include "core/animation.inc"
 #include "core/lighting.inc"
+#ifdef C3D_CONTACTS
+#include "core/contact.inc"
+#endif
 #ifdef C3D_SHADERS
 #ifdef C3D_SHADER_FILE
 #include C3D_SHADER_FILE
@@ -77,7 +114,21 @@ static inline int tileWidth(const State& s) {
 #include "core/shaders.inc"
 #endif
 #include "core/geometry.inc"
+#ifdef C3D_FAST_GEOMETRY
+#pragma GCC pop_options
+#undef C3D_FAST_GEOMETRY
+#endif
+#if defined(C3D_FAST_PAINT) && defined(__riscv) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("O3")
+#endif
+#ifdef C3D_HALOS
+#include "core/halos.inc"
+#endif
 #include "core/raster.inc"
+#if defined(C3D_FAST_PAINT) && defined(__riscv) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #ifdef C3D_REFLECTIONS
 #include "core/reflection.inc"
 #endif
@@ -97,7 +148,9 @@ enum {
     SetReflection = 56, SetRipple, SetReflectionMesh, SetLod,
     SetFogFar = 60, SetCropY, SetOnly,
     SetSolids = 63, SetSolid = 64, // 64 a 67: x0, y0, x1, y1 do retangulo i
-    SetMipmaps = 68, SetVisibleMask, SetNavCounts, SetNavMin, SetNavMax, SetNavCorner
+    SetMipmaps = 68, SetVisibleMask, SetNavCounts, SetNavMin, SetNavMax, SetNavCorner,
+    SetHaloColor = 76, SetHaloSize,
+    SetTorch = 78, SetTorchBeam, SetTorchPlace, SetTorchGlow, SetTorchFlash, SetNight
 };
 
 /** key = operacao | indice << 8. Distancias em milimetros, angulos em 1/65536
@@ -114,7 +167,35 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         return Vec{linear(v >> 16 & 255), linear(v >> 8 & 255), linear(v & 255)};
     };
     const float metres = float(value) * 0.001f;
+#ifdef C3D_STATIC_GEOMETRY
+    // A orbita reenvia os sete campos mesmo ao repousar. Qualquer outra
+    // escrita descarta os lotes, inclusive uma mudanca de malha ou de luz.
+    if (op < SetEyeX || op > SetFocal ||
+        (op == SetFocal ? s.focal : (&(op < SetAtX ? s.eye : s.target).x)[(op-SetEyeX)%3]) != metres)
+        s.projected = false;
+#endif
     if (op == SetReset) {
+#ifdef C3D_POSE_DAMAGE
+        s.packet = false;
+        s.changed[0] = s.changed[1] = ~ObjectMask(0);
+#endif
+#ifdef C3D_ATMOSPHERE
+        s.weather.active = false;
+        s.weather.layers = 0;
+        s.weather.warning = 0;
+#endif
+#ifdef C3D_OCEAN
+        s.ocean.active = false;
+        s.ocean.time = s.ocean.storm = 0;
+        s.ocean.hulls = 0;
+        for (auto& slot : s.ocean.support) slot = 0;
+#endif
+#ifdef C3D_SWAY
+        s.layerWriting = false;
+        s.sway.mask = 0;
+        s.sway.regions = kObjects;
+        s.sway.ready = false;
+#endif
 #ifdef C3D_STATIC_LAYER
         s.layerMask = 0;
         s.layerReady = s.layerWriting = false;
@@ -129,6 +210,9 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         for (int k = 0; k < 256; ++k) s.gamma[k] = root(float(k) * (1.0f/255.0f));
         for (Object& o : s.object) o.mesh = -1;
         for (Light& l : s.light) l = {};
+#ifdef C3D_SCENE_LIGHTS
+        resetLights(s);
+#endif
 #ifdef C3D_SHADERS
         initRipples(s);
         clearWater(s,-1);
@@ -152,14 +236,27 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
 #ifdef C3D_NAVIGATION
         s.navWalls = s.navCorners = 0;
 #endif
+#ifdef C3D_HALOS
+        for (auto& e : s.emitter) e = {};
+#endif
+#ifdef C3D_LANTERN
+        resetLantern(s);
+#endif
         s.pack = nullptr; s.room = nullptr; s.view = nullptr;
-        s.fade = 256; s.fadeDone = -1; s.cropY = 0; s.visibleMask = ~0u; s.solids = 0; s.valid = s.slot = 0;
+        s.fade = 256; s.fadeDone = -1; s.cropY = 0; s.visibleMask = ~ObjectMask(0); s.solids = 0; s.valid = s.slot = 0;
         s.focal = 1.2f; s.fogFar = 0; s.fog = {0,0,0}; s.ambient = {0.2f,0.2f,0.2f};
         s.skyTop = 0; s.skyBottom = 0; s.eye = {0,-5,2}; s.target = {0,0,1};
         aim(s);
-        return kArena;
+        return kFileAt;
     }
     if (op == SetPack || op == SetRoom) {
+#ifdef C3D_LZ4_BYTES
+        if (op == SetPack && value == int(kFileAt)) {
+            auto* base = static_cast<uint8_t*>(scratch);
+            if (!unpackBlock(base+kFileAt, C3D_LZ4_BYTES, base+kArena, C3D_MODEL_BYTES)) return 0;
+            value = kArena;
+        }
+#endif
         const auto* at = static_cast<uint8_t*>(scratch) + value;
         s.view = nullptr; s.valid = 0;
         if (op == SetPack) {
@@ -250,7 +347,16 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         case SetMipmaps: s.mipmaps = value != 0; return 1;
 #endif
 #endif
-        case SetSolids: s.solids = clamp(int(value), 0, kSolids); return 1;
+        case SetSolids:
+            s.solids = clamp(int(value), 0, kSolids);
+#ifdef C3D_LANTERN
+            s.lantern.fresh = s.lantern.stale = true;
+#endif
+            return 1;
+#ifdef C3D_LANTERN
+        case SetTorch: case SetTorchBeam: case SetTorchPlace: case SetTorchGlow: case SetTorchFlash: case SetNight:
+            return setLantern(s, op-SetTorch, value);
+#endif
         case SetView: return uint32_t(openView(s, value));
         case SetSkyTop: s.skyTop = uint32_t(value); return 1;
         case SetSkyBottom: s.skyBottom = uint32_t(value); return 1;
@@ -264,16 +370,33 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
         // Desenhar apenas um objeto (vitrine de inventario), ou -1.
         case SetOnly:
             if (value >= kObjects) return 0;
-            s.visibleMask = value < 0 ? ~0u : 1u << value;
+            s.visibleMask = value < 0 ? ~ObjectMask(0) : ObjectMask(1) << value;
             s.valid = 0;
             return 1;
         case SetVisibleMask:
-            static_assert(kObjects <= 32);
-            s.visibleMask = uint32_t(value);
+            s.visibleMask = value == -1 ? ~ObjectMask(0) : uint32_t(value);
             s.valid = 0;
             return 1;
         default: break;
     }
+#ifdef C3D_DEFORM_MESH
+    // A deformable surface has its own mutable model in the game's RAM pack.
+    // All writes happen between frames, before dispatching painter tasks.
+    if (op==74 || op==75) {
+        const unsigned slot=unsigned(i)&63, index=unsigned(i)>>6;
+        if (!s.pack || slot>=kObjects) return 0;
+        Object& obj=s.object[slot];
+        if (unsigned(obj.mesh)>=s.pack->meshes) return 0;
+        const Mesh& mesh=s.pack->mesh[obj.mesh];
+        if (index>=mesh.verts) return 0;
+        auto* pack=const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(s.pack));
+        auto& v=reinterpret_cast<Vertex*>(pack+mesh.vertAt)[index];
+        if(op==74) { v.x=int16_t(value);v.y=int16_t(value>>16); }
+        else v.z=int16_t(value);
+        obj.baked=nullptr;
+        return 1;
+    }
+#endif
     if (i < 0 || i >= kObjects) return 0;
     Object& o = s.object[i];
 #ifdef C3D_LOD
@@ -321,8 +444,22 @@ extern "C" uint32_t core_set(void* scratch, int32_t key, int32_t value) {
 #endif
     if (op >= SetMesh && op <= SetScale && op != SetShadow) o.baked = nullptr;
     switch (op) {
+#ifdef C3D_HALOS
+        case SetHaloColor:
+            if (o.mesh < 0 || unsigned(value)>0xffffffu) return 0;
+            s.emitter[i].rgb = value;
+            return 1;
+        case SetHaloSize:
+            if (o.mesh < 0 || (value & 65535)>96) return 0;
+            s.emitter[i].radius = value & 65535;
+            s.emitter[i].height = float(int16_t(value >> 16)) * .001f;
+            return 1;
+#endif
         case SetMesh:
             if (value >= 0 && (!s.pack || uint32_t(value) >= s.pack->meshes || s.pack->mesh[value].bones > kBones)) return 0;
+#ifdef C3D_HALOS
+            s.emitter[i] = {};
+#endif
             o.mesh = value; o.clip = o.oldClip = -1; o.parent = -1; o.bone = 0; o.pos = {0,0,0};
             o.mode = o.oldMode = AsPacked;
 #ifdef C3D_LOD
@@ -481,9 +618,9 @@ extern "C" uint32_t core_get(void* scratch, int32_t key, int32_t value) {
 #ifdef C3D_STATIC_LAYER
 // Somente para cameras imoveis certificadas pelo exportador. A primeira
 // passagem guarda o cenario inteiro. As demais repintam os blocos dos atores.
-static void prepareLayer(State& s, CelerIO* io) {
+static void prepareLayer(State& s, CelerIO* io, Work* work) {
     if (!s.layerMask) return;
-    if (s.w != 512 || s.h != 300 || s.view) {
+    if (s.w*s.h > 512*300 || s.view) {
         s.layerReady = false;
         return;
     }
@@ -493,7 +630,7 @@ static void prepareLayer(State& s, CelerIO* io) {
         s.shownCount = 0;
         for (int i = 0; i < total; ++i) {
             order[i] = s.order[i];
-            if (s.layerMask & (1u << order[i])) s.order[s.shownCount++] = order[i];
+            if (s.layerMask & (ObjectMask(1) << order[i])) s.order[s.shownCount++] = order[i];
         }
         buildGeometry(s,io);
         s.shownCount = total;
@@ -505,7 +642,7 @@ static void prepareLayer(State& s, CelerIO* io) {
         bin(s);
         for (int row = 0; row*kStrip < s.h; ++row) s.dirty[row] = ~0ull;
         s.layerWriting = true;
-        Half even{&s,0,s.work}, odd{&s,1,s.work+1};
+        Half even{&s,0,work}, odd{&s,1,work+1};
         const bool pair = io && io->forkFrame(io->ctx,paintHalf,&odd);
         paintHalf(&even);
         if (pair) io->joinFrame(io->ctx);
@@ -515,9 +652,13 @@ static void prepareLayer(State& s, CelerIO* io) {
     }
     int n = 0;
     for (int i = 0; i < s.shownCount; ++i)
-        if (!(s.layerMask & (1u << s.order[i]))) s.order[n++] = s.order[i];
+        if (!(s.layerMask & (ObjectMask(1) << s.order[i]))) s.order[n++] = s.order[i];
     s.shownCount = n;
 }
+#endif
+
+#ifdef C3D_SWAY
+#include "core/sway.inc"
 #endif
 
 /** Entrada de System.nativeScreen. a0 = tempo desde o quadro anterior em ms. */
@@ -569,7 +710,18 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     s.trimX = trim;
 #endif
     const int height = screen->h / factor;
-    if (s.w != width || s.h != height) s.valid = 0;
+    if (s.w != width || s.h != height) {
+        s.valid = 0;
+#ifdef C3D_STATIC_LAYER
+        s.layerReady = false;
+#ifdef C3D_WARM_LAYER
+        s.scripts.cached = false;
+#endif
+#endif
+#ifdef C3D_SWAY
+        s.sway.ready = false;
+#endif
+    }
     s.w = width; s.h = height; s.screen = screen;
     // Fundo: a distancia focal vale para a largura cheia. Livre: para o alvo.
     s.zoom = s.focal * (s.view ? float(s.room->w) : float(screen->w)/factor);
@@ -588,7 +740,15 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     const bool swapped = screen->flags & CELER_SCREEN_SWAP;
     const bool kept = swapped ? (screen->flags & CELER_SCREEN_RETAINED) != 0 : !(screen->flags & 2);
     // valid conta quadros desta cena: cada buffer precisa de uma pintura cheia.
-    const bool full = !kept || s.valid < (swapped ? 2 : 1);
+    bool full = !kept || s.valid < (swapped ? 2 : 1);
+#ifdef C3D_OCEAN
+    if (s.ocean.active) {
+        auto& dark = s.ocean.dark[s.slot ^ int(swapped)];
+        const bool next = s.ocean.storm >= .5f;
+        full |= next != dark;
+        dark = next;
+    }
+#endif
     s.valid = min(s.valid + 1, 2);
     const int strips = (s.h + kStrip - 1) / kStrip;
     auto* io = static_cast<CelerIO*>(scratch);
@@ -622,30 +782,6 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
         s.order[k] = uint8_t(i);
     }
     const uint32_t posed = cycles();
-#ifdef C3D_REFLECTIONS
-    reflectScene(s,forks ? io : nullptr);
-#endif
-#ifdef C3D_STATIC_LAYER
-    prepareLayer(s, forks ? io : nullptr);
-#endif
-    buildGeometry(s,forks ? io : nullptr);
-    s.visible = s.batch[0].visible + s.batch[1].visible;
-    s.dropped = s.batch[0].dropped + s.batch[1].dropped;
-    s.tiles = 0;
-
-    if (swapped) s.slot ^= 1;
-    uint64_t* shown = s.shown[s.slot];
-    const uint64_t all = ~0ull >> (63 - (s.w - 1) / tileWidth(s));
-    for (int i = 0; i < strips; ++i) {
-        const uint64_t now = s.batch[0].dirty[i] | s.batch[1].dirty[i];
-        s.dirty[i] = full ? all : now | shown[i];
-        // O alvo reduzido contem a pose anterior. O vidro contem a de duas trocas atras.
-        if (scaled && swapped && !full) s.dirty[i] |= s.shown[s.slot ^ 1][i];
-        shown[i] = now;
-        s.tiles += __builtin_popcountll(s.dirty[i]);
-    }
-    bin(s);
-    const uint32_t ready = cycles();
     Work* work = s.work;
     if constexpr (sizeof(s.work) <= 65536) {
         auto* ext = celer_video_ext(screen);
@@ -654,11 +790,195 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
             if (ram) work = static_cast<Work*>(ram);
         }
     }
+
+#ifdef C3D_LANTERN
+    prepareLantern(s,forks ? io : nullptr,ms);
+#endif
+#ifdef C3D_REFLECTIONS
+    reflectScene(s,forks ? io : nullptr);
+#endif
+#ifdef C3D_STATIC_LAYER
+    prepareLayer(s, forks ? io : nullptr, work);
+#endif
+#ifdef C3D_SWAY
+    if (s.sway.mask && !prepareSway(s)) return 0;
+#ifdef C3D_WARM_LAYER
+    if (!screen->px) return 1; // somente a projecao de primeLayer
+#endif
+#ifdef C3D_OCEAN
+    if (s.ocean.active) {
+        auto& field = s.sway;
+        field.stationary = field.ready && field.eye.x == s.eye.x &&
+            field.eye.y == s.eye.y && field.eye.z == s.eye.z;
+        field.eye = s.eye;
+        field.ready = true;
+        field.retained = false;
+    }
+#endif
+#endif
+    // Em cenas inteiramente estaticas, reusar somente a projecao e as
+    // listas por faixa. O z-buffer e todas as faces continuam sendo pintados.
+#ifdef C3D_RETAIN_STRIPS
+    // A changed object may expose other meshes. Collect both footprints
+    // before replacing the bins and keep every triangle in affected rows.
+    auto& damage = s.damage;
+    const bool reuse = !damage.full && !damage.moved;
+    if (!damage.full && damage.moved)
+        for (const auto& b : s.batch) damage.include(b);
+#elif defined(C3D_STATIC_GEOMETRY)
+    const bool reuse = s.projected && !full;
+    s.projected = true;
+#else
+    constexpr bool reuse = false;
+#endif
+    if (!reuse) {
+        buildGeometry(s,forks ? io : nullptr);
+#ifdef C3D_CONTACTS
+        prepareContacts(s);
+#endif
+    }
+    s.visible = s.batch[0].visible + s.batch[1].visible;
+    s.dropped = s.batch[0].dropped + s.batch[1].dropped;
+#ifdef C3D_RETAIN_STRIPS
+    if (!damage.full && damage.moved)
+        for (const auto& b : s.batch) damage.include(b);
+    // Resource exhaustion can change which unrelated faces get a texture.
+    if (damage.full || s.dropped
+#ifdef C3D_TEXTURE_TRIS
+        || s.batch[0].fallback || s.batch[1].fallback
+#endif
+    ) {
+        damage.first = 0;
+        damage.end = strips;
+    }
+#endif
+    s.tiles = 0;
+#ifdef C3D_SWAY
+    if (s.sway.mask) {
+        const int budget = s.sway.follow < 0 ? kBlades : kTris;
+        s.sway.limit = min(s.sway.count, budget - s.visible);
+    }
+#endif
+
+#ifdef C3D_OCEAN
+    if (s.ocean.active && !prepareOcean(s, strips)) return 0;
+#endif
+    if (swapped) s.slot ^= 1;
+    uint64_t* shown = s.shown[s.slot];
+#ifdef C3D_POSE_DAMAGE
+    // Packet records carry only changed poses. Redraw their old and new
+    // bounds, including geometry behind them. Keep full geometry in the
+    // bins so a moving object can uncover an unchanged object.
+    bool retain = s.packet && s.layerReady && swapped && !s.dropped;
+    if (retain) {
+        auto& bits = s.changed[s.slot];
+        for (int i=0;i<kObjects;++i) {
+            if (!full && !(bits & (ObjectMask(1)<<i))) continue;
+            auto& old = s.previous[s.slot][i];
+            auto box = s.batch[0].bounds[i];
+            const auto& other = s.batch[1].bounds[i];
+            box.include(other.columns,other.top,other.end);
+            if (!full) {
+                old.mark(s.overlay[s.slot]);
+                box.mark(s.overlay[s.slot]);
+            }
+            old=box;
+        }
+        bits=0;
+    } else {
+        s.changed[0] = s.changed[1] = ~ObjectMask(0);
+        s.packet=false;
+    }
+#endif
+#ifdef C3D_ATMOSPHERE
+    if (s.weather.active) {
+        if (s.pixelScale != 2 || s.w != 512 || s.h != 300) return 0;
+        prepareSky(s);
+    }
+#endif
+#ifdef C3D_RETAIN_HUD
+    s.refreshHud = full || (s.scripts.refresh & (1 << s.slot));
+    s.scripts.refresh &= ~(1 << s.slot);
+#endif
+#ifdef C3D_HALOS
+    prepareHalos(s);
+#endif
+    const uint64_t all = ~0ull >> (63 - (s.w - 1) / tileWidth(s));
+#ifdef C3D_LANTERN
+    lanternDamage(s,strips);
+#endif
+    for (int i = 0; i < strips; ++i) {
+        uint64_t now = s.batch[0].dirty[i] | s.batch[1].dirty[i];
+#ifdef C3D_SWAY
+        if (scaled && s.sway.mask) now |= s.sway.dirty[i];
+#endif
+        s.dirty[i] = full ? all : now | shown[i];
+#ifdef C3D_LANTERN
+        s.dirty[i] |= s.lantern.touched[i] & all;
+#endif
+#ifdef C3D_POSE_DAMAGE
+        if (retain && !full) s.dirty[i] = 0; // damage is in overlay[slot]
+#endif
+#ifdef C3D_SWAY
+        // O primeiro movimento depois de uma parada tambem precisa limpar
+        // a silhueta que ficou parada em cada um dos dois buffers.
+        if (s.sway.regions < kObjects) {
+            auto& old = s.sway.stopped[s.slot][i];
+            if (s.sway.retained)
+                old = s.sway.prefix[0].dirty[i] | s.sway.prefix[1].dirty[i];
+            else {
+                if (!full) s.dirty[i] |= old;
+                old = 0;
+            }
+        }
+#endif
+        // O alvo reduzido contem a pose anterior. O vidro contem a de duas trocas atras.
+        if (scaled && swapped && !full) s.dirty[i] |= s.shown[s.slot ^ 1][i];
+#ifdef C3D_RETAIN_HUD
+        // Embaixo de paineis opacos a composicao restaura o HUD diretamente.
+        // Manter a inicializacao de profundidade mesmo para esses blocos.
+        if (full) s.cover[i] = s.overlay[s.slot][i] = 0;
+        s.dirty[i] |= s.overlay[s.slot][i];
+#endif
+#ifdef C3D_ATMOSPHERE
+        if (s.weather.active) {
+            auto& a = s.weather;
+            // A frente de luz cruza a tela em 1 s. Atualizar apenas as
+            // faixas que mudaram de tom desde o ultimo uso deste buffer.
+            const float t = a.clock - i * (1.f/75);
+            const int grade = clamp(toInt(min(t-1,30-t)*1.2f),0,12);
+            auto& last = a.grade[s.slot][i];
+            auto& old = a.previous[s.slot][i];
+            s.dirty[i] |= last != grade ? all : old | a.mask[i];
+            last = grade;
+            old = a.mask[i];
+        }
+#endif
+        shown[i] = now;
+    }
+#ifdef C3D_SWAY
+    if (!scaled && s.sway.mask) presentSway(s, strips, full);
+#endif
+#ifdef C3D_RETAIN_STRIPS
+    for (int i = 0; i < strips; ++i)
+        if (i < damage.first || i >= damage.end) s.dirty[i] = 0;
+#endif
+    for (int i = 0; i < strips; ++i) s.tiles += __builtin_popcountll(s.dirty[i]);
+    if (!reuse) bin(s);
+    const uint32_t ready = cycles();
     Half even{&s, 0, work}, odd{&s, 1, work+1};
     const bool dual = forks && io->forkFrame(io->ctx, paintHalf, &odd);
     paintHalf(&even);
     if (dual) io->joinFrame(io->ctx);
     else paintHalf(&odd);
+#ifdef C3D_SWAY
+    if (s.sway.mask)
+        for (int i = 0; i < strips; ++i) s.visible += s.sway.painted[i];
+#endif
+#ifdef C3D_OCEAN
+    if (s.ocean.active)
+        for (int i = 0; i < strips; ++i) s.visible += s.ocean.painted[i];
+#endif
     bool accelerated = false;
 #ifdef C3D_SCALE_OFFSET
     if (scaled) {
@@ -679,6 +999,9 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
     const uint32_t end = cycles();
     s.ticks[0] = posed - start; s.ticks[1] = ready - posed; s.ticks[2] = end - ready; s.ticks[3] = end - start;
     if (swapped || (screen->flags & CELER_SCREEN_VIDEO)) celer_video_rows(output, 0, accelerated ? 0 : uint32_t(output->h));
+#if (defined(C3D_CANVAS_OFFSET) || defined(C3D_PIPELINE)) && defined(CELER_SCREEN_PIPELINE)
+    if (swapped) output->flags |= CELER_SCREEN_PIPELINE;
+#endif
     return 1u | (dual ? 2u : 0u) | (swapped ? 4u : 0u) | (full ? 8u : 0u) |
            (work != s.work ? 16u : 0u) | (even.vector || odd.vector ? 32u : 0u) |
            (accelerated ? 64u : 0u);
@@ -688,11 +1011,8 @@ extern "C" uint32_t core_frame(void* scratch, int32_t ms, CelerScreen* screen) {
 static inline float spotX(int32_t v) { return float(int16_t(v)) * (1.0f/1024.0f); }
 static inline float spotY(int32_t v) { return float(v >> 16) * (1.0f/1024.0f); }
 
-/** Tira um circulo de raio `radius` mm de dentro dos retangulos. */
-extern "C" uint32_t core_slide(void* scratch, int32_t radius, int32_t spot) {
-    const State& s = state(scratch);
-    float x = spotX(spot), y = spotY(spot);
-    const float r = float(radius) * 0.001f;
+/** Tira um circulo de raio r (metros) de dentro dos retangulos. */
+static inline void slideCircle(const State& s, float r, float& x, float& y) {
     for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < s.solids; ++i) {
         const float* q = s.solid[i];
         const float nx = upper(q[0], lower(x, q[2])), ny = upper(q[1], lower(y, q[3]));
@@ -702,6 +1022,12 @@ extern "C" uint32_t core_slide(void* scratch, int32_t radius, int32_t spot) {
         const float a = x - q[0], b = q[2] - x, c = y - q[1], e = q[3] - y, m = lower(lower(a, b), lower(c, e));
         if (m == a) x = q[0] - r; else if (m == b) x = q[2] + r; else if (m == c) y = q[1] - r; else y = q[3] + r;
     }
+}
+
+// A ABI compacta continua em +/-32 m. Controladores nativos operam em metros.
+extern "C" uint32_t core_slide(void* scratch, int32_t radius, int32_t spot) {
+    float x = spotX(spot), y = spotY(spot);
+    slideCircle(state(scratch), float(radius) * 0.001f, x, y);
     return uint32_t(floorInt(x * 1024.0f + 0.5f) & 0xffff) | uint32_t(floorInt(y * 1024.0f + 0.5f)) << 16;
 }
 

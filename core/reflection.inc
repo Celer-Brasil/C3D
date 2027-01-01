@@ -36,7 +36,7 @@ static void reflectScene(State& s, CelerIO* io) {
             for (int y = top; y < bottom; ++y) for (int x = 0; x < s.w; ++x) {
                 const uint32_t px = work.px[y-top][x];
                 if (px) mask |= 1u << (x/8);
-                r.image[y][x] = px && !uint16_t(px) ? 1 : uint16_t(px);
+                mirrorImage(s)[y][x] = px && !uint16_t(px) ? 1 : uint16_t(px);
             }
             // Cada bit cobre 32x32 pixels da tela. Incluir os vizinhos
             // porque a distorcao desloca a leitura em ate 6 x 22 pixels.

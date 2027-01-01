@@ -26,9 +26,20 @@ static_assert(C3D_TEXTURE_TRIS > 0 && C3D_TEXTURE_TRIS <= kTris && !(C3D_TEXTURE
 struct UV { int16_t u, v; }; // Q5.11
 // Bits 0 e 1 de clamp: bordas U/V. Os demais contam niveis menores apos RGB565.
 struct Texture { uint16_t width, height; uint32_t clamp; };
-struct TexCoords { const Texture* image; float uv[3][2]; };
+#ifdef C3D_CLEARCOAT
+constexpr int kAttributes = 3; // UV plus screen-space coat intensity
+#else
+constexpr int kAttributes = 2;
+#endif
+struct TexCoords { const Texture* image; float uv[3][kAttributes]; };
 // (u/z, v/z, 1/z) no centro do pixel de referencia e gradientes na tela.
-struct Mapping { const Texture* image; Vec at, dx, dy; };
+struct Mapping {
+    const Texture* image;
+    Vec at, dx, dy;
+#ifdef C3D_CLEARCOAT
+    Vec coat;
+#endif
+};
 #endif
 
 /** Pronto para somar inteiros: bordas em 16.16, z em 16.14, cores em 8.16. As
@@ -36,10 +47,15 @@ struct Mapping { const Texture* image; Vec at, dx, dy; };
 struct Tri {
     int16_t y0, y1, y2, x;        // linhas [y0,y1) e [y1,y2); coluna de referencia
     int32_t edge[3], slope[3];    // borda longa, curta de cima, curta de baixo
-    int32_t at[4], dx[4], dy[4];  // em (x, y0)
+    int32_t at[4];                 // em (x, y0)
+#ifdef C3D_FLAT_MATERIALS
+    int32_t dx[1], dy[1];          // somente profundidade
+#else
+    int32_t dx[4], dy[4];
+#endif
     uint32_t kind;
 };
-enum { Solid = 0, Shade = 1, Mapped = 2 }; // Mapped + indice no lote
+enum { Solid = 0, Shade = 1, Uniform = 2, Mapped = 3 }; // Mapped + indice no lote
 #ifdef C3D_SHADERS
 constexpr uint32_t ShaderKind = 65536; // + indice do objeto, fora da faixa de Mapping
 struct Shader {
@@ -50,7 +66,9 @@ struct Shader {
 struct Impact { int slot; float x, y, height, age; };
 #ifdef C3D_REFLECTIONS
 struct Reflection {
+#ifndef C3D_LANTERN
     uint16_t image[(kMaxH+3)/4][kMaxW/4];
+#endif
     uint32_t coverage[(kMaxH+31)/32];
     int slot, strength, tris, dropped;
     uint32_t ticks;
@@ -60,7 +78,14 @@ struct Reflection {
 #endif
 #endif
 
-struct Lit { float rgb[3]; };
+struct Lit {
+    float rgb[3];
+#ifdef C3D_GLOSS
+    float specular;
+    int8_t lx, ly, lz;
+    uint8_t lamp;
+#endif
+};
 struct Object {
 #ifdef C3D_LOD
     int lodMesh;
@@ -90,9 +115,21 @@ struct Light {
     float outer, inner, invWidth;
     int kind;
 };
+#ifdef C3D_OCEAN
+struct SwellPoint { int x, z, height; };
+#endif
 /** Pixel = profundidade << 16 | cor, numa linha de cache so. O passo foge de
  *  potencias de dois para as linhas nao disputarem os mesmos conjuntos. */
 struct Work {
+#ifdef C3D_ATMOSPHERE
+    bool lightFaces;
+    int grade;
+    uint16_t sunR[32], sunG[64], sunB[32];
+    uint32_t pairR[32], pairG[64], pairB[32];
+#endif
+#ifdef C3D_OCEAN
+    SwellPoint sea[2][130];
+#endif
     uint32_t px[kStrip][kMaxW + 16];
 #ifdef C3D_WATER_PERSPECTIVE
     struct Scan { int owner; uint32_t u, v, du, dv; } scan[kStrip];
@@ -102,14 +139,47 @@ struct Work {
  *  x e y guardam a posicao na camera em vez da tela. */
 struct alignas(16) Projected { float x, y, z, deep; };
 static_assert(sizeof(Projected) == 16);
-struct Shading { float r, g, b, fog; }; // r < 0: ainda sem luz
+struct Shading {
+    float r, g, b, fog; // r < 0: ainda sem luz
+#ifdef C3D_CLEARCOAT
+    float coat;
+#endif
+};
 
 /** Saida de um nucleo na fase de geometria. Cada um enche a sua. */
+#if defined(C3D_CANVAS_OFFSET) && defined(C3D_STATIC_LAYER)
+// Rigid meshes in a fixed-camera world. Preserve independent projected
+// bounds for both halves of each mesh and both buffers of the display.
+#define C3D_POSE_DAMAGE
+#endif
+#if defined(C3D_POSE_DAMAGE) || defined(C3D_RETAIN_STRIPS)
+#define C3D_FOOTPRINTS
+struct Footprint {
+    uint64_t columns;
+    int top, end;
+    void include(uint64_t bits, int a, int b) {
+        if (!bits) return;
+        if (!columns || a<top) top=a;
+        if (!columns || b>end) end=b;
+        columns |= bits;
+    }
+    void mark(uint64_t* rows) const {
+        for (int i=top; i<end; ++i) rows[i] |= columns;
+    }
+};
+#endif
 struct Batch {
+#ifdef C3D_FOOTPRINTS
+    Footprint bounds[kObjects];
+    int current;
+#endif
 #ifdef C3D_SHADERS
     int shaded;
 #endif
     Projected point[kVerts];
+#ifdef C3D_SWAY
+    uint8_t outside[kVerts];
+#endif
     Shading shade[kVerts];
     Tri tri[kTris / 2];
 #ifdef C3D_TEXTURE_TRIS
@@ -125,9 +195,176 @@ struct Batch {
     int count, visible, dropped;
 };
 
+#ifdef C3D_SWAY
+#ifdef C3D_DENSE_SWAY
+constexpr int kBlades = 10000;
+#else
+constexpr int kBlades = kTris;
+#endif
+struct Sway {
+    struct Blade {
+        int16_t start, middle, end, slot;
+        uint32_t edge[3], slope[3], z, dx, dy, color;
+    };
+    // Superficies paralelas ao mar: cada linha tem profundidade constante.
+    // Um intervalo por triangulo e linha, sem armazenar pixels da imagem.
+    struct Span { uint16_t left, right, id; uint8_t slot, row; uint32_t depthColor; };
+    // Vegetacao densa: guardar tambem a inclinacao de 1/z de cada linha.
+    struct Run { uint16_t start, end, id, color; uint32_t depth, step; };
+    static constexpr int capacity = kBlades * sizeof(Blade) / sizeof(Run);
+    union { Blade faces[kBlades]; Span spans[kTris*4]; Run runs[capacity]; };
+    bool linear;
+    struct Bounds { uint8_t top, bottom, lo, hi; };
+    Bounds bounds[kBlades];
+    uint16_t refs[kRefs];
+    // As regioes sem textura ocupam o inicio dos dois lotes. Se a
+    // camera parar, suas listas continuam validas para nova pintura.
+    struct Prefix {
+        uint64_t dirty[kStrips];
+        uint32_t first[kStrips], refs;
+        int count;
+        bool valid;
+    } prefix[2];
+    Vec eye;
+    bool stationary, retained;
+    uint64_t stopped[2][kStrips];
+    int regions, follow;
+    Vec offset[kObjects];
+    ObjectMask mask;
+    uint64_t dirty[kStrips], group[kObjects][kStrips];
+    int begin[kObjects], shown[2][kObjects], previous[2];
+    int first[kStrips+1], shift[kObjects], painted[kStrips];
+    int count, limit;
+    bool ready;
+};
+#endif
+
+#ifdef C3D_ATMOSPHERE
+// Composicao no alvo 512 x 300 antes do HUD de 1024 x 600.
+struct Atmosphere {
+    bool active, flat, aimed;
+    Vec target;
+    float warning, ground;
+    struct Profile { int slot, water; uint16_t color; Vec point[8]; };
+    const Profile* profiles;
+    int layers, surface[kStrips];
+    struct Edge { int16_t lo, hi; } edges[300];
+    float clock, rain, strike, speed, slope;
+    int lamp, amount, x, y, boltX, boltY;
+    uint16_t color;
+    struct Mark { int16_t x, y, end, next; uint16_t color; };
+    Mark marks[2048];
+    int count, head[kStrips];
+    uint64_t previous[2][kStrips], mask[kStrips];
+    int8_t grade[2][kStrips];
+};
+#endif
+
+#ifdef C3D_LANTERN
+struct Lantern {
+    static constexpr int Across = (kBgW/8+1+7) & ~7, Down = kBgH/8+1, Bodies = 6;
+    static constexpr int Columns = 64, Depth = 3;
+    struct Point { int16_t x, y, z; int8_t nx, ny, nz; uint8_t base; }; // 1/1024 m
+    struct Block { float at, slope; };
+    struct Body { float x, y, r, height; };
+    struct Key { Vec origin, ahead; float power, glow, burst; };
+    bool on, fresh, stale;
+    int slot, bone, night, dim, across, down, bodies;
+    float offsetX, offsetZ, strength, inner, outer, pitch, falloff, glowRadius, glowStrength, flash;
+    Vec origin, ahead;
+    float power, glow, burst;
+    Key key;
+    Body body[Bodies], last[Bodies];
+    float height[kSolids];
+    Block block[Columns][Depth];
+    uint64_t edge[Down][2], touched[kStrips];
+    // Blocos de 8 x 8 celulas. Os que ficam fora do cone nem sao lidos.
+    static constexpr int Cells = (Across/8)*(Down/8+1);
+    struct Bound { float x, y, z, r; } bound[Cells];
+    uint8_t inside[Cells], busy[Cells], moved[2][Cells];
+    uint32_t beat;
+    bool all, half, hold, late; // hold: so a area do clarao muda neste quadro. late: degraus pequenos ainda na fila
+    alignas(8) uint8_t level[Across*Down];
+    alignas(8) uint8_t shown[2][Across*Down];
+};
+#endif
+
 struct State {
+#ifdef C3D_LANTERN
+    Lantern lantern;
+    // O reflexo so existe com camera livre e a lanterna so com vista fixa.
+    // Cada volta a uma vista refaz os pontos, entao os dois dividem a memoria.
+    union {
+        Lantern::Point point[Lantern::Across*Lantern::Down];
+#ifdef C3D_REFLECTIONS
+        uint16_t image[(kMaxH+3)/4][kMaxW/4];
+#endif
+    } shared;
+#endif
+#ifdef C3D_SCENE_LIGHTS
+    float lampPower[32];
+    uint32_t lampShadows;
+#endif
+#ifdef C3D_CONTACTS
+    struct Contact {
+        Vec center, dir;
+        float depthScale, strength;
+        int left, right, top, end;
+    } contact[kObjects];
+    int contacts;
+#endif
+#ifdef C3D_RETAIN_STRIPS
+    // Only the APP1 rigid renderer supplies this frame-to-frame contract.
+    struct Damage {
+        ObjectMask moved;
+        int first, end;
+        bool full;
+        void include(const Batch& batch) {
+            for (int i = 0; i < kObjects; ++i) {
+                if (!(moved & (ObjectMask(1) << i))) continue;
+                const auto& box = batch.bounds[i];
+                if (box.columns) {
+                    first = min(first, box.top);
+                    end = max(end, box.end);
+                }
+            }
+        }
+    } damage;
+#endif
+#ifdef C3D_POSE_DAMAGE
+    Footprint previous[2][kObjects];
+    ObjectMask changed[2];
+    bool packet;
+#endif
+#ifdef C3D_ATMOSPHERE
+    Atmosphere weather;
+#endif
+#ifdef C3D_OCEAN
+    struct Ocean {
+        bool active;
+        float time;
+        float storm;
+        bool dark[2];
+        ObjectMask hulls;
+        uint8_t support[kObjects]; // zero ou indice do casco + 1
+        struct Hull {
+            float length, width; // bracos a partir do centro, em metros
+            Vec pose, velocity;  // altura, arfagem e balanco
+        } hull[kObjects];
+        int segments[kStrips+1], painted[kStrips];
+        int16_t wave[256];
+        float lastEye, lastStorm, factor[321];
+        uint64_t highlights[2][kStrips];
+    } ocean;
+#endif
+#ifdef C3D_SWAY
+    Sway sway;
+#endif
 #ifdef C3D_SCRIPT_STATE
     C3D_SCRIPT_STATE scripts;
+#endif
+#ifdef C3D_STATIC_GEOMETRY
+    bool projected;
 #endif
     uint32_t culled;
 #ifdef C3D_LOD
@@ -146,8 +383,12 @@ struct State {
 #endif
 #ifdef C3D_STATIC_LAYER
     // Cor RGB565 e profundidade em uma so leitura por pixel.
-    uint32_t layer[512*300], layerMask;
-    bool layerReady, layerWriting;
+    alignas(16) uint32_t layer[512*300];
+    ObjectMask layerMask;
+    bool layerReady;
+#endif
+#if defined(C3D_STATIC_LAYER) || defined(C3D_SWAY)
+    bool layerWriting;
 #endif
     Work work[2];
     Batch batch[2];
@@ -156,11 +397,20 @@ struct State {
     uint64_t dirty[kStrips], shown[2][kStrips];
     Mat joint[kObjects][kBones];
     Object object[kObjects];
+#ifdef C3D_HALOS
+    struct Emitter { uint32_t rgb; int radius; float height; } emitter[kObjects];
+    struct Halo { int x,y,r,depth,red,green,blue; } halos[kObjects];
+    int haloCount;
+#endif
 #ifdef C3D_LIGHT_CACHE_VERTS
     Lit lighting[C3D_LIGHT_CACHE_VERTS];
 #endif
     Light light[kLights];
+#ifdef C3D_LANTERN
+    uint16_t lut[32][256];
+#else
     uint16_t lut[256];
+#endif
 #ifdef C3D_DITHER_SKY
     uint16_t sky[kMaxH][4];
 #else
@@ -187,6 +437,10 @@ struct State {
 #endif
 #ifdef C3D_PIXEL_SCALE
     int pixelScale, trimX;
+#ifdef C3D_RETAIN_HUD
+    uint64_t cover[kStrips], overlay[2][kStrips];
+    bool refreshHud;
+#endif
 #endif
     CelerScreen* screen;
     uint32_t ticks[4];
@@ -198,8 +452,8 @@ struct State {
     int16_t navWall[kSolids][4], navCorner[32][2];
 #endif
     int w, h, cropY, shownCount;
-    uint32_t visibleMask;
-    bool slotVisible(int slot) const { return (visibleMask & (1u << slot)) != 0; }
+    ObjectMask visibleMask;
+    bool slotVisible(int slot) const { return (visibleMask & (ObjectMask(1) << slot)) != 0; }
     uint8_t order[kObjects];
     uint8_t index[kBgW * kBgH];
     uint16_t depth[kBgW * kBgH];

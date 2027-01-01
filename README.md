@@ -46,6 +46,8 @@ Orbit 0.9.0 sustained **46.30 FPS** on the Guition S31 with mipmaps and adaptive
 
 ## Edit a scene in Godot
 
+[Simplify a Quaternius rig and convert animations for C3D](docs/rigging.md) in the Godot editor or on the command line (guide in Portuguese).
+
 In Godot 4.8, use **Project → Export → CelerOS S31** to export a complete
 microSD ZIP. The [examples](examples/godot/README.md) include three presets
 with separate entry scenes. [Docas](examples/godot/docas.tscn) combines a
@@ -67,6 +69,24 @@ distance at which facing stops mattering. **Offset** moves the interaction
 center in room coordinates (X, −Z). Overlapping targets use **Priority**
 first and distance second. [Targeting](platforms/godot/addons/c3d_fixed/targeting.gd)
 runs in Godot and can be compiled to ES5 with [compile_resource](platforms/godot/rules.py).
+
+For touch boards, attach [C3DGrade](platforms/godot/addons/c3d_fixed/grid.gd)
+to a Control. Set **Cells** and **Inset**, then pass the rectangle from
+`Author.controls` to `areas(rect, errors)`. Each entry holds center X and Y,
+width and height in pixels. The [canvas](platforms/godot/addons/c3d_fixed/canvas.gd)
+provides `cursor_grade(index, dx, dy, columns, total)` to wrap within each
+row and column. The ES5 compiler supports `posmod` for both directions.
+
+Use [C3DCycle](platforms/godot/addons/c3d_fixed/cycle.gd) for repeating
+zero-based channels with optional integer weights. Preview the cycle or
+click its timeline in the Inspector. Pass `describe(limit, errors)` to
+[cycle_at](platforms/godot/addons/c3d_fixed/cycles.gd) with elapsed milliseconds.
+The [focus graph](platforms/godot/addons/c3d_fixed/focus_graph.gd) builds and
+checks four-way navigation from Control rectangles. For two-way room maps,
+[shortest_path](platforms/godot/addons/c3d_fixed/routes.gd) resolves ties
+consistently in both directions and can exclude locked shortcuts.
+The canvas provides `barra` for bounded meters. ES5 rules support `clampi`
+and one-argument Array.count.
 
 To test a saved scene on a device, set `c3d_fixed/device_preview` to a JSON
 file with `name`, `packageName` and `scenes` (an array of scene paths or

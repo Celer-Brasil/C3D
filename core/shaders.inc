@@ -155,11 +155,18 @@ static void shaderVertex(const State& s, Batch& b, int index, unsigned i, const 
 }
 
 #ifdef C3D_REFLECTIONS
+#ifdef C3D_LANTERN
+static inline auto& mirrorImage(State& s) { return s.shared.image; }
+static inline const auto& mirrorImage(const State& s) { return s.shared.image; }
+#else
+static inline auto& mirrorImage(State& s) { return s.mirror.image; }
+static inline const auto& mirrorImage(const State& s) { return s.mirror.image; }
+#endif
 static inline uint16_t reflectedColor(const State& s, int x, int y, int distortion, int tone, uint16_t base) {
     // A espuma cobre o reflexo. As ondulacoes deslocam a leitura no espelho.
     const int u = (x+(distortion>>4))>>2, v = (y+(distortion>>2))>>2;
     if (tone >= 200 || unsigned(u) >= unsigned(s.w/4) || unsigned(v) >= unsigned((s.h+3)/4)) return base;
-    const uint32_t sample = s.mirror.image[v][u];
+    const uint32_t sample = mirrorImage(s)[v][u];
     if (!sample) return base;
     const uint32_t amount = s.mirror.strength*min(64,200-tone)>>6;
     // RGB565 em duas pistas com cinco bits de folga para o peso 0..32.

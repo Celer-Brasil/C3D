@@ -46,6 +46,8 @@ O Orbit 0.9.0 sustentou **46,30 FPS** na Guition S31 com mipmaps e resolução a
 
 ## Editar uma cena no Godot
 
+[Simplifique um esqueleto da Quaternius e converta animações para a C3D](docs/rigging.md) no editor do Godot ou pela linha de comando.
+
 No Godot 4.8, use **Projeto → Exportar → CelerOS S31** para gerar o ZIP
 completo para microSD. Os [exemplos](examples/godot/README.md) incluem
 três presets com cenas iniciais diferentes. [Docas](examples/godot/docas.tscn)
@@ -68,6 +70,24 @@ a direção da personagem deixa de importar. **Offset** desloca o centro no
 plano X e −Z da sala. Em sobreposições, **Priority** decide primeiro e a
 distância desempata. O [seletor](platforms/godot/addons/c3d_fixed/targeting.gd)
 roda no Godot e pode ser compilado em ES5 com [compile_resource](platforms/godot/rules.py).
+
+Para tabuleiros, use [C3DGrade](platforms/godot/addons/c3d_fixed/grid.gd)
+em um nó Control. Ajuste **Cells** e **Inset** e passe o retângulo de
+`Author.controls` para `areas(rect, errors)`. Cada alvo contém centro X e Y,
+largura e altura em pixels. O [canvas](platforms/godot/addons/c3d_fixed/canvas.gd)
+oferece `cursor_grade(index, dx, dy, columns, total)` para circular por
+linha e coluna. O compilador ES5 aceita `posmod` para os dois sentidos.
+
+[C3DCycle](platforms/godot/addons/c3d_fixed/cycle.gd) repete canais numerados
+a partir de zero com pesos inteiros opcionais. Use **Ensaiar ciclo** ou
+clique na régua do Inspetor. Passe o resultado de `describe(limite, erros)` e
+o tempo em milissegundos a [cycle_at](platforms/godot/addons/c3d_fixed/cycles.gd).
+O [grafo de foco](platforms/godot/addons/c3d_fixed/focus_graph.gd) gera e valida
+a navegação em quatro direções a partir dos retângulos de Control. Em mapas
+com saídas recíprocas, [shortest_path](platforms/godot/addons/c3d_fixed/routes.gd)
+desempata os caminhos da mesma forma na ida e na volta e evita atalhos
+bloqueados. O canvas inclui `barra` para medidores. O compilador ES5 aceita
+`clampi` e Array.count com um argumento.
 
 Para ensaiar uma cena salva na S31, indique em `c3d_fixed/device_preview` um
 JSON com `name`, `packageName` e `scenes` (uma lista de cenas ou pastas em

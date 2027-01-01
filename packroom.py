@@ -46,8 +46,13 @@ def palette565(image):
     return colors.T
 
 
-def pack_room(folder, path, resolution=(W, H), *, room=None, read_depth=None, optimize_565=False):
-    """Permite ao editor fornecer a matriz da camera e seu leitor de profundidade."""
+def pack_room(folder, path, resolution=(W, H), *, room=None, read_depth=None, optimize_565=False,
+              depth_step=1, dither=1.0):
+    """Permite ao editor fornecer a matriz da camera e seu leitor de profundidade.
+
+    depth_step arredonda o 1/z. O passo 4 vale perto de 1 cm a 8 m.
+    dither de 0 a 1 suaviza a difusao de erro. O ruido menor comprime melhor.
+    """
     W, H = resolution
     if not (0 < W <= 800 and 0 < H <= 600):
         raise ValueError("Resolucao fora do limite C3D")
@@ -74,11 +79,16 @@ def pack_room(folder, path, resolution=(W, H), *, room=None, read_depth=None, op
         real = np.stack([r * 255 / 31, g * 255 / 63, b * 255 / 31], 1).round().astype(np.uint8)
         table = Image.new("P", (1, 1))
         table.putpalette(real.tobytes())
+        if dither < 1:
+            near = real[np.array(image.quantize(palette=table, dither=Image.Dither.NONE))]
+            image = Image.fromarray(np.rint(near+(np.asarray(image, float)-near)*dither).astype(np.uint8))
         index = np.array(image.quantize(palette=table, dither=Image.Dither.FLOYDSTEINBERG), np.uint8)
         z = read_depth(i) if read_depth is not None else np.load(folder / ("%d.npy" % i))
         if z.shape != (H, W):
             raise ValueError("Profundidade nao corresponde a imagem")
         near = np.where(z > 0, np.clip(np.rint(65535 * NEAR / np.maximum(z, 1e-3)), 0, 65535), 0).astype(np.int64)
+        near = (near + depth_step//2) // depth_step * depth_step
+        near = np.where(z > 0, np.clip(near, depth_step, 65536-depth_step), 0)
         step = np.diff(near, axis=1, prepend=0)
         second = np.diff(step, axis=1, prepend=0)
         color, depth = lz4(index.tobytes()), lz4((second & 0xFFFF).astype("<u2").tobytes())
