@@ -14,6 +14,11 @@
 #define C3D_DITHER_SKY
 // Duas passagens: campos especificos da cena antes de State, metodos em core_step.
 #include "runtime.h"
+#include "terrain.h"
+#include "gate.h"
+#include "combat.h"
+#include "puppet.h"
+#include "grade.h"
 #define C3D_DECLARE_STATE
 #include "behaviors.inc"
 #undef C3D_DECLARE_STATE
@@ -31,6 +36,9 @@ __attribute__((no_reorder)) uint32_t core_sight(void*, int32_t, int32_t);
 __attribute__((no_reorder)) uint32_t core_step(void*, int32_t, int32_t);
 }
 #include "../../engine.cpp"
+#endif
+#ifdef C3D_BIOME
+#include "biome.h"
 #endif
 constexpr unsigned arenaKB = 896 + (c3d::kTris > 4000 ? 128 : 0)
     + (c3d::kTris > 5000 ? ((c3d::kTris - 5000) * 100 + 1023) / 1024 : 0)
@@ -275,10 +283,10 @@ extern "C" uint32_t core_step(void* scratch, int32_t ms, int32_t axes) {
         }
     };
     // O bit 16 do passo transporta uma borda de acao, sem perder precisao nos eixos.
-    [[maybe_unused]] const bool actionTap = ms >= 0 && (ms & 65536);
+    [[maybe_unused]] bool actionTap = ms >= 0 && (ms & 65536);
     [[maybe_unused]] const float dt = clamp(ms < 0 ? 0 : int(ms & 65535), 0, 200) * 0.001f;
-    [[maybe_unused]] const float axisX = int16_t(axes) / 32767.0f;
-    [[maybe_unused]] const float axisZ = int16_t(axes >> 16) / 32767.0f;
+    [[maybe_unused]] float axisX = int16_t(axes) / 32767.0f;
+    [[maybe_unused]] float axisZ = int16_t(axes >> 16) / 32767.0f;
 #include "behaviors.inc"
     return 1;
 }

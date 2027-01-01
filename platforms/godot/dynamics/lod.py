@@ -110,6 +110,29 @@ def fit_plain_props(objects, budget):
         room -= cost
 
 
+def optimizer():
+    library = find_library("meshoptimizer")
+    if not library:
+        raise ValueError("Instale libmeshoptimizer para reduzir esta cena 3D")
+    api = ct.CDLL(library).meshopt_simplify
+    size = ct.c_size_t
+    index = np.ctypeslib.ndpointer(dtype=np.uint32, ndim=1, flags="C_CONTIGUOUS")
+    api.argtypes = [
+        index,
+        index,
+        size,
+        np.ctypeslib.ndpointer(dtype=np.float32, ndim=2, flags="C_CONTIGUOUS"),
+        size,
+        size,
+        size,
+        ct.c_float,
+        ct.c_uint,
+        ct.c_void_p,
+    ]
+    api.restype = size
+    return api
+
+
 def fit(scene, budget, *, characters=(), terrain_slots=()):
     objects = scene["objects"]
     lights = scene["lights"]
@@ -132,25 +155,7 @@ def fit(scene, budget, *, characters=(), terrain_slots=()):
         sum(len(s["points"]) for s in o["surfaces"]) <= 2048 for o in objects
     ):
         return {}
-    library = find_library("meshoptimizer")
-    if not library:
-        raise ValueError("Instale libmeshoptimizer para reduzir esta cena 3D")
-    api = ct.CDLL(library).meshopt_simplify
-    size = ct.c_size_t
-    index = np.ctypeslib.ndpointer(dtype=np.uint32, ndim=1, flags="C_CONTIGUOUS")
-    api.argtypes = [
-        index,
-        index,
-        size,
-        np.ctypeslib.ndpointer(dtype=np.float32, ndim=2, flags="C_CONTIGUOUS"),
-        size,
-        size,
-        size,
-        ct.c_float,
-        ct.c_uint,
-        ct.c_void_p,
-    ]
-    api.restype = size
+    api = optimizer()
     # Keep simple props, reserve room for topology that cannot be collapsed.
     if not total:
         raise ValueError("Cena sem triângulos para simplificar")

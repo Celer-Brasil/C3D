@@ -2,7 +2,7 @@
 // mouse e gamepad do InputMap do projeto entram pelo barramento Input do CelerOS.
 (function (S) {
     "use strict";
-    var levels = require("models").levels, scene = levels[0], level = 0;
+    var models = require("models"), levels = models.levels, scene = levels[0], level = 0;
     var g, camera, now, last, dt, points, result, next, audio;
     var origin, dragged, age, tap, axes = 0;
     // Teclas do quadro atual e do anterior, para agir uma vez a cada pressionada.
@@ -72,16 +72,16 @@
         g = require("c3d").open({dir: S.appDir(), pack: "models", kb: levels[0].kb || 1024, w: 1024, h: 600, pixelScale: 2});
         // A escala sobe quando o quadro custa mais que o orcamento e volta a
         // descer quando sobra tempo. O preview do PC fica na escala fina.
-        if (levels[0].adaptive)
-            g.adaptiveScale({maxScale: levels[0].adaptive.max_scale, budgetMs: levels[0].adaptive.budget_ms,
-                recoverMs: levels[0].adaptive.recover_ms});
+        if (models.adaptive)
+            g.adaptiveScale({maxScale: models.adaptive.max_scale, budgetMs: models.adaptive.budget_ms,
+                recoverMs: models.adaptive.recover_ms});
         if (scene.prewarm && !S.nativeCall(g.handle, 5, -1, g.pixelScale))
             throw new Error("Falha ao preparar a cena fixa");
         camera = require("orbit")(g, scene.camera);
         last = S.millis();
         while (true) {
             now = S.millis();
-            dt = now - last;
+            dt = (now - last) >>> 0;
             last = now;
             points = S.getTouches();
             if (scene.control ? control(points, dt) : camera.update(points, dt)) break;

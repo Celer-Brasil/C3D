@@ -136,6 +136,16 @@ struct GDOverlay {
             state.overlay[1][i] |= bits;
         }
     }
+    // Only whole tiles under an opaque panel can skip the RGB transfer.
+    // Page changes already invalidate both buffers, including on close.
+    static uint64_t covered(const State& state, int strip, int l, int t, int r, int b) {
+        if (state.screen->w != 1024 || state.screen->h != 600) return 0;
+        const int height = C3D_STRIP_HEIGHT*state.pixelScale;
+        if (strip*height < t || (strip+1)*height > b) return 0;
+        const int width = state.pixelScale == 1 ? 16 : 8*state.pixelScale;
+        const int first = (l+state.trimX+width-1)/width, end = (r+state.trimX)/width;
+        return first < end ? mask(first,end-1) : 0;
+    }
     void protect(int l, int t, int r, int b) {
         if (!s.refreshHud) return;
         const int first = (l+s.trimX+tw-1)/tw, end = (r+s.trimX)/tw;
@@ -241,5 +251,33 @@ static inline void gdEmit(State& s, int slot, const GDParticle (&items)[N], c3d:
         const float t = (age - c3d::floorInt(age)) * lifetime;
         joints[j+1] = joints[0];
         joints[j+1].o = object.pos + p.origin + p.velocity*t + gravity*(0.5f*t*t);
+    }
+}
+
+// A bounded foreground pass before the HUD. Restore only the tiles touched by
+// each streak when its buffer comes back. All particles are analytic at tick30.
+template<class Hud,class Climate>
+static inline void gdPrecipitation(Hud& hud,const Climate& c,unsigned tick) {
+    const int slant=c3d::clamp(int(-.4f*(c.z*hud.s.right.x+c.x*hud.s.right.y)),-5,5);
+    for (int i=0;i<c.rain+c.snow;++i) {
+        bool snow=i>=c.rain;
+        unsigned seed=(i+1u)*2654435769u;
+        seed^=seed>>15; seed*=2246822519u;
+        int speed=(snow?3:15)+int((seed>>11)&(snow?3u:15u));
+        int y=int(((seed>>16)+tick*speed)%612u);
+        if (y>=588) continue;
+        int x=int((seed+(c.drift>>4))&1023u);
+        if (x<6 || x>=1018) continue;
+        int length=snow?3:6+int((seed>>9)&3);
+        int shift=snow?0:slant;
+        for (int k=0;k<length;++k) {
+            auto* row=hud.screen.px+(y+k)*hud.screen.stride+x+k*shift/length;
+            // Average RGB565, including the green channel spanning both bytes.
+            for (int j=0;j<(snow?3:1);++j) {
+                const unsigned a=__builtin_bswap16(row[j]), b=snow?0xffffu:0xbefeu;
+                row[j]=__builtin_bswap16((a&b)+(((a^b)&0xf7deu)>>1));
+            }
+        }
+        hud.mark(x+c3d::min(0,shift),y,x+c3d::max(0,shift)+3,y+length);
     }
 }

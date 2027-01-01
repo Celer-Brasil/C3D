@@ -1,4 +1,4 @@
-// Reproduzir o quadro do app sem a placa, na escala do main.js.
+// Instrument the native renderer on the host without the S31 framebuffer.
 #include <algorithm>
 #include <chrono>
 #define C3D_PROFILE_NS() std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
@@ -12,6 +12,13 @@ int main(int argc, char** argv) {
     CelerScreen screen{host.buffer[0].data(), host.w, host.w, host.h, 2, 2, nullptr, nullptr};
     const char* bench = std::getenv("C3D_BENCH");
     const bool measure = bench != nullptr;
+    if (const char* scale = std::getenv("C3D_BENCH_SCALE"); measure && scale) {
+        if (std::strcmp(scale,"2") && std::strcmp(scale,"4") && std::strcmp(scale,"6")) {
+            std::fprintf(stderr,"C3D_BENCH_SCALE: use 2, 4 ou 6\n");
+            return 1;
+        }
+        screen.arg = scale[0]-'0';
+    }
     const char* mode = std::getenv("C3D_VERIFY_RETAINED");
     const bool verify = measure && mode;
     const bool retained = verify || (measure && !std::strcmp(bench,"retained"));

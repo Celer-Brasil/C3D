@@ -241,6 +241,32 @@ func collect(n: Node3D, item: Dictionary) -> void:
 		item.top_level = n.top_level
 	var gravity: Vector3 = ProjectSettings.get_setting("physics/3d/default_gravity_vector")
 	d.gravity = vec(gravity * float(ProjectSettings.get_setting("physics/3d/default_gravity")))
+	if renderer.bridge.accepts(n):
+		item.addon = true
+		if n is SkeletonModifier3D:
+			item.type = "Node3D" # PuppetKernel was reduced to the sibling mesh response.
+		if n.visible:
+			var first: int = renderer.physics.walls.size()
+			var generated: Array = renderer.bridge.collect(renderer, n, t, item.path)
+			# The same conservative wall boxes block native characters and Bullet.
+			if renderer.physics.walls.size() > first:
+				d.kind = 0
+				d.layer = renderer.physics.walls[first].layer
+				d.mask = 1
+				d.meshes = []
+				d.shapes = []
+				var inv := t.basis.orthonormalized().inverse()
+				for i in range(first, renderer.physics.walls.size()):
+					var box: AABB = renderer.physics.walls[i].bounds
+					d.shapes.append({"kind":1,"p":vec(inv * (box.get_center() - t.origin)),
+						"r":vec(inv.get_euler()),"half":vec(box.size*.5)})
+				item.body3 = d
+				item.collision_layer = d.layer
+				item.collision_mask = d.mask
+			if not generated.is_empty():
+				item.mesh_slot = renderer.objects.size()
+				renderer.objects.append_array(generated)
+		return
 	if n is CSGShape3D and OS.get_cmdline_user_args().has("--native-app"):
 		# CSG booleans and path extrusion need a SceneTree. Defer the bake
 		# until the layout viewport has processed the complete hierarchy.
@@ -864,6 +890,7 @@ func bake_csg(n: CSGShape3D, item: Dictionary) -> void:
 
 
 func result() -> Dictionary:
+	renderer.bridge.finish(renderer)
 	errors.append_array(renderer.errors)
 	var out := {"objects":renderer.objects, "lights":renderer.lights, "cameras":renderer.cameras,
 		"textures":renderer.textures, "environment":renderer.surroundings}
