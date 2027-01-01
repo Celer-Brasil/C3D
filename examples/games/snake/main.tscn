@@ -1,4 +1,4 @@
-[gd_scene load_steps=24 format=3]
+[gd_scene load_steps=25 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Texture2D" path="res://segment.svg" id="2"]
@@ -30,10 +30,27 @@ corner_radius_bottom_left = 16
 
 [sub_resource type="StyleBoxFlat" id="panel"]
 bg_color = Color(0.059, 0.165, 0.106, 1)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.173, 0.42, 0.271, 1)
 corner_radius_top_left = 26
 corner_radius_top_right = 26
 corner_radius_bottom_right = 26
 corner_radius_bottom_left = 26
+
+[sub_resource type="StyleBoxFlat" id="card"]
+bg_color = Color(0.078, 0.188, 0.122, 1)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.173, 0.42, 0.271, 1)
+corner_radius_top_left = 20
+corner_radius_top_right = 20
+corner_radius_bottom_right = 20
+corner_radius_bottom_left = 20
 
 [sub_resource type="StyleBoxFlat" id="normal"]
 content_margin_left = 32.0
@@ -654,7 +671,7 @@ offset_left = 32.0
 offset_top = 108.0
 offset_right = 800.0
 offset_bottom = 188.0
-text = "Snake Godot"
+text = "Snake"
 label_settings = SubResource("title")
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -676,7 +693,7 @@ offset_left = 32.0
 offset_top = 244.0
 offset_right = 800.0
 offset_bottom = 314.0
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 text = "Vire com as setas grandes ao lado. No teclado, use as setas, A e D.
 P pausa a partida."
 horizontal_alignment = 1
@@ -686,9 +703,9 @@ vertical_alignment = 1
 visible = false
 layout_mode = 0
 offset_left = 32.0
-offset_top = 458.0
+offset_top = 450.0
 offset_right = 800.0
-offset_bottom = 518.0
+offset_bottom = 490.0
 theme_override_font_sizes/font_size = 32
 theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
 text = "Prepare-se"
@@ -712,7 +729,7 @@ offset_top = 20.0
 offset_right = 600.0
 offset_bottom = 50.0
 theme_override_font_sizes/font_size = 20
-text = "Snake Godot"
+text = "Snake"
 
 [node name="PauseBtn" type="TextureButton" parent="Game"]
 layout_mode = 0
@@ -729,7 +746,7 @@ offset_left = 832.0
 offset_top = 96.0
 offset_right = 1012.0
 offset_bottom = 122.0
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
 text = "Pontos"
 
@@ -748,7 +765,7 @@ offset_left = 832.0
 offset_top = 192.0
 offset_right = 1012.0
 offset_bottom = 218.0
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
 text = "Recorde"
 
@@ -791,31 +808,40 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
+[node name="Card" type="Panel" parent="Menu"]
+layout_mode = 0
+offset_left = 828.0
+offset_top = 72.0
+offset_right = 1012.0
+offset_bottom = 528.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("card")
+
 [node name="BestCaption" type="Label" parent="Menu"]
 layout_mode = 0
-offset_left = 832.0
-offset_top = 286.0
-offset_right = 1012.0
-offset_bottom = 312.0
-theme_override_font_sizes/font_size = 17
+offset_left = 844.0
+offset_top = 214.0
+offset_right = 996.0
+offset_bottom = 240.0
+theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.561, 0.89, 0.627, 1)
 text = "Recorde"
 
 [node name="Best" type="Label" parent="Menu"]
 layout_mode = 0
-offset_left = 832.0
-offset_top = 310.0
-offset_right = 1012.0
-offset_bottom = 366.0
+offset_left = 844.0
+offset_top = 240.0
+offset_right = 996.0
+offset_bottom = 301.0
 text = "--"
 label_settings = SubResource("number")
 
 [node name="Play" type="Button" parent="Menu"]
 layout_mode = 0
-offset_left = 832.0
-offset_top = 396.0
-offset_right = 1012.0
-offset_bottom = 452.0
+offset_left = 844.0
+offset_top = 329.0
+offset_right = 996.0
+offset_bottom = 385.0
 text = "Jogar"
 
 [node name="Result" type="Panel" parent="."]

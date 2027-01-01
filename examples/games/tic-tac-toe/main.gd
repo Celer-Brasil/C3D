@@ -31,6 +31,10 @@ const DIRS: Array = [Vector2(1.0, 0.0), Vector2(0.5, 0.866), Vector2(-0.5, 0.866
 const COLOR_X: Color = Color(0.3, 0.95, 1.0, 1.0)
 const COLOR_O: Color = Color(1.0, 0.45, 0.95, 1.0)
 const COLOR_DRAW: Color = Color(0.62, 0.68, 0.78, 1.0)
+# partículas em tom pálido da cor do vencedor, para aparecer sobre as marcas
+const SPARK_X: Color = Color(0.75, 1.0, 1.0, 1.0)
+const SPARK_O: Color = Color(1.0, 0.75, 1.0, 1.0)
+const SPARK_DRAW: Color = Color(0.84, 0.88, 0.94, 1.0)
 
 @onready var _cells: Array = $Game/Board/Cells.get_children()
 @onready var _lines: Array = $Game/Board/Lines.get_children()
@@ -475,6 +479,8 @@ func _show_over(paused: bool) -> void:
 	$Game/PauseBtn.visible = false
 	$Game/MarkX.visible = false
 	$Game/MarkO.visible = false
+	# O cartão já traz o resultado; o status do topo fica só no instante da linha.
+	$Game/Done.visible = false
 	$Over.visible = true
 
 
@@ -491,11 +497,11 @@ func _hide_parts() -> void:
 
 
 func _spawn_parts() -> void:
-	var color: Color = COLOR_DRAW
+	var color: Color = SPARK_DRAW
 	if _winner == X:
-		color = COLOR_X
+		color = SPARK_X
 	elif _winner == O:
-		color = COLOR_O
+		color = SPARK_O
 	$Game/Board/Parts.modulate = color
 	for k in range(PARTS):
 		var idx: int = 4
