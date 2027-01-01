@@ -3,22 +3,24 @@
 set -euo pipefail
 sdk=$(realpath "${1:?Usage: bash platforms/celeros/build.sh /path/to/CelerOS}")
 cd "$(dirname "$0")/../.."
+if [[ -x .venv/bin/python ]]; then export PATH="$PWD/.venv/bin:$PATH"; fi
 mkdir -p build
 tmp=$(mktemp -d "$PWD/build/orbit-app1.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 out="$PWD/build/Orbit-APP1"
-python3 examples/orbit/models.py "$tmp" --compact
-python3 - "$tmp" <<'PY'
+python3 examples/orbit/models.py "$tmp" --compact --app1
+if [[ -n "${C3D_TEST_ORBIT:-}" ]]; then
+    c++ -std=c++17 -O2 -I"$tmp" -I"$sdk/tools/native/common" tests/orbit_app.cpp -o "$tmp/replay"
+    "$tmp/replay"
+fi
+mkdir "$tmp/Orbit"
+cp examples/orbit/app.json "$tmp/models.bin" "$tmp/Orbit/"
+CELEROS_ROOT="$sdk" python3 - "$tmp" <<'BUILD'
 from pathlib import Path
 import sys
-work = Path(sys.argv[1])
-data = (work / "models.bin").read_bytes()
-(work / "orbit_models.inc").write_text("static constexpr uint8_t models[]={" + ",".join(map(str, data)) + "};\n")
-PY
-python3 "$sdk/tools/native/build_core.py" --app --target esp32s31 --compact core_app \
-    --include "$sdk/tools/native/common" --include "$tmp" --src examples/orbit/main.cpp --src "$sdk/tools/native/runtime.c" --out "$tmp/main.clrn"
-mkdir "$tmp/Orbit"
-cp examples/orbit/app.json "$tmp/main.clrn" "$tmp/Orbit/"
+from platforms.godot.addon_app import compile_app
+compile_app(Path(sys.argv[1]) / "Orbit", Path("examples/orbit/main.cpp"))
+BUILD
 node "$sdk/tools/app_lint/lint.js" "$tmp/Orbit"
 python3 - "$tmp/Orbit" "$out" <<'PY'
 from pathlib import Path
