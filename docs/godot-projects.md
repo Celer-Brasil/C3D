@@ -20,7 +20,7 @@ O comando lê o perfil salvo e tenta os quatro destinos. Na S31, opções explí
 | Linux x86-64 | `--linux build/jogo.x86_64` | Godot release com PCK embutido |
 | Windows x86-64 | `--windows build/jogo.exe` | Godot release com PCK embutido |
 | Android arm64 e x86-64 | `--android build/jogo.apk` | Godot debug, assinatura de teste |
-| CelerOS Guition S31 | `--zip build/jogo.zip` | C3D seleciona o perfil pela árvore da cena |
+| CelerOS Guition S31 | `--zip build/jogo.zip` | APP1 nativo para RISC-V |
 
 O fluxo foi testado em Linux com Godot 4.8, Python 3.14, Pillow, NumPy e Node.js. Use o [ambiente da C3D](../examples/godot/README.md#experimentar-no-linux). Instale os templates correspondentes à versão do editor. O APK requer JDK, SDK Android com cmdline-tools/latest, build-tools, plataforma e chave de depuração. No Linux o conversor usa uma cópia das configurações do editor, com fallback para `JAVA_HOME`, `ANDROID_HOME` e `~/.android/debug.keystore`. O ID de teste começa por `local.c3d.g` e deriva do nome da pasta. Use pastas distintas. Para testar Vulkan no lugar de OpenGL ES, acrescente `--android-renderer mobile`. Os presets são genéricos. Para publicação com assinatura própria, plugins de distribuição ou filtros especiais, configure o preset nativo do projeto.
 

@@ -1,5 +1,7 @@
 # C3D engine guide
 
+For current S31 games use the [APP1 exporter](godot-native-app.md) or the [native Orbit example](../examples/orbit/main.cpp). This guide includes the original JavaScript bindings for legacy integrations and host tests. They are excluded from S31 exports.
+
 [Português (Brasil)](guide.pt-BR.md)
 
 ## A free camera on CelerOS

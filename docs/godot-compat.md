@@ -1,5 +1,7 @@
 # Vinte melhorias de compatibilidade entre o Godot e a C3D
 
+O exportador atual gera apenas [APP1](godot-native-app.md) para a S31. As seções sobre ES5 abaixo registram resultados históricos e servem de referência para a migração.
+
 A Guition S31 entra no fluxo do Godot como mais um destino. O mesmo projeto, o mesmo InputMap e o mesmo `c3d.export.json` geram Linux, Windows, Android e o ZIP do CelerOS. O que a placa não tem em aceleração 3D, a exportação compensa sozinha: resolução adaptativa, pintura rápida, mipmaps, XespV no hart 1 e os dois núcleos quando o firmware oferece `forkFrame`. Nada disso pede uma opção do projeto. O [relatório](#diagnóstico-em-um-comando) lista o que foi aplicado e o que ficou para trás.
 
 As melhorias foram verificadas no computador com Godot 4.8, [três testes novos](#testes) e a compilação do módulo da S31 pela cadeia RISC-V. Nenhuma melhoria foi medida na placa nesta rodada. O que depende de hardware tem autoteste em tempo de execução e volta ao caminho escalar quando a conferência falha.
@@ -38,7 +40,7 @@ As melhorias foram verificadas no computador com Godot 4.8, [três testes novos]
 .venv/bin/python platforms/godot/export.py caminho/do/jogo --all build/jogo --report build/jogo.json
 ```
 
-`--doctor` confere sete ferramentas: Godot 4, Node 18 ou mais novo, Pillow, o SDK do CelerOS, a cadeia RISC-V do ESP-IDF, o `celerctl` e o compilador C++. Cada linha ausente traz a instalação correspondente. Desde a terceira rodada ele também confere, em um grupo à parte, o que `--android` e `--all` pedem: JDK 17 ou mais novo, o SDK do Android com Platform-Tools, Build-Tools e Platforms, o keystore de depuração e os modelos de exportação do Godot para a versão do editor. Esse grupo só informa: os demais destinos não dependem dele. Desde a quarta rodada há um terceiro grupo, só para o `--native-app`: o GDNC, que precisa ser da mesma versão do editor. `--devices` lista as S31 ao alcance do `celerctl`, por USB ou IP pareado, sem instalar nada.
+O comando `--doctor` verifica oito ferramentas, incluindo o GDNC para a versão instalada do Godot. O grupo Android é informado separadamente.
 
 O JSON do relatório reúne `runtime`, `errors`, `warnings` (o que a S31 ignora), `auto` (o que a exportação aplicou sozinha), `adaptive`, `stats`, `image_bytes` e `image_limit_bytes`. Com `--all`, o destino CelerOS grava `<nome>-celeros.json` ao lado do relatório geral. No editor, **C3D - Verificar compatibilidade** mostra o título `N perdas na S31` e as mesmas linhas. Uma perda não impede exportar: o nó continua no PC e no Android.
 

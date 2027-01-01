@@ -2,7 +2,7 @@
 
 Abra [Pátio](patio.tscn) para testar as caixas [GLB](carga.glb) com textura, um marcador com `AnimationPlayer`, um rotor e uma esfera controlada por GDScript. Execute a cena atual com F6 e use as setas para levar a esfera até o marcador amarelo. Fique nele por três segundos para ir ao [Cais](cais.tscn). Cruze a faixa verde e aguarde dois segundos para voltar ao início. Na S31, arraste para andar e solte para parar. Um toque curto encerra o app. [Cubo](cubo.tscn) e [Farol](farol.tscn) usam a câmera orbital com zoom por pinça.
 
-O [exportador](addons/c3d/exporter.gd) lê os nós, o [empacotador](../../platforms/godot/build.py) gera malhas C3M1 ou C3M2 e o SDK do CelerOS compila a C3D e os comportamentos em um módulo nativo CLRN. O [app ES5](../../platforms/godot/main.js) carrega a cena e transmite os controles por toque. O pacote é independente do Godot e do GDNC.
+O [exportador](addons/c3d/exporter.gd) gera um aplicativo [APP1](../../docs/godot-native-app.md) com entrada em `main.clrn`. A árvore de nós e o GDScript compatível são compilados para C++ e RISC-V. O controlador de cenas 3D da C3D também gera APP1. Instale o SDK CelerOS e configure `GDNC` para projetos que usam a árvore de nós.
 
 Para montar um cenário por peças, abra [Docas](docas.tscn). A cena usa apenas recursos do Godot e o mesmo [controle da esfera](piloto.gd) do Pátio. Selecione o nó Trapiche para pintar o piso e as cargas na grade. Mova o Facho sob Farol e ajuste a luz ambiente em Entardecer. Compare com a prévia da C3D.
 
@@ -18,13 +18,11 @@ O [exportador externo](../../platforms/godot/export.py) recebe a pasta que cont�
 .venv/bin/python platforms/godot/export.py examples/atol --zip build/godot/Atol.zip
 ```
 
-No perfil 3D sem corpos rígidos, o modo `--check` valida a extração da cena, a tradução de scripts, a montagem do pacote e a sintaxe do C++ de prévia sem exigir o SDK do CelerOS. Com o addon instalado, use **Projeto → Ferramentas → C3D - Verificar compatibilidade** na cena aberta. Confira também os avisos do Godot sobre nós e propriedades ignorados. A aprovação da conversão não garante equivalência de física ou renderização. O modo `--zip` chama o mesmo destino do diálogo de exportação.
+Use **Projeto → Ferramentas → C3D - Verificar compatibilidade** ou `--check` para testar a compilação. A S31 usa apenas APP1. Se a tradução de um nó ou script falhar, a C3D informa o erro.
 
 ### Física com corpos rígidos
 
-Use os nós do Godot e ajuste a frequência em **Projeto → Configurações do Projeto → Física → Comum**. Ao exportar para CelerOS S31, o plugin seleciona Box2D e Bullet conforme a cena. Deixe a opção **S31 · Física 2D nativa** desmarcada para testar a seleção automática. A opção serve para o controlador 2D experimental em cenas sem corpos rígidos. O relatório de exportação em lote mostra os motores, a frequência e o limite de passos por quadro.
-
-Abra [RigidLab](../../tests/fixtures/rigid2d/project.godot), [SpaceLab](../../tests/fixtures/rigid3d/project.godot) ou [DualLab](../../tests/fixtures/mixed_physics/project.godot) como projetos independentes. Consulte o [guia de física](../../docs/godot-physics.md) para exportar esses projetos e conferir os recursos suportados. A verificação de cenas com corpos rígidos também compila os módulos e requer o SDK do CelerOS.
+A física 3D usa Bullet. Para testar uma cena de referência, execute `.venv/bin/python tests/godot_character.py`. Cenas que exigem Box2D ainda não são aceitas no APP1.
 
 ### Mundos contínuos
 
@@ -324,6 +322,8 @@ Open [Docas](docas.tscn) for a GridMap with rotated collision boxes, colored Mul
 Stay on the target for three seconds to enter [Cais](cais.tscn). Cross the green line to return. Both scenes share a single native module and model pack. The demo includes a second character on patrol, a camera parented to the player, a Control and Label HUD and short PCM sound effects. Use literal paths in `get_tree().change_scene_to_file("res://cais.tscn")`. Up to eight scenes share a model pack smaller than 1 MiB. WAV playback on the S31 is blocking, so keep effects under 250 ms and disable compression on import.
 
 ## Salas com câmeras fixas
+
+As seções seguintes descrevem os adaptadores legados de projetos com empacotador próprio. Eles não entram no ZIP APP1 gerado pela C3D.
 
 O perfil de campanha inclui três componentes para atores e efeitos.
 

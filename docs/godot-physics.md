@@ -1,5 +1,11 @@
 # Física do Godot no C3D para a Guition S31
 
+> A exportação atual da C3D para a S31 usa [APP1](godot-native-app.md). A árvore nativa integra Bullet para 3D. Projetos que exigem Box2D ainda não são aceitos. Para testar a versão atual, execute `.venv/bin/python tests/godot_character.py` e `.venv/bin/python tests/godot_arm.py`.
+
+## Histórico da integração com a árvore ES5
+
+As instruções e medições a seguir documentam a versão anterior do exportador.
+
 O projeto continua usando nós, formas, máscaras, sinais e scripts do Godot. Ao exportar para a S31, o plugin reconhece as cenas com corpos rígidos e escolhe os módulos necessários. Os demais destinos continuam usando o runtime do Godot. **A compatibilidade ainda é parcial.**
 
 ## Experimentar
