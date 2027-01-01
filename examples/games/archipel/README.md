@@ -25,11 +25,11 @@ a da S31 e a do Android; no PC ela fica oculta e o jogo usa o teclado.
 ## Exportar
 
 ```sh
-# Perfil APP1 (padrão), em C++ nativo: Loja e microSD (pasta NArchipel no ZIP)
+# Apenas o ZIP nativo para o microSD
 export GDNC=/caminho/para/gdnc
-.venv/bin/python platforms/godot/export.py examples/games/archipel --native-app --zip build/archipel-app1.zip
+.venv/bin/python platforms/godot/export.py examples/games/archipel --zip build/archipel-app1.zip
 
-# Ou pelo empacotador da Loja, que também tenta o perfil ES5 (ver abaixo)
+# APP1 para a Loja e o microSD, com validação pelo SDK
 .venv/bin/python examples/store.py archipel --apps-dir build/store/apps
 ```
 
@@ -38,7 +38,8 @@ O perfil **APP1 passa com 0 erros e 0 avisos** e no `app_lint` do SDK
 `assets.bin` (100.618 bytes), `sound0.bin` (122.847 bytes) e as licenças do
 Bullet. Descompacte o ZIP na raiz do microSD para criar `/sd/apps/NArchipel`.
 
-O padrão deste jogo é o APP1, e é ele que a Loja (3.5.1, Hub 0.15.18) e o microSD recebem. O perfil **ES5 ainda não aceita o jogo**.
+### Histórico do perfil ES5 descontinuado
+
 Em 2026-12-31 o acorde de toque `move_forward+jump` passou a valer também no ES5
 (`build2d.py` e `input2d.js`), e por isso o `--check` ES5 agora corre até o fim
 e lista o que falta (~1.000 itens):

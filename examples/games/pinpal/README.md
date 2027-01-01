@@ -49,10 +49,10 @@ desenhado para 1600 × 900):
 ## Exportar
 
 ```sh
-# ES5 + APP1 (Loja e microSD) + lint, de uma vez
+# APP1 para a Loja e o microSD, com validação pelo SDK
 .venv/bin/python examples/store.py pinpal --apps-dir build/store/apps
 
-# Só o APP1 (padrão), em C++ nativo: Loja e microSD
+# Apenas o ZIP nativo para o microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/pinpal --zip build/pinpal-app1.zip
 ```
 
@@ -60,7 +60,7 @@ O `c3d.export.json` guarda o perfil completo (`runtime: app1`, escala 2, toque,
 160 nós, 1152 KiB para o Bullet, pintura rápida e `profile`); o empacotador
 remove `runtime` para gerar o pacote da Loja.
 
-**Perfil ES5 (Loja).** O padrão deste jogo é o APP1. Em 2026-12-31 o perfil ES5
+**Histórico do perfil ES5 descontinuado.** O padrão deste jogo é o APP1. Em 2026-12-31 o perfil ES5
 passou a exportar este projeto depois de cinco correções na C3D, e o pacote
 chegou a rodar na S31 a 7,3 FPS (`C3D FPS 7.26 tree_ms 88.2 render_ms 47.1`),
 contra 10 a 13 FPS do APP1:
@@ -80,7 +80,7 @@ desenhada a 0,78 com faixas laterais para os botões; o motor 3D precisa de um
 bloco contínuo de ~2,9 MB de PSRAM e, depois de muitos apps abertos, o
 carregador recusa com "PSRAM cheia" até reiniciar a placa; e a ilustração do
 menu, fundida no atlas, não apareceu na placa (aparece na prévia do PC) — a
-conferir. O teste `tests/godot_bowling.py` (ES5) continua passando.
+conferir. As medições de ES5 correspondem ao exportador anterior.
 
 ## Truques de desempenho
 

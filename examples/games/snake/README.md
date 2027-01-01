@@ -33,15 +33,14 @@ começa com **Prepare-se**: dois segundos parados, nos quais já se pode virar.
 ## Exportar
 
 ```sh
-# Perfil ES5 (JS no Duktape): escreve em ../CelerOS-OpenApps/apps/Snake Godot
+# APP1 para a Loja e o microSD, com validação pelo SDK
 .venv/bin/python examples/store.py snake
 
-# Perfil APP1 (padrão), em C++ nativo: Loja e microSD
+# Apenas o ZIP nativo para o microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/snake --zip build/snake.zip
 ```
 
-O projeto passa nos dois perfis: `c3d.export.json` guarda `"runtime": "app1"` e o
-empacotador remove a opção para gerar o pacote da Loja. As setas são
+A Loja e o cartão recebem o mesmo módulo APP1. As setas são
 `TextureButton` com `pressed` e `action_mode` no toque, uma virada por toque.
 
 ## Truques de desempenho

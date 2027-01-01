@@ -29,16 +29,15 @@ ajuste começa outra partida com a grade nova. **Novo jogo** repete a grade atua
 Na raiz da C3D:
 
 ```sh
-# Perfis ES5 e APP1 (Loja e microSD) e lint da Loja
+# APP1 para a Loja e o microSD, com validação pelo SDK
 export GDNC=/caminho/do/gdnc
 .venv/bin/python examples/store.py campo-minado --apps-dir build/store/apps
 
-# Só o APP1, em C++ nativo
-.venv/bin/python platforms/godot/export.py examples/games/campo-minado --native-app --zip build/campo-minado.zip
+# Apenas o ZIP nativo para o microSD
+.venv/bin/python platforms/godot/export.py examples/games/campo-minado --zip build/campo-minado.zip
 ```
 
-`c3d.export.json` guarda `"runtime": "app1"` e o empacotador remove a opção para gerar o
-pacote da Loja. O projeto passa nos dois perfis com 0 erros e no lint da Loja.
+A Loja e o cartão recebem o mesmo módulo APP1.
 
 ## Screenshots
 

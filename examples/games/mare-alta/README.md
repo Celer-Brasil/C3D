@@ -20,17 +20,16 @@ A viagem dura cerca de um minuto. A melhor travessia fica guardada no aparelho.
 ## Exportar
 
 ```sh
-# Perfil ES5 (JS no Duktape): escreve em ../CelerOS-OpenApps/apps/Maré Alta
+# APP1 para a Loja e o microSD, com validação pelo SDK
 .venv/bin/python examples/store.py mare-alta
 
-# Perfil APP1 (padrão), em C++ nativo: Loja e microSD
+# Apenas o ZIP nativo para o microSD
 GDNC=/caminho/gdnc .venv/bin/python platforms/godot/export.py examples/games/mare-alta --zip build/mare-alta.zip
 ```
 
-O projeto passa nos dois perfis: `c3d.export.json` guarda `"runtime": "app1"` e o
-empacotador remove a opção para gerar o pacote da Loja. Os lemes são
+A Loja e o cartão recebem o mesmo módulo APP1. Os lemes são
 `TextureButton` com `button_down` e `button_up`, por isso funcionam no Godot, no
-Android e nos dois perfis da S31.
+Android e na S31.
 
 ## Truques de desempenho
 

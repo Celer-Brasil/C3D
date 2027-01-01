@@ -26,20 +26,18 @@ telas de vitória. Os textos estão em português.
 A partir da raiz da C3D:
 
 ```sh
-# Os dois perfis de uma vez, mais o lint da Loja: ES5 em --apps-dir e APP1 em build/store/pong-app1.zip
+# APP1 para a Loja e o microSD, com validação pelo SDK
 .venv/bin/python examples/store.py pong --apps-dir build/store/apps
 
-# Só o perfil ES5 (JS no Duktape)
-.venv/bin/python examples/store.py pong --no-app1
+# Apenas a pasta APP1 da Loja
+.venv/bin/python examples/store.py pong --store-only
 
-# Só o APP1 (C++ nativo, Loja e microSD); GDNC é obrigatório
+# Apenas o ZIP nativo para o microSD
 export GDNC=/caminho/para/gdnc
-.venv/bin/python platforms/godot/export.py examples/games/pong --native-app --zip build/pong.zip
+.venv/bin/python platforms/godot/export.py examples/games/pong --zip build/pong.zip
 ```
 
-`c3d.export.json` guarda `"runtime": "app1"` e o empacotador remove a opção
-para gerar o pacote da Loja. O projeto passa no `--check` dos dois perfis sem
-erros nem avisos. O controle de toque é próprio (`_input` com arrastar), por isso
+A Loja e o cartão recebem o mesmo módulo APP1. O controle de toque é próprio (`_input` com arrastar), por isso
 o perfil não usa a opção `--touch` de botões virtuais.
 
 ## Truques de desempenho
