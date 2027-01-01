@@ -87,7 +87,7 @@ def reflection(accent):
     return model
 
 
-def generate(folder, compact=False):
+def generate(folder, compact=False, app1=False):
     folder.mkdir(parents=True, exist_ok=True)
     wall = masonry()
     models = {"amber": tower(0xFF7825, wall, compact), "ice": tower(0x15EAD6, wall, compact),
@@ -97,8 +97,13 @@ def generate(folder, compact=False):
         models.update(amberFar=tower(0xFF7825, wall, compact, distant=True),
                       iceFar=tower(0x15EAD6, wall, compact, distant=True))
     index = write_pack(folder / "models.bin", models)
+    if app1:
+        data = (folder / "models.bin").read_bytes()
+        (folder / "orbit_models.inc").write_text(
+            "static constexpr uint8_t models[]={" + ",".join(map(str, data)) + "};\n")
+        return
     (folder / "models.js").write_text("module.exports=" + json.dumps({"meshes": index, "rooms": {}}) + ";\n")
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]), "--compact" in sys.argv[2:])
+    generate(Path(sys.argv[1]), "--compact" in sys.argv[2:], "--app1" in sys.argv[2:])
